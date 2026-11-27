@@ -106,7 +106,9 @@ CREDENTIAL_GATED_FETCHERS: dict[str, str] = {
     "codehawks": "none for public contests",
 }
 
-EXCLUDED_PLATFORMS = {"upwork"}
+#: Platforms dropped from the live feed per the owner's Income Engine rule
+#: ("sin Upwork ni Fiverr"): their opportunities map to platform "other".
+EXCLUDED_PLATFORMS = {"upwork", "fiverr"}
 
 # LiveStore categories that are bounty work by platform definition, even
 # when the sanitizer flattened employment_type to "contract".
@@ -627,11 +629,7 @@ def _competition_signals(opp: LiveOpportunity) -> dict[str, Any]:
         return 0
 
     issue_state = str(comp.get("issue_state") or comp.get("state") or raw.get("issue_state") or "").lower()
-    resolved = bool(
-        comp.get("resolved")
-        or comp.get("merged")
-        or issue_state in ("closed", "resolved", "merged", "completed")
-    )
+    resolved = bool(comp.get("resolved") or comp.get("merged") or issue_state in ("closed", "resolved", "merged", "completed"))
     return {
         "checked": bool(comp.get("checked")),
         "open_prs": _num("open_prs"),
@@ -683,7 +681,7 @@ def _audit_contest_economics(opp: LiveOpportunity, kind: str) -> dict[str, Any] 
     if kind != "audit_contest":
         return None
     raw = opp.raw or {}
-    est = ((raw.get("execution") or {}).get("estimate") or raw.get("estimate") or {})
+    est = (raw.get("execution") or {}).get("estimate") or raw.get("estimate") or {}
     econ = est.get("economics") or raw.get("economics")
     if isinstance(econ, dict) and econ:
         return econ
@@ -738,11 +736,7 @@ def autonomous_task_queue(
     from cores.opportunity.task_classifier import build_plan, classify, is_autonomous
 
     store = store or LiveStore()
-    items = [
-        opp
-        for opp in store.all()
-        if opp.status in ("discovered", "eligibility_checked", "ready")
-    ]
+    items = [opp for opp in store.all() if opp.status in ("discovered", "eligibility_checked", "ready")]
     catalog = _catalog_index()
     classified: list[dict[str, Any]] = []
     excluded_eligibility: dict[str, int] = {}
@@ -786,9 +780,7 @@ def autonomous_task_queue(
             entry["plan"] = build_plan(opp, meta)
         reward_ev = meta["autonomy_score"] * max(float(opp.reward or 0.0), 0.0)
         entry["rank_score"] = round(
-            reward_ev
-            * _ELIGIBILITY_SORT_FACTOR.get(elig["status"], 0.7)
-            * comp_mult,
+            reward_ev * _ELIGIBILITY_SORT_FACTOR.get(elig["status"], 0.7) * comp_mult,
             4,
         )
         classified.append(entry)
@@ -933,11 +925,7 @@ def to_dwe_opportunity(opp: LiveOpportunity):
     if cat_key in _BOUNTY_LIKE_CATEGORIES and emp_key == "contract":
         emp_key = "bounty"
         employment = EmploymentType.BOUNTY
-    comp_type = (
-        CompensationType.BOUNTY_REWARD
-        if opp.reward > 0 and emp_key == "bounty"
-        else CompensationType.UNKNOWN
-    )
+    comp_type = CompensationType.BOUNTY_REWARD if opp.reward > 0 and emp_key == "bounty" else CompensationType.UNKNOWN
 
     pay_method = (
         PaymentMethod.PLATFORM_CREDIT
@@ -1556,8 +1544,12 @@ async def _clone_at_commit(repo: str, commit: str, dest: Path, timeout: int = 30
     dest.mkdir(parents=True, exist_ok=True)
     clone_url = f"https://github.com/{repo}.git"
     proc = await asyncio.create_subprocess_exec(
-        "git", "clone", clone_url, str(dest),
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        "git",
+        "clone",
+        clone_url,
+        str(dest),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
     )
     try:
         _, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
@@ -1568,16 +1560,26 @@ async def _clone_at_commit(repo: str, commit: str, dest: Path, timeout: int = 30
         return {"cloned": False, "error": (stderr or b"").decode(errors="replace")[:300]}
 
     proc = await asyncio.create_subprocess_exec(
-        "git", "-C", str(dest), "checkout", commit,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        "git",
+        "-C",
+        str(dest),
+        "checkout",
+        commit,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
     )
     _, stderr = await asyncio.wait_for(proc.communicate(), timeout=60)
     if proc.returncode != 0:
         return {"cloned": False, "error": f"checkout failed: {(stderr or b'').decode(errors='replace')[:300]}"}
 
     proc = await asyncio.create_subprocess_exec(
-        "git", "-C", str(dest), "rev-parse", "HEAD",
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        "git",
+        "-C",
+        str(dest),
+        "rev-parse",
+        "HEAD",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
     )
     out, _ = await proc.communicate()
     head = (out or b"").decode().strip()
@@ -1682,10 +1684,7 @@ async def prepare_execution(
     competing = await _fetch_competing_prs(opp.url)
     if competing.get("checked"):
         estimate["competition"] = competing
-        estimate["note"] += (
-            f"; {competing['open_prs']} open competing PR(s) — "
-            "winner-take-all platforms lose EV under high competition"
-        )
+        estimate["note"] += f"; {competing['open_prs']} open competing PR(s) — winner-take-all platforms lose EV under high competition"
 
     # Assisted execution step 1: shallow-clone the target repo so the
     # executor/human works on real code, not just metadata.
@@ -1701,9 +1700,7 @@ async def prepare_execution(
         contest_scope = await _fetch_contest_scope(opp.url)
         evidence["contest_scope"] = contest_scope
         if contest_scope.get("repo") and contest_scope.get("commit"):
-            scope_clone = await _clone_at_commit(
-                contest_scope["repo"], contest_scope["commit"], ws_dir / "repo"
-            )
+            scope_clone = await _clone_at_commit(contest_scope["repo"], contest_scope["commit"], ws_dir / "repo")
             evidence["clone"] = scope_clone
             clone_result = scope_clone
         estimate["scope"] = contest_scope
@@ -2058,7 +2055,8 @@ def record_external_status(
                 paid_at=evidence.get("paid_at"),
             )
             ledger_note = (
-                "recorded" if "entry" in res and amount_bucket == "paid" and "error" not in res
+                "recorded"
+                if "entry" in res and amount_bucket == "paid" and "error" not in res
                 else ("recorded_unverified_amount" if "entry" in res else res.get("error"))
             )
         except Exception as exc:
@@ -2073,11 +2071,7 @@ def record_external_status(
     events_note = None
     if status == "paid":
         if not income_confirmed:
-            events_note = (
-                "suppressed_unverified_amount"
-                if verified
-                else "suppressed_unverified_payment"
-            )
+            events_note = "suppressed_unverified_amount" if verified else "suppressed_unverified_payment"
         else:
             try:
                 from cores.economy import events as eco_events

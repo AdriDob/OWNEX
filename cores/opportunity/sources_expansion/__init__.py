@@ -3,8 +3,8 @@
 Architecture
 ------------
 ``global_sources.py`` remains the canonical catalog SSOT for the original
-151 curated entries. This package adds ~640 verified niche sources across
-five thematic modules and provides the machinery the user asked for:
+curated entries. This package adds verified niche sources across thematic
+modules and provides the machinery the user asked for:
 
 - ``MAX_TOTAL_SOURCES`` — hard cap of 1000 discovery sources.
 - ``get_all_sources()`` — merged primary catalog (base + expansion),
@@ -34,6 +34,7 @@ from cores.opportunity.global_sources import (
 from cores.opportunity.global_sources import (
     get_base_sources as _base_get_sources,
 )
+from cores.opportunity.sources_expansion.agent_markets_extra import AGENT_MARKETS_EXTRA
 from cores.opportunity.sources_expansion.ai_eval_extra import AI_EVAL_EXTRA
 from cores.opportunity.sources_expansion.bug_bounty_extra import (
     BUG_BOUNTY_EXTRA,
@@ -65,6 +66,8 @@ from cores.opportunity.sources_expansion.oss_income import OSS_INCOME_EXTRA
 
 __all__ = [
     "MAX_TOTAL_SOURCES",
+    "EXCLUDED_SOURCE_PREFIXES",
+    "AGENT_MARKETS_EXTRA",
     "EXPANSION_SOURCES",
     "CREDENTIAL_REQUIREMENTS",
     "PAYMENT_FALLBACKS",
@@ -82,6 +85,11 @@ MAX_TOTAL_SOURCES = 1000
 #: Alternate/substitute depth per primary source.
 MAX_FALLBACK_DEPTH = 5
 
+#: Source name prefixes banned from the active catalog per the owner's
+#: Income Engine rule ("sin Upwork ni Fiverr"). Prefix-matched so variants
+#: such as "Upwork (entry-level)" or "Fiverr (dev gigs)" are excluded too.
+EXCLUDED_SOURCE_PREFIXES: tuple[str, ...] = ("upwork", "fiverr")
+
 
 def _by_category() -> dict[OpportunityCategory, list[SourceDefinition]]:
     niche_dev = [s for s in NICHE_SPECIAL if s.category == OpportunityCategory.dev_bounty]
@@ -97,6 +105,7 @@ def _by_category() -> dict[OpportunityCategory, list[SourceDefinition]]:
         OpportunityCategory.dev_bounty: list(DEV_BOUNTY_EXTRA) + niche_dev,
         OpportunityCategory.data_entry: list(DATA_ENTRY_EXTRA) + niche_data,
         OpportunityCategory.ai_evaluation: list(AI_EVAL_EXTRA),
+        OpportunityCategory.agent_markets: list(AGENT_MARKETS_EXTRA),
         OpportunityCategory.junior_jobs: list(JUNIOR_JOBS_EXTRA) + oss_junior,
         # Extended niche categories — string keys: they equal the StrEnum
         # members when the enum defines them and stay queryable regardless.
@@ -159,19 +168,20 @@ PINNED_SOURCE_NAMES = frozenset(
         "Outlier",
         "Remotasks",
         "Superteam Earn",
+        "Taskmarket",
         "YesWeHack",
     }
 )
 
 
 def get_all_sources() -> list[SourceDefinition]:
-    """Merged catalog: base 151 + expansion, deduped by name, capped at
+    """Merged catalog: base + expansion, deduped by name, capped at
     MAX_TOTAL_SOURCES, ordered by (priority desc, quality_score desc)."""
     seen: set[str] = set()
     merged: list[SourceDefinition] = []
     for s in [*_base_get_sources(), *EXPANSION_SOURCES]:
-        if s.name.lower().startswith("upwork"):
-            continue  # Upwork excluded from active OWNEX functionality
+        if s.name.strip().lower().startswith(EXCLUDED_SOURCE_PREFIXES):
+            continue  # banned platforms (see EXCLUDED_SOURCE_PREFIXES)
         key = s.name.strip().lower()
         if key in seen:
             continue

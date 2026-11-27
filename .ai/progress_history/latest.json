@@ -1,11 +1,11 @@
 {
   "schema": 3,
-  "ts": "2026-11-27T00:39:03.775826+00:00",
-  "commit": "391900a1",
-  "product_completeness": 50.6,
+  "ts": "2026-11-27T07:35:15.589019+00:00",
+  "commit": "00edfa13",
+  "product_completeness": 53.3,
   "operational_readiness": 0.0,
-  "revenue_pipeline_progress": 28.7,
-  "revenue_validation": 28.7,
+  "revenue_pipeline_progress": 53.8,
+  "revenue_validation": 53.8,
   "verified_revenue": {
     "verified_revenue_usd": 0.0,
     "verified_revenue_by_currency": {},
@@ -21,7 +21,7 @@
     "Source Intelligence (cat\u00e1logo 1000 + L1-L5)": {
       "pct": 70,
       "state": "IMPLEMENTED",
-      "evidence": "`assess_integration`: 68 L2 / 932 L1 / 0 L3+ (commit `92f3605af`)",
+      "evidence": "`assess_integration`: 68 L2 / 932 L1 / 0 L3+ (commit `92f3605af`); cat\u00e1logo activo 1000 fuentes (base 251 + expansi\u00f3n 1097, cap estratificado) con Upwork+Fiverr excluidos en cat\u00e1logo y live feed (`EXCLUDED_SOURCE_PREFIXES`, `EXCLUDED_PLATFORMS`, `test_no_fiverr`); `agent_markets` cubierto con Taskmarket pinned (API 200 verificado 2026-11-27), 37/37 tests expansi\u00f3n verdes",
       "regression_justified": false
     },
     "Discovery pipeline (fetchers\u2192LiveStore\u2192eligibility)": {
@@ -72,10 +72,16 @@
       "evidence": "ExecutionQueueStore + states existen",
       "regression_justified": false
     },
+    "AI Runtime (OAR) / router": {
+      "pct": 75,
+      "state": "VERIFIED",
+      "evidence": "Live 2026-11-27T07:25:40: 11/11 providers healthy (ollama, codex, opencode, fcc, openrouter, nvidia_nim, groq, together, deepinfra, cerebras, lmstudio); budget $0.0/d\u00eda, gasto $0.0; benchmark T001\u2013T010 10/10 a $0.0 (`docs/v6.1/AI_RUNTIME/BENCHMARK_RESULTS.md`); 64 tests verdes (`test_ai_router.py`+`test_ai_providers_integration.py`); `freebuff` fuera de `enabled_providers` (su adapter ejecuta un agente que escribe en el workspace \u2192 opt-in, no default)",
+      "regression_justified": false
+    },
     "DeepSeek Harness Integration": {
-      "pct": 0,
-      "state": "PLANNED",
-      "evidence": "\u2014",
+      "pct": 30,
+      "state": "BLOCKED",
+      "evidence": "Adapter standalone `cores/ai/providers/deepseek_harness_adapter.py` (habla a `127.0.0.1:3080`); NO est\u00e1 en `_provider_factories` ni en `enabled_providers` \u2192 OAR no lo rutea; sin tests que lo cubran; `dsh web` no operativo (Windows: npm prefix fuera del PATH; node v22 < engines `>=24.9`)",
       "regression_justified": false
     },
     "Delivery / submission": {

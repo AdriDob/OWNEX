@@ -55,6 +55,10 @@ class TestCatalogSize:
     def test_no_upwork(self, all_sources):
         assert all(not s.name.lower().startswith("upwork") for s in all_sources)
 
+    def test_no_fiverr(self, all_sources):
+        """Owner rule: the active catalog excludes Upwork *and* Fiverr."""
+        assert all(not s.name.lower().startswith("fiverr") for s in all_sources)
+
     def test_all_have_url(self, all_sources):
         assert all(s.url.startswith("http") for s in all_sources)
 

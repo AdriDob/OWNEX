@@ -1,0 +1,80 @@
+{
+  "timestamp": "2026-11-27T07:34:30.984499",
+  "providers_total": 11,
+  "providers_healthy": 11,
+  "health_percentage": 100.0,
+  "daily_budget_usd": 0.0,
+  "daily_spent_usd": 0.0,
+  "total_cost_usd": 0.0,
+  "budget_exceeded": false,
+  "zero_cost_ok": true,
+  "income_engine": {
+    "sources_active": 1000,
+    "sources_capped": 1000,
+    "sources_cap": 1000,
+    "banned_prefixes": [
+      "upwork",
+      "fiverr"
+    ],
+    "banned_found": [],
+    "banned_rule_ok": true
+  },
+  "system_status": "OPERATIVO",
+  "results": [
+    {
+      "provider": "ollama",
+      "status": "healthy",
+      "latency_ms": 1.9356000002517249
+    },
+    {
+      "provider": "codex",
+      "status": "healthy",
+      "latency_ms": 53.87449999943783
+    },
+    {
+      "provider": "opencode",
+      "status": "healthy",
+      "latency_ms": 0.0
+    },
+    {
+      "provider": "fcc",
+      "status": "healthy",
+      "latency_ms": 64.00130000019999
+    },
+    {
+      "provider": "openrouter",
+      "status": "healthy",
+      "latency_ms": 770.4782009996052
+    },
+    {
+      "provider": "nvidia_nim",
+      "status": "healthy",
+      "latency_ms": 625.0226010006372
+    },
+    {
+      "provider": "groq",
+      "status": "healthy",
+      "latency_ms": 329.399100000046
+    },
+    {
+      "provider": "together",
+      "status": "healthy",
+      "latency_ms": 0.0
+    },
+    {
+      "provider": "deepinfra",
+      "status": "healthy",
+      "latency_ms": 0.0
+    },
+    {
+      "provider": "cerebras",
+      "status": "healthy",
+      "latency_ms": 0.0
+    },
+    {
+      "provider": "lmstudio",
+      "status": "healthy",
+      "latency_ms": 0.0
+    }
+  ]
+}
