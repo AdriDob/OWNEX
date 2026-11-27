@@ -16,13 +16,24 @@ Rules enforced here:
   - Escalating to ``LIVE_TRADING_AUTHORIZED`` requires an explicit
     ``acknowledge_risk`` flag from a human action; code paths that forget it
     are rejected. No automatic escalation exists.
-  - Downgrade / revoke is ALWAYS allowed and never requires acknowledgement.
+  - ``LIVE_ORDER`` additionally requires a **signed grant** (V5.2,
+    ``cores.connections.grants``): ``set_mode`` to LIVE mints an
+    operator-scope HMAC-SHA256 grant (single-use, TTL ≤ 24h) and
+    ``grants.issue_grant`` mints operation-bound grants. A hand-edited
+    ``permissions.json`` can set the mode but can never forge the
+    signature — the key lives in ``<data_dir>/connections/.grant_key``
+    (mode 0600), outside the state files.
+  - Downgrade / revoke is ALWAYS allowed, never requires acknowledgement,
+    and retires the provider's grant.
   - ``FUNDS_TRANSFER`` and ``WITHDRAW`` capabilities exist only to be denied:
     no mode grants them. OWNEX never moves money.
   - A read permission never implies order permission: LIVE_ORDER is only
-    granted by the two highest modes.
+    granted by the two highest modes AND a valid grant.
+  - Global kill-switch: ``OWNEX_DISABLE_LIVE_ORDERS=1`` disables live
+    orders for ALL providers regardless of mode or grants.
 
 State: ``<data_dir>/connections/permissions.json`` (mode per provider).
+Grants: ``<data_dir>/connections/grants.json`` + ``.grant_key`` (HMAC).
 Audit: ``<data_dir>/connections/permissions_log.jsonl`` (append-only, no secrets).
 """
 
@@ -37,6 +48,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from cores.connections import grants
 from cores.env.config import get_config
 
 logger = logging.getLogger("ownex.connections.permissions")
@@ -125,7 +137,21 @@ DEFAULT_MODE = PermissionMode.DISCONNECTED
 # Connections that have an order path in OWNEX (adapters under
 # core/investment/adapters). They may not appear in the connections catalog
 # but their permission record must still be reachable from the API.
-EXECUTION_PROVIDERS: tuple[str, ...] = ("alpaca", "ibkr", "ccxt", "binance", "iol", "ppi")
+EXECUTION_PROVIDERS: tuple[str, ...] = (
+    "alpaca",
+    "ibkr",
+    "ccxt",
+    "binance",
+    "iol",
+    "ppi",
+    "revenue_crypto",
+    "forex",
+    "polymarket",
+    "jupiter",
+    "freqtrade",
+    "hummingbot",
+    "sports_betting",
+)
 
 
 class PermissionDeniedError(PermissionError):
@@ -193,15 +219,28 @@ def parse_mode(value: str | PermissionMode) -> PermissionMode:
 
 
 def get_mode(provider: str) -> PermissionMode:
-    """Current mode for a provider — ``DISCONNECTED`` when unknown."""
+    """Current mode for a provider — ``DISCONNECTED`` when unknown.
+
+    A ``LIVE_TRADING_AUTHORIZED`` record without ``acknowledged: true`` is
+    treated as ``CONFIRMATION_REQUIRED``: ``set_mode`` only persists LIVE
+    with an explicit human acknowledgement, so an unacknowledged LIVE entry
+    can only come from a hand-edited/corrupt permissions.json (fail-closed).
+    """
     entry = _load_state().get(_key(provider))
     if not isinstance(entry, dict):
         return DEFAULT_MODE
     try:
-        return parse_mode(entry.get("mode", DEFAULT_MODE.value))
+        mode = parse_mode(entry.get("mode", DEFAULT_MODE.value))
     except ValueError:
         logger.warning("Modo corrupto para %s — se degrada a DISCONNECTED", provider)
         return DEFAULT_MODE
+    if mode is PermissionMode.LIVE_TRADING_AUTHORIZED and entry.get("acknowledged") is not True:
+        logger.warning(
+            "LIVE_TRADING_AUTHORIZED sin acknowledged para %s — se degrada a CONFIRMATION_REQUIRED",
+            provider,
+        )
+        return PermissionMode.CONFIRMATION_REQUIRED
+    return mode
 
 
 def get_record(provider: str) -> dict[str, Any]:
@@ -222,7 +261,20 @@ def get_record(provider: str) -> dict[str, Any]:
         record["updated_at"] = entry.get("updated_at")
         record["reason"] = entry.get("reason", "")
         record["acknowledged"] = bool(entry.get("acknowledged", False))
+    # Grant summary is secret-free: scope/expiry/consumed only — never the
+    # key, signature or nonce-bearing claims beyond what the UI needs.
+    summary = grants.grant_summary(_key(provider))
+    record["live_order_enabled"] = Capability.LIVE_ORDER in capabilities(provider)
+    record["grant"] = summary
     return record
+
+
+def _retire_grant(provider: str, reason: str) -> None:
+    """Drop the provider's signed grant on downgrade/revoke (fail-safe)."""
+    try:
+        grants.retire_grant(_key(provider), reason=reason)
+    except Exception as exc:  # never block a downgrade on grant cleanup
+        logger.warning("No se pudo retirar grant de %s: %s", provider, exc)
 
 
 def set_mode(
@@ -235,11 +287,28 @@ def set_mode(
     """Change the autonomy mode of one connection.
 
     Raises ``PermissionDeniedError`` when escalating to ``LIVE_TRADING_AUTHORIZED``
-    without an explicit human acknowledgement. Downgrades are always allowed.
+    without an explicit human acknowledgement. Escalating TO live (or renewing
+    an already-live mode whose grant expired/was consumed) also mints a signed
+    operator-scope grant — the mode alone never arms ``LIVE_ORDER``. Downgrades
+    are always allowed and retire any outstanding grant.
     """
     target = parse_mode(mode)
     current = get_mode(provider)
     if target is current:
+        if (
+            target is PermissionMode.LIVE_TRADING_AUTHORIZED
+            and acknowledge_risk
+            and not grants.grant_active(_key(provider))
+        ):
+            # Same-mode re-acknowledgement renews the signed grant (TTL expiry
+            # or prior consumption would otherwise leave LIVE_ORDER dead).
+            # Requires acknowledge_risk again — a forged LIVE entry must not
+            # mint a grant through the no-op path.
+            try:
+                grants.issue_operator_grant(_key(provider), reason=reason or "renovación de grant LIVE")
+            except Exception as exc:
+                _audit(provider, "escalation_denied", {"from": current.value, "to": target.value, "reason": "grant_issue_failed"})
+                raise PermissionDeniedError(f"No se pudo emitir grant firmado para LIVE_TRADING_AUTHORIZED: {exc}") from exc
         return get_record(provider)
 
     escalating = MODE_LADDER.index(target) > MODE_LADDER.index(current)
@@ -251,6 +320,17 @@ def set_mode(
         next_mode = MODE_LADDER[MODE_LADDER.index(current) + 1]
         _audit(provider, "escalation_denied", {"from": current.value, "to": target.value, "reason": "skip"})
         raise PermissionDeniedError(f"Escalado no contiguo no permitido: {current.value} -> {target.value}. Siguiente paso válido: {next_mode.value}")
+
+    if target is PermissionMode.LIVE_TRADING_AUTHORIZED:
+        # Mint the signed grant BEFORE persisting the mode: if key/grant
+        # issuance fails, the ladder never records an ungrantable LIVE mode.
+        try:
+            grants.issue_operator_grant(_key(provider), reason=reason or "escalado a LIVE_TRADING_AUTHORIZED")
+        except Exception as exc:
+            _audit(provider, "escalation_denied", {"from": current.value, "to": target.value, "reason": "grant_issue_failed"})
+            raise PermissionDeniedError(f"No se pudo emitir grant firmado para LIVE_TRADING_AUTHORIZED: {exc}") from exc
+    else:
+        _retire_grant(provider, reason or f"downgrade a {target.value}")
 
     state = _load_state()
     state[_key(provider)] = {
@@ -270,7 +350,9 @@ def set_mode(
 
 
 def revoke(provider: str, *, reason: str = "revocado") -> dict[str, Any]:
-    """Revoke all access for a provider (kill switch, single connection)."""
+    """Revoke all access for a provider (kill switch, single connection).
+    Also retires any signed LIVE_ORDER grant."""
+    _retire_grant(provider, reason)
     state = _load_state()
     state[_key(provider)] = {
         "mode": PermissionMode.DISCONNECTED.value,
@@ -284,8 +366,23 @@ def revoke(provider: str, *, reason: str = "revocado") -> dict[str, Any]:
 
 
 def capabilities(provider: str) -> frozenset[Capability]:
-    """Capabilities granted by the provider's current mode."""
-    return MODE_CAPABILITIES[get_mode(provider)]
+    """Capabilities granted by the provider's current mode.
+
+    ``LIVE_ORDER`` is additionally gated by a valid signed grant and the
+    global kill-switch — the mode alone (e.g. a hand-edited permissions.json)
+    never surfaces it.
+    """
+    caps = MODE_CAPABILITIES[get_mode(provider)]
+    if Capability.LIVE_ORDER in caps and not _live_order_grant_ok(provider):
+        return caps - {Capability.LIVE_ORDER}
+    return caps
+
+
+def _live_order_grant_ok(provider: str) -> bool:
+    """Grant layer for LIVE_ORDER: kill-switch off + active signed grant."""
+    if grants.live_orders_disabled():
+        return False
+    return grants.grant_active(_key(provider))
 
 
 def allows(provider: str, capability: Capability | str) -> bool:
@@ -316,8 +413,59 @@ def require_all(provider: str, caps: Iterable[Capability | str]) -> None:
 
 
 def live_orders_allowed(provider: str) -> bool:
-    """Explicit read for order gateways — mirrors ``allows(LIVE_ORDER)``."""
+    """Explicit read for order gateways — mirrors ``allows(LIVE_ORDER)``.
+
+    True only when the mode is LIVE_TRADING_AUTHORIZED, an unconsumed
+    correctly-signed grant exists, and ``OWNEX_DISABLE_LIVE_ORDERS`` is unset.
+    """
     return allows(provider, Capability.LIVE_ORDER)
+
+
+def live_orders_disabled() -> bool:
+    """Global kill-switch state (``OWNEX_DISABLE_LIVE_ORDERS``)."""
+    return grants.live_orders_disabled()
+
+
+def verify_grant(provider: str, intent: dict[str, Any] | None = None) -> bool:
+    """Non-consuming check that a signed grant authorizes ``provider``.
+
+    With ``intent`` (dict: account/symbol/side/quantity/max_notional) the
+    grant's bound fields must match. Does NOT consume the nonce — use
+    ``require_live_order`` before executing. Never raises.
+    """
+    try:
+        if get_mode(provider) is not PermissionMode.LIVE_TRADING_AUTHORIZED:
+            return False
+        if grants.live_orders_disabled():
+            return False
+        ok, _reason = grants.check_grant(_key(provider), intent)
+        return ok
+    except Exception as exc:
+        logger.warning("verify_grant(%s) falló cerrado: %s", provider, exc)
+        return False
+
+
+def require_live_order(provider: str, intent: dict[str, Any]) -> None:
+    """Fail-closed gate adapters SHOULD call immediately before a real order.
+
+    Verifies mode + kill-switch + grant signature/expiry/intent binding and
+    CONSUMES the grant nonce (single-use). Raises ``PermissionDeniedError``
+    on any failure and writes an audit entry.
+    """
+    if grants.live_orders_disabled():
+        _audit(provider, "live_order_denied", {"reason": "kill_switch", "capability": Capability.LIVE_ORDER.value})
+        raise PermissionDeniedError("LIVE_ORDER deshabilitado globalmente (OWNEX_DISABLE_LIVE_ORDERS)")
+    if get_mode(provider) is not PermissionMode.LIVE_TRADING_AUTHORIZED:
+        _audit(provider, "live_order_denied", {"reason": "mode_not_live", "capability": Capability.LIVE_ORDER.value})
+        raise PermissionDeniedError(f"LIVE_ORDER no permitido para '{provider}': modo {get_mode(provider).value}")
+    ok, reason = grants.authorize_operation(_key(provider), intent if isinstance(intent, dict) else {})
+    if not ok:
+        _audit(
+            provider,
+            "live_order_denied",
+            {"reason": reason, "capability": Capability.LIVE_ORDER.value, "intent_keys": sorted(intent) if isinstance(intent, dict) else []},
+        )
+        raise PermissionDeniedError(f"LIVE_ORDER denegado para '{provider}': {reason}")
 
 
 def snapshot() -> dict[str, Any]:
@@ -364,7 +512,8 @@ def get_audit(limit: int = 100) -> list[dict[str, Any]]:
 
 
 def reset_state_for_tests() -> None:
-    """Remove persisted permission state (test helper, never called at runtime)."""
+    """Remove persisted permission + grant state (test helper, never called at runtime)."""
     for path in (_state_path(), _audit_path()):
         if path.exists():
             path.unlink()
+    grants.reset_for_tests()

@@ -418,7 +418,8 @@ class TestEthicsAndPrepare:
         ws = tmp_path / result["workspace"].split("/")[-1]
         plan = json.loads((ws / "PLAN.md").read_text())
         assert plan["estimate"]["effective_reward_usd"] == 50.0
-        assert "human_approval" in plan["steps"]
+        assert "human_validation" in plan["human_touchpoints"]
+        assert plan["kind"] == "oss_issue_bounty"
 
     def test_record_approval_gate(self, store, tmp_path):
         import asyncio
@@ -686,7 +687,11 @@ class TestRevenueLedgerAmounts:
             store,
         )
         assert res["status"] == "paid"
-        assert res["ledger"] == "recorded"
+        # Evidence verifies the payout happened but states no amount — the
+        # advertised reward is recorded as an estimate (pending bucket),
+        # never as verified paid income.
+        assert res["ledger"] == "recorded_unverified_amount"
+        assert res["amount_source"] == "advertised_fallback"
 
 
 class TestRevenueFirstScoring:
@@ -963,3 +968,107 @@ class TestIssueFreshness:
         assert stale["breakdown"]["issue_freshness"] == 0.5
         assert stale["score"] < fresh["score"]
         assert stale["breakdown"]["issue_age_days"] > 3000
+
+
+class TestPilot01Semantics:
+    def test_advertised_reward_is_never_payment_proven(self):
+        """Pilot 0.1: a listed reward is advertised, not proven payment."""
+        opp = _to_live("algora", _raw())
+        assert opp is not None
+        from cores.opportunity.live_pipeline import to_dwe_opportunity
+
+        dwe = to_dwe_opportunity(opp)
+        assert dwe.payment_proven is False
+
+    def test_workbank_surfaces_persistence_error(self, tmp_path):
+        """Pilot 0.1: storage failures must be visible, not silent."""
+        from cores.direct_work_engine.workbank import WorkBank
+
+        blocker = tmp_path / "blocker"
+        blocker.write_text("not a directory")
+        bank = WorkBank(store_path=blocker / "workbank.json")
+        bank._save()
+        assert bank.last_error is not None and bank.last_error.startswith("save:")
+        state = bank.to_dict()
+        assert state["persistence_error"] == bank.last_error
+
+
+class TestAutonomousQueueV5:
+    """V4.2/V5 queue contract: eligibility gate + competition ranking."""
+
+    def _opp(self, opp_id, **kw):
+        defaults = dict(
+            id=opp_id,
+            platform="algora",
+            adapter="algora",
+            title="OSS bounty",
+            url="https://github.com/a/b/issues/1",
+            reward=100.0,
+            currency="USD",
+            category="dev_bounty",
+            status="ready",
+        )
+        defaults.update(kw)
+        return LiveOpportunity(**defaults)
+
+    def test_queue_entries_carry_eligibility_and_rank_score(self, store):
+        from cores.opportunity.live_pipeline import autonomous_task_queue
+
+        store.upsert(self._opp("q1"))
+        result = autonomous_task_queue(store=store)
+        assert len(result["queue"]) == 1
+        entry = result["queue"][0]
+        assert entry["eligibility"] in {
+            "FULLY_ELIGIBLE",
+            "CONDITIONAL",
+            "UNKNOWN",
+        }
+        assert "rank_score" in entry
+        assert "excluded_by_eligibility" in result
+
+    def test_high_reward_ineligible_never_beats_eligible(self, store, monkeypatch):
+        """A $10k ineligible item must not outrank an eligible $10 item."""
+        import cores.opportunity.live_pipeline as lp
+
+        # Eligibility report marks the big one INELIGIBLE (no Argentina path).
+        big = self._opp(
+            "big",
+            reward=10000.0,
+            raw={
+                "eligibility": {
+                    "evidence": "catalog:X",
+                    "argentina_compatible": "no",
+                    "payment_method": "unknown",
+                    "blockers": ["no_argentina_path"],
+                }
+            },
+        )
+        small = self._opp("small", reward=10.0)
+        store.upsert(big)
+        store.upsert(small)
+        result = lp.autonomous_task_queue(store=store)
+        keys = [e["key"] for e in result["queue"]]
+        assert keys == ["algora:small"]
+        assert result["excluded_by_eligibility"]["INELIGIBLE"] == 1
+
+    def test_competition_signals_read_from_execution_estimate(self, store):
+        from cores.opportunity.live_pipeline import autonomous_task_queue
+
+        opp = self._opp(
+            "c1",
+            raw={
+                "execution": {
+                    "estimate": {
+                        "competition": {
+                            "checked": True,
+                            "open_prs": 4,
+                            "closed_prs": 0,
+                        }
+                    }
+                }
+            },
+        )
+        store.upsert(opp)
+        entry = autonomous_task_queue(store=store)["queue"][0]
+        assert entry["competition"]["applied"] is True
+        assert entry["competition"]["open_prs"] == 4

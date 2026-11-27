@@ -1,0 +1,369 @@
+diff --git a/core/opportunity/discovery_to_workbank.py b/core/opportunity/discovery_to_workbank.py
+index e61722cdc..3850d019c 100644
+--- a/core/opportunity/discovery_to_workbank.py
++++ b/core/opportunity/discovery_to_workbank.py
+@@ -234,19 +234,23 @@ def candidate_to_opportunity(
+     *,
+     default_category: str = "dev_bounty",
+     default_platform: str = "unknown",
+-) -> Opportunity:
++) -> tuple[Opportunity, EnhancedOpportunity | None]:
+     """Convert a SourceCandidate discovered via meta-discovery into a Work Bank Opportunity.
+ 
+-    Maps the available metadata without inferring money or eligibility:
+-    - id: SHA-256 hash of source_url (first 24 chars) + candidate.id suffix
+-    - title: candidate.name, truncated to 500 chars
+-    - url: candidate.source_url, truncated to 500 chars
+-    - description: built from profile endpoints + capabilities
+-    - reward: extracted from profile evidence/reward fields; defaults to 0.0
+-    - category: canonical mapping from profile evidence or default
+-    - platform: guessed from URL or default
+-    - metadata: preserves original lifecycle, discovered_by, evidence, etc.
++    Maps the available metadata without inferring money or eligibility,
++    BUT now also applies the 8-point filter from engine.py.
++
++    Returns:
++        - Regular Opportunity (as before, for backward compatibility)
++        - EnhancedOpportunity with filter validation (may be None if data insufficient)
++    
++    The EnhancedOpportunity.filter.is_valid_for_presentation() must be checked
++    before presenting to users. Opportunities failing any filter point will have
++    a 0 score via compute_filter_weighted_score().
+     """
++    # --- Import filter-enhanced types ---
++    from core.opportunity.engine import OpportunityFilter, EnhancedOpportunity
++
+     # --- Build description from profile ---
+     profile: dict[str, Any] = candidate.profile or {}
+     endpoints: list[dict[str, Any]] = profile.get("endpoints", [])
+@@ -281,26 +285,57 @@ def candidate_to_opportunity(
+     payment: float
+     if reward_reported is None or reward_reported == "":
+         payment = 0.0
++        reward_verified = False
+     elif isinstance(reward_reported, (int, float)):
+         payment = float(reward_reported)
++        reward_verified = True
+     elif isinstance(reward_reported, str):
+         try:
+             cleaned = reward_reported.replace("$", "").replace("€", "").replace(",", ".")
+             payment = float(cleaned)
++            reward_verified = True
+         except ValueError:
+             payment = 0.0
+-        else:
+-            if payment <= 0:
+-                payment = 0.0
++            reward_verified = False
+     else:
+         payment = 0.0
++        reward_verified = False
++
++    # --- Map candidate filter fields ---
++    # Transfer the 8-point filter from SourceCandidate to EnhancedOpportunity
++    filter_data = OpportunityFilter(
++        reward_verified=reward_verified and candidate.filter.reward_verified,
++        reward_amount=payment,
++        reward_currency=currency,
++        budget_source=candidate.filter.budget_source,
++        opportunity_active=candidate.filter.opportunity_active,
++        still_available=candidate.filter.still_available,
++        technical_requirements=candidate.filter.technical_requirements,
++        difficulty_estimated=candidate.filter.difficulty_estimated,
++        required_skills=candidate.filter.required_skills or [],
++        competition_level=candidate.filter.competition_level,
++        acceptance_probability=max(candidate.filter.acceptance_probability, 0.1),
++        success_likelihood=max(candidate.filter.success_likelihood, 0.1),
++        argentina_eligible=candidate.filter.argentina_eligible,
++        argentina_restrictions=list(candidate.filter.argentina_restrictions),
++        acceptable_payout_methods=list(candidate.filter.acceptable_payout_methods),
++        payout_method_viable=candidate.filter.payout_method_viable,
++        payout_methods=list(candidate.filter.payout_methods) if candidate.filter.payout_methods else [],
++        minimum_payout_threshold=candidate.filter.minimum_payout_threshold,
++        estimated_time_hours=candidate.filter.estimated_time_hours or 2.0,
++        net_reward_after_time=payment / max(candidate.filter.estimated_time_hours or 2.0, 0.1),
++        time_per_dollar=max(candidate.filter.estimated_time_hours or 2.0, 1.0) / max(payment, 0.1),
++        payment_evidence=candidate.filter.payment_evidence or "",
++        payment_conditions=candidate.filter.payment_conditions or "",
++        terms_url=candidate.filter.terms_url or "",
++    )
+ 
+     # --- Canonical category from evidence ---
+     canonical_category: str = default_category
+     for ev in evidence:
+         ev_url = ev.get("url", "") or ev.get("get", "") or ""
+         if "category" in ev_url.lower():
+-            canonical_category = ev_url.split("category=")[-1].split("&")[0].strip("'\"")[:50]
++            canonical_category = ev_url.split("category=")[-1].split("&")[0].strip()[:50]
+             break
+     # Also check in capabilities/endpoints text
+     if canonical_category == default_category:
+@@ -322,7 +357,7 @@ def candidate_to_opportunity(
+     # --- Category enum ---
+     category_enum = _normalize_category(canonical_category)
+ 
+-    # --- Build the Opportunity ---
++    # --- Build the Opportunity (original, for backward compatibility) ---
+     opp = Opportunity(
+         id=unique_id,
+         title=(candidate.name or "Discovery opportunity")[:500],
+@@ -330,16 +365,43 @@ def candidate_to_opportunity(
+         url=(source_url[:500] if source_url else ""),
+         payment=payment,
+         currency=currency[:10] or "USD",
+-        payment_proven=False,
++        payment_proven=filter_data.reward_verified,  # Now based on filter
+         category=category_enum,
+         platform=platform,
+         payment_method=PaymentMethod.OTHER,
+         employment_type=EmploymentType.BOUNTY,
+         rate_source=rate_source,
+     )
+-    return opp
+ 
++    # --- Build the EnhancedOpportunity with 8-point filter ---
++    enhanced = EnhancedOpportunity(
++        id=unique_id,
++        type=opp.category if hasattr(opp, 'category') else OpportunityType.DEV_BOUNTY,
++        title=opp.title,
++        description=opp.description,
++        source=candidate.source_url or "",
++        url=opp.url,
++        reward=opp.payment,
++        difficulty=opp.difficulty if hasattr(opp, 'difficulty') else 0.5,
++        confidence=opp.confidence if hasattr(opp, 'confidence') else 0.5,
++        estimated_hours=filter_data.estimated_time_hours,
++        skills_required=filter_data.required_skills,
++        platform=opp.platform,
++        filter=filter_data,
++        metrics=opp.metrics if hasattr(opp, 'metrics') else None,
++        discovered_at=datetime.utcnow(),
++        decision="explanatory",
++        preparation_status="pending",
++        preparation_artifacts={},
++        missing_info=[],
++        metadata={},
++    )
++
++    return opp, enhanced
+ 
++
++# ---------------------------------------------------------------------------
++# Pipeline integration: list verified sources -> deduplicated Opportunities
+ # ---------------------------------------------------------------------------
+ # Pipeline integration: list verified sources → deduplicated Opportunities
+ # ---------------------------------------------------------------------------
+diff --git a/core/opportunity/engine.py b/core/opportunity/engine.py
+index 991e34e04..9610b929f 100644
+--- a/core/opportunity/engine.py
++++ b/core/opportunity/engine.py
+@@ -10,13 +10,16 @@ logger = logging.getLogger("ownex.opportunity.engine")
+ 
+ 
+ class OpportunityType(StrEnum):
+-    SECURITY_BOUNTY = "security_bounty"
+-    DEV_BOUNTY = "dev_bounty"
+-    AI_WORK = "ai_work"
+-    FREELANCE = "freelance"
+-    DATA_ANNOTATION = "data_annotation"
+-    CONTENT_CREATION = "content_creation"
+-    RESEARCH = "research"
++    # Prioridad 1: Bounties de desarrollo
++    DEV_BOUNTY = "dev_bounty"        # Issues, features, bugs, integraciones, tests con presupuesto
++    # Prioridad 2: Contratos open source
++    OPENSOURCE_CONTRACT = "open_source_contract"  # Desarrollo de módulos, integración, mantenimiento
++    # Prioridad 3: Grants y financiación
++    GRANT = "grant"                  # Programas que financian entregables técnicos, herramientas e infraestructura
++    # Prioridad 4: Ecosistemas y competencias
++    ECOSYSTEM = "ecosystem"          # Hackathons, challenges, programas de builders y recompensas por entregables
++    # Prioridad 5: Seguridad y auditorías
++    SECURITY_BOUNTY = "security_bounty"  # Bug bounties, auditorías de código y programas de vulnerabilidades
+ 
+ 
+ class PreparationStatus(StrEnum):
+@@ -193,6 +196,154 @@ class OpportunityScorer:
+         h["total_hours"] += actual_hours
+ 
+ 
++
++
++# ============================================================
++# 8-POINT FILTER MODEL - Integrated into engine
++# ============================================================
++
++@dataclass(slots=True)
++class OpportunityFilter:
++    """Validation filter for every opportunity before presentation.
++    
++    Every opportunity must pass all 8 points to be presented.
++    See build_perfect_system.py for the full design.
++    """
++    
++    # 1. Recompensa y presupuesto verificables
++    reward_verified: bool = False
++    reward_amount: float = 0.0
++    reward_currency: str = "USD"
++    budget_source: str = ""  # e.g., "platform", "grant", "contract"
++    
++    # 2. Trabajo todavía disponible
++    opportunity_active: bool = True
++    expires_at: str = ""
++    still_available: bool = False
++    
++    # 3. Requisitos tecnicos y dificultad estimada
++    technical_requirements: str = ""
++    difficulty_estimated: float = 0.5  # 0.0 = facil, 1.0 = muy dificil
++    required_skills: list = field(default_factory=list)
++    
++    # 4. Competencia y posibilidad real de aceptacion
++    competition_level: str = "medium"  # low, medium, high
++    acceptance_probability: float = 0.5  # 0.0 - 1.0
++    success_likelihood: float = 0.5
++    
++    # 5. Elegibilidad desde Argentina
++    argentina_eligible: bool = False
++    argentina_restrictions: list = field(default_factory=list)
++    acceptable_payout_methods: list = field(default_factory=list)
++    
++    # 6. Metodo de cobro viable
++    payout_method_viable: bool = False
++    payout_methods: list = field(default_factory=list)
++    minimum_payout_threshold: float = 10.0
++    
++    # 7. Tiempo estimado y recompensa neta
++    estimated_time_hours: float = 0.0
++    net_reward_after_time: float = 0.0  # reward / hour estimate
++    time_per_dollar: float = 0.0  # hours per dollar
++    
++    # 8. Evidencia de que el pago existe y condiciones
++    payment_evidence: str = ""  # URL, docs, references
++    payment_conditions: str = ""  # What's needed to receive payment
++    terms_url: str = ""
++
++@dataclass(slots=True)
++class EnhancedOpportunity:
++    """Opportunity with full filter integration.
++    
++    Wraps the existing Opportunity model with the 8-point filter.
++    Opportunities failing any filter point are not presented.
++    """
++    
++    id: str
++    type: OpportunityType
++    title: str
++    description: str
++    source: str
++    url: str = None
++    reward: float = 0.0
++    difficulty: float = 0.5
++    confidence: float = 0.5
++    estimated_hours: float = 2.0
++    skills_required: list = field(default_factory=list)
++    platform: str = ""
++    
++    # The 8-point filter
++    filter: OpportunityFilter = field(default_factory=OpportunityFilter)
++    
++    # Metrics (from original OpportunityMetrics)
++    metrics: Any = field(default_factory=lambda: None)
++    
++    # Lifecycle
++    discovered_at: datetime = field(default_factory=datetime.utcnow)
++    decision: str = "explanatory"
++    preparation_status: str = "pending"
++    preparation_artifacts: dict = field(default_factory=dict)
++    missing_info: list = field(default_factory=list)
++    
++    # Additional metadata for new markets
++    metadata: dict = field(default_factory=dict)
++    
++    def is_valid_for_presentation(self) -> bool:
++        """Check if opportunity passes all 8 filter points."""
++        f = self.filter
++        return (
++            f.reward_verified and f.reward_amount > 0 and
++            f.opportunity_active and f.still_available and
++            f.argentina_eligible and
++            f.payout_method_viable and
++            f.estimated_time_hours > 0 and
++            bool(f.payment_evidence)
++        )
++    
++    def get_filter_summary(self) -> str:
++        """Human-readable filter status."""
++        f = self.filter
++        issues = []
++        if not f.reward_verified:
++            issues.append("Sin recompensa verificada")
++        if not f.opportunity_active:
++            issues.append("Oportunidad no activa")
++        if not f.still_available:
++            issues.append("No disponible")
++        if not f.argentina_eligible:
++            issues.append("No elegible desde Argentina")
++        if not f.payout_method_viable:
++            issues.append("Metodo de cobro no viable")
++        if not bool(f.payment_evidence):
++            issues.append("Sin evidencia de pago")
++        if issues:
++            return " | ".join(issues)
++        return "Pasa todos los filtros"
++
++
++def compute_filter_weighted_score(opp: EnhancedOpportunity) -> float:
++    """Compute opportunity score weighted by filter compliance.
++    
++    Returns 0.0 if filter fails (don't present invalid opportunities).
++    Adds +0.05 bonus per passing filter point (max +0.40).
++    Caps at 1.0 total.
++    """
++    base_score = opp.metrics.opportunity_score if opp.metrics else 0.0
++    f = opp.filter
++    
++    if not opp.is_valid_for_presentation():
++        return 0.0  # Don't present invalid opportunities
++    
++    compliance_bonus = 0.0
++    if f.reward_verified: compliance_bonus += 0.05
++    if f.opportunity_active: compliance_bonus += 0.05
++    if f.still_available: compliance_bonus += 0.05
++    if f.argentina_eligible: compliance_bonus += 0.05
++    if f.payout_method_viable: compliance_bonus += 0.05
++    if f.estimated_time_hours > 0: compliance_bonus += 0.05
++    if f.payment_evidence: compliance_bonus += 0.05
++    
++    return min(1.0, base_score + compliance_bonus)
+ class OpportunityPreparator:
+     def __init__(self, decision_mode: DecisionMode = DecisionMode.EXPLANATORY) -> None:
+         self.decision_mode = decision_mode
+diff --git a/core/opportunity/source_discovery.py b/core/opportunity/source_discovery.py
+index 4bcd484c3..32f8aafe4 100644
+--- a/core/opportunity/source_discovery.py
++++ b/core/opportunity/source_discovery.py
+@@ -142,6 +142,26 @@ class SourceCandidate:
+ 
+     last_error: str | None = None
+ 
++    # 8-point filter fields (integrated from engine.py)
++    reward_verified: bool = False
++    reward_amount: float = 0.0
++    budget_source: str = ""  # platform, grant, contract
++    opportunity_active: bool = True
++    still_available: bool = False
++    argentina_eligible: bool = False
++    acceptable_payout_methods: list = field(default_factory=list)
++    competition_level: str = "medium"
++    acceptance_probability: float = 0.5
++    technical_requirements: str = ""
++    difficulty_estimated: float = 0.5
++    required_skills: list = field(default_factory=list)
++    payout_method_viable: bool = False
++    estimated_time_hours: float = 0.0
++    net_reward_after_time: float = 0.0
++    payment_evidence: str = ""
++    payment_conditions: str = ""
++    terms_url: str = ""
++
+     def to_dict(self) -> dict[str, Any]:
+ 
+         value = asdict(self)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import importlib.util
 import logging
 import os
 from dataclasses import dataclass, field
@@ -9,6 +11,8 @@ from datetime import UTC, datetime, timezone
 from typing import Any
 
 from core.security.credential_broker import AccessLevel, get_credential_broker
+
+import cores
 
 logger = logging.getLogger(__name__)
 
@@ -92,28 +96,88 @@ class BaseExecutor:
         return ExecutionResult(True, "health_check", self.platform, f"{self.platform} executor healthy")
 
 
-def get_executors(config: dict[str, Any] | None = None) -> dict[str, BaseExecutor]:
-    """Get executor instances for all registered executors."""
-    from core.opportunity.executors.algora_executor import AlgoraExecutor
-    from core.opportunity.executors.freelancer_executor import FreelancerExecutor
-    from core.opportunity.executors.issuehunt_executor import IssueHuntExecutor
-    from core.opportunity.executors.mindrift_executor import MindriftExecutor
-    from core.opportunity.executors.opire_executor import OpireExecutor
+# Resolve the executors directory from the cores top-level package
+_EXECUTORS_DIR = os.path.join(os.path.dirname(os.path.dirname(cores.__file__)), "cores", "opportunity", "executors")
 
+
+def _load_executor_module(module_name: str):
+    """Load an executor module from its file path.
+
+    Uses importlib.util.spec_from_file_location with the absolute file path,
+    bypassing Python's automatic package discovery which may not find all
+    executor modules consistently.
+
+    Executor modules are expected at <project_root>/cores/opportunity/executors/<name>_executor.py
+    """
+    try:
+        if _EXECUTORS_DIR is None:
+            return None
+
+        # Construct the absolute file path
+        relative_part = module_name.replace(".", "/").replace("core.opportunity.executors/", "")
+        file_path = os.path.join(_EXECUTORS_DIR, relative_part + ".py")
+
+        if not os.path.exists(file_path):
+            logger.warning("Executor module file not found: %s", file_path)
+            return None
+
+        spec = importlib.util.spec_from_file_location(module_name, file_path)
+        if spec is None or spec.loader is None:
+            logger.warning("Could not create spec for: %s", module_name)
+            return None
+
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception as e:
+        logger.warning("Failed to load executor module %s: %s", module_name, e)
+        return None
+
+
+def get_executors(config: dict[str, Any] | None = None) -> dict[str, BaseExecutor]:
+    """Get executor instances for all registered executors.
+
+    Loads all executor modules from their file paths and instantiates one
+    instance of each. Uses the project-scoped credential broker for credential
+    resolution (no os.getenv() fallback).
+
+    Returns a dict mapping platform names to executor instances.
+    """
     _config = config or {}
+
+    # Define all executor module names, expected class names, and platform keys
+    executor_modules = [
+        # Existing executors
+        ("core.opportunity.executors.algora_executor", "AlgoraExecutor", "algora"),
+        ("core.opportunity.executors.freelancer_executor", "FreelancerExecutor", "freelancer"),
+        ("core.opportunity.executors.issuehunt_executor", "IssueHuntExecutor", "issuehunt"),
+        ("core.opportunity.executors.mindrift_executor", "MindriftExecutor", "mindrift"),
+        ("core.opportunity.executors.opire_executor", "OpireExecutor", "opire"),
+        # New executors for Taskmarket, AgentHansa, Agentics
+        ("core.opportunity.executors.taskmarket_executor", "TaskmarketExecutor", "taskmarket"),
+        ("core.opportunity.executors.agenthansa_executor", "AgentHansaExecutor", "agenthansa"),
+        ("core.opportunity.executors.agentics_executor", "AgenticsExecutor", "agentics"),
+    ]
+
     executors: dict[str, BaseExecutor] = {}
-    for cls in [
-        FreelancerExecutor,
-        AlgoraExecutor,
-        MindriftExecutor,
-        OpireExecutor,
-        IssueHuntExecutor,
-    ]:
+
+    for module_name, class_name, platform in executor_modules:
         try:
-            name = getattr(cls, "platform", cls.__name__.lower().replace("executor", ""))
-            executors[name] = cls(_config)
-        except Exception:
-            pass
+            mod = _load_executor_module(module_name)
+            if mod is None:
+                logger.warning("Could not load executor module: %s", module_name)
+                continue
+
+            cls = getattr(mod, class_name, None)
+            if cls is None:
+                logger.warning("Class %s not found in module %s", class_name, module_name)
+                continue
+
+            instance = cls(_config)
+            executors[platform] = instance
+        except Exception as e:
+            logger.warning("Failed to instantiate executor %s: %s", platform, e)
+
     return executors
 
 
@@ -127,5 +191,8 @@ __all__ = [
     "MindriftExecutor",
     "OpireExecutor",
     "IssueHuntExecutor",
+    "TaskmarketExecutor",
+    "AgentHansaExecutor",
+    "AgenticsExecutor",
     "get_executors",
 ]

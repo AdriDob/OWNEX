@@ -10,6 +10,7 @@ import contextlib
 import json
 import logging
 import os
+import shutil
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,7 +18,35 @@ from typing import Any
 
 logger = logging.getLogger("catseye.trading.store")
 
-DEFAULT_DATA_DIR = Path("data/trading")
+def _legacy_data_dir() -> Path:
+    """Legacy repo ``data/trading``, anchored to the repo root (not CWD)."""
+    return Path(__file__).resolve().parents[2] / "data" / "trading"
+
+
+def _default_data_dir() -> Path:
+    """OWNEX_DATA_DIR/trading when set; legacy repo data/trading otherwise.
+
+    Resolved per call — OWNEX_DATA_DIR may be set after this module is
+    imported (frozen bundles, tests, late env loading).
+    """
+    env = os.environ.get("OWNEX_DATA_DIR")
+    if env:
+        new_dir = Path(env) / "trading"
+        legacy = _legacy_data_dir()
+        state = legacy / "trading_state.json"
+        if state.exists() and not (new_dir / "trading_state.json").exists():
+            try:
+                new_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(state, new_dir / "trading_state.json")
+            except OSError:
+                logger.warning("trading state migration failed")
+        return new_dir
+    return _legacy_data_dir()
+
+
+def default_data_dir() -> Path:
+    """Public lazy resolver for the trading data directory."""
+    return _default_data_dir()
 
 
 def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
@@ -52,7 +81,7 @@ class TradingStore:
     """Persistent state for the trading layer (copy, intelligence, reasoning)."""
 
     def __init__(self, data_dir: str | Path | None = None) -> None:
-        self.data_dir = Path(data_dir) if data_dir else DEFAULT_DATA_DIR
+        self.data_dir = Path(data_dir) if data_dir else default_data_dir()
         self._state_path = self.data_dir / "trading_state.json"
 
     def _load(self) -> dict[str, Any]:

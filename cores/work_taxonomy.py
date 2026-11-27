@@ -35,10 +35,13 @@ __all__ = [
     "to_canonical",
 ]
 
-# cores.opportunity.engine (11 categories) -> canonical
+# cores.opportunity.engine (12 categories) -> canonical
 ENGINE_TO_CANONICAL: dict[EngineOpportunityCategory, OpportunityCategory] = {
     EngineOpportunityCategory.BUG_BOUNTY: OpportunityCategory.BUG_BOUNTY,
     EngineOpportunityCategory.DEV_BOUNTY: OpportunityCategory.DEV_BOUNTY,
+    # Desarrollo de software con recompensas financiadas (bounties, paid issues, PRs).
+    # Separado de security bug bounty por tipo de tarea.
+    EngineOpportunityCategory.AGENT_MARKET: OpportunityCategory.COMPETITIONS,
     # Freelance technical work without a hiring process ≈ general engineering.
     EngineOpportunityCategory.FREELANCE_TECH: OpportunityCategory.SOFTWARE_ENGINEERING,
     EngineOpportunityCategory.DATA_ANNOTATION: OpportunityCategory.DATA_ANNOTATION,
@@ -62,10 +65,11 @@ ENGINE_TO_CANONICAL: dict[EngineOpportunityCategory, OpportunityCategory] = {
     EngineOpportunityCategory.JUNIOR_JOBS: OpportunityCategory.SOFTWARE_ENGINEERING,
 }
 
-# cores.opportunity.global_sources (4 curated source families) -> canonical
+# cores.opportunity.global_sources (5 curated source families) -> canonical
 GLOBAL_SOURCE_TO_CANONICAL: dict[GlobalSourceCategory, OpportunityCategory] = {
     GlobalSourceCategory.bug_bounty: OpportunityCategory.BUG_BOUNTY,
     GlobalSourceCategory.dev_bounty: OpportunityCategory.DEV_BOUNTY,
+    GlobalSourceCategory.agent_markets: OpportunityCategory.COMPETITIONS,
     # Entry-level data work ≈ annotation family.
     GlobalSourceCategory.data_entry: OpportunityCategory.DATA_ANNOTATION,
     # AI-training platforms (Outlier/Mercor/Alignerr/Mindrift family,

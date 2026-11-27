@@ -41,7 +41,8 @@ def _cron_job(
         handler=handler,
         trigger="cron",
         seconds=0,  # not used for cron
-        kwargs={"cron": cron, "args": args or []},
+        cron=cron,
+        args=args or [],
         metadata=metadata,
     )
 
@@ -193,8 +194,9 @@ def get_pulse_jobs() -> list[JobDefinition]:
     ]
 
     for job_id, platform, offset in platforms_30min:
-        # Run at :offset and :offset+30 every hour
-        cron = f"{offset},{offset + 30} * * * *"
+        # Run at :offset and :offset+30 every hour (wrap minute 60 → 0)
+        minutes = sorted({offset % 60, (offset + 30) % 60})
+        cron = f"{minutes[0]},{minutes[1]} * * * *" if len(minutes) > 1 else f"{minutes[0]} * * * *"
         jobs.append(
             _cron_job(
                 job_id=job_id,
@@ -554,6 +556,17 @@ def get_direct_work_jobs() -> list[JobDefinition]:
                 "desc": "auto-completa tareas resueltas + refresca el tablero diario",
             },
         ),
+        _cron_job(
+            job_id="makefun_competition_watch",
+            app_id="direct-work",
+            handler="scripts.makefun_watch:run_watch",
+            cron="15 */3 * * *",
+            args=[],
+            metadata={
+                "type": "makefun_watch",
+                "desc": "detecta competencias make.fun nuevas o de alto valor (primer movimiento)",
+            },
+        ),
     ]
 
 
@@ -581,7 +594,7 @@ def get_investment_jobs() -> list[JobDefinition]:
         _cron_job(
             job_id="risk_guardian_check",
             app_id="investment",
-            handler="core.investment.risk_guardian:get_risk_guardian",
+            handler="core.investment.risk_guardian:run_risk_guardian_check",
             cron="*/15 * * * *",
             args=[],
             metadata={

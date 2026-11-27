@@ -1,0 +1,15 @@
+{
+  "task_id": "T001",
+  "task_name": "Repository Analysis",
+  "task_type": "CODE",
+  "provider": "ollama",
+  "model": "qwen3-coder:8b",
+  "success": false,
+  "latency_ms": 2165,
+  "tokens_in": 0,
+  "tokens_out": 0,
+  "cost_usd": 0.0,
+  "quality": 0.0,
+  "error": "HTTP Error 404: Not Found",
+  "timestamp": "2026-11-27T00:45:22"
+}

@@ -432,7 +432,7 @@ async def _init_orion_platform(app: Any, bus: Any) -> Any:
                 handler=job_def["handler"],
                 trigger=job_def.get("trigger", "interval"),
                 seconds=job_def.get("seconds", 3600),
-                kwargs=job_def.get("kwargs", {}),
+                **job_def.get("kwargs", {}),
                 metadata=job_def.get("metadata"),
             )
         )

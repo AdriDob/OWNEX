@@ -156,20 +156,20 @@ export function getHostBase(): string {
  * (api/main.py mounts mobile/direct-work/wear-os at root level).
  * Calls to these namespaces must not be double-prefixed.
  */
-const ROOT_MOUNTED_PREFIXES = ['/direct-work', '/mobile', '/wear-os']
+const ROOT_MOUNTED_PREFIXES = ['/direct-work', '/mobile', '/wear-os', '/decision']
+
+const isRootMounted = (path: string): boolean =>
+  ROOT_MOUNTED_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`))
 
 /** Resolve a frontend API path to the full correct URL. */
 export function resolveApiUrl(path: string): string {
-  if (!isTauri && !path.startsWith('/direct-work') && !path.startsWith('/mobile') && !path.startsWith('/wear-os')) {
-    return `/api${path.startsWith('/api/') ? path.slice(4) : path}`
-  }
-  const base = getHostBase()
   const clean = path.startsWith('/api/') ? path.slice(4) : path
-  // Root-mounted namespaces hit the host directly; everything else under /api.
-  for (const p of ROOT_MOUNTED_PREFIXES) {
-    if (clean === p || clean.startsWith(`${p}/`)) return `${base}${clean}`
+  if (isRootMounted(clean)) {
+    // Root-mounted namespaces hit the host directly (Tauri) or same-origin
+    // (dev, where vite proxies them); never double-prefix with /api.
+    return isTauri ? `${getHostBase()}${clean}` : clean
   }
-  return `${base}/api${clean}`
+  return isTauri ? `${getHostBase()}/api${clean}` : `/api${clean}`
 }
 
 /** Get the current backend WebSocket base URL. */

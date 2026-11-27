@@ -244,13 +244,11 @@ class RevenueEngine:
                 # Emit payment created event
                 self.event_bus.publish(
                     "payment.created",
-                    {
-                        "payment_id": payment_id,
-                        "opportunity_id": opportunity_id,
-                        "amount": opportunity.base_reward,
-                        "currency": opportunity.currency,
-                        "platform": opportunity.platform.value,
-                    },
+                    payment_id=payment_id,
+                    opportunity_id=opportunity_id,
+                    amount=opportunity.base_reward,
+                    currency=opportunity.currency,
+                    platform=opportunity.platform.value,
                 )
 
     def _handle_opportunity_preparation(self, event_type: str, **kwargs):
@@ -337,7 +335,9 @@ class RevenueEngine:
                 # Phase 9: LEARNING
                 self.event_bus.publish(
                     "opportunity.completed",
-                    {"opportunity_id": payment.opportunity_id, "status": "success", "payment_id": payment_id},
+                    opportunity_id=payment.opportunity_id,
+                    status="success",
+                    payment_id=payment_id,
                 )
 
     def _handle_opportunity_learning(self, event_type: str, **kwargs):
@@ -428,47 +428,47 @@ def get_revenue_engine() -> RevenueEngine:
 
 def publish_platform_discovery(platform: PlatformType, data: list[dict[str, Any]]):
     """Publish platform discovery event - Phase 1: DISCOVERY."""
-    _revenue_engine.event_bus.publish("platform.discovered", {"platform": platform.value, "data": data})
+    _revenue_engine.event_bus.publish("platform.discovered", platform=platform.value, data=data)
 
 
 def publish_opportunity_evaluation(opportunity_id: str, confidence: float):
     """Publish opportunity evaluation event - Phase 2: EVALUATION."""
-    _revenue_engine.event_bus.publish("opportunity.evaluated", {"opportunity_id": opportunity_id, "confidence": confidence})
+    _revenue_engine.event_bus.publish("opportunity.evaluated", opportunity_id=opportunity_id, confidence=confidence)
 
 
 def publish_opportunity_selection(opportunity_id: str):
     """Publish opportunity selection event - Phase 3: SELECTION."""
-    _revenue_engine.event_bus.publish("opportunity.selected", {"opportunity_id": opportunity_id})
+    _revenue_engine.event_bus.publish("opportunity.selected", opportunity_id=opportunity_id)
 
 
 def publish_opportunity_preparation(opportunity_id: str, data: dict[str, Any]):
     """Publish opportunity preparation event - Phase 4: PREPARATION."""
-    _revenue_engine.event_bus.publish("opportunity.preparing", {"opportunity_id": opportunity_id, "data": data})
+    _revenue_engine.event_bus.publish("opportunity.preparing", opportunity_id=opportunity_id, data=data)
 
 
 def publish_opportunity_execution(opportunity_id: str, agent: str = "auto"):
     """Publish opportunity execution event - Phase 5: EXECUTION."""
-    _revenue_engine.event_bus.publish("opportunity.executing", {"opportunity_id": opportunity_id, "agent": agent})
+    _revenue_engine.event_bus.publish("opportunity.executing", opportunity_id=opportunity_id, agent=agent)
 
 
 def publish_opportunity_delivery(opportunity_id: str, delivery_type: str = "auto"):
     """Publish opportunity delivery event - Phase 6: DELIVERY."""
-    _revenue_engine.event_bus.publish("opportunity.delivered", {"opportunity_id": opportunity_id, "delivery_type": delivery_type})
+    _revenue_engine.event_bus.publish("opportunity.delivered", opportunity_id=opportunity_id, delivery_type=delivery_type)
 
 
 def publish_opportunity_validation(opportunity_id: str, valid: bool = True):
     """Publish opportunity validation event - Phase 7: VALIDATION."""
-    _revenue_engine.event_bus.publish("opportunity.validated", {"opportunity_id": opportunity_id, "valid": valid})
+    _revenue_engine.event_bus.publish("opportunity.validated", opportunity_id=opportunity_id, valid=valid)
 
 
 def publish_payment_approval(payment_id: str):
     """Publish payment approval event - Phase 8: PAYMENT."""
-    _revenue_engine.event_bus.publish("payment.approved", {"payment_id": payment_id})
+    _revenue_engine.event_bus.publish("payment.approved", payment_id=payment_id)
 
 
 def publish_payment_completion(payment_id: str):
     """Publish payment completion event - Phase 8: PAYMENT."""
-    _revenue_engine.event_bus.publish("payment.paid", {"payment_id": payment_id})
+    _revenue_engine.event_bus.publish("payment.paid", payment_id=payment_id)
 
 
 def get_dashboard_data() -> dict[str, Any]:

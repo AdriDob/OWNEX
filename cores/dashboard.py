@@ -338,7 +338,7 @@ class DashboardAPI:
 
     async def trigger_discovery(self) -> dict[str, Any]:
         """Manually trigger opportunity discovery."""
-        self.event_bus.publish("discovery:trigger", {"manual": True})
+        self.event_bus.publish("discovery:trigger", manual=True)
         return {"success": True, "message": "Discovery triggered"}
 
     async def get_health(self) -> dict[str, Any]:

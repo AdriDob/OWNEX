@@ -226,19 +226,24 @@ class ZeroBarrierScorer:
         return opp.reputation * 100.0
 
     def _score_remote_work(self, opp: Opportunity) -> float:
-        """Score based on remote work policy."""
-        if opp.remote:
+        """Score based on remote work policy. None (unreported) is neutral,
+        never rewarded as remote nor punished as on-site."""
+        if opp.remote is True:
             return 100.0
+        if opp.remote is None:
+            return 50.0
         return 0.0
 
     def _score_argentina_accessible(self, opp: Opportunity) -> float:
         """Score based on Argentina accessibility."""
         # Platform-level checks would go here
         # For now, use remote + international payment as proxy
-        if opp.remote and opp.international_payment:
+        if opp.remote is True and opp.international_payment:
             return 90.0
-        elif opp.remote:
+        elif opp.remote is True:
             return 60.0
+        elif opp.remote is None:
+            return 40.0  # accessibility unknown — not verified, not excluded
         return 10.0
 
     def _score_beginner_friendly(self, opp: Opportunity) -> float:

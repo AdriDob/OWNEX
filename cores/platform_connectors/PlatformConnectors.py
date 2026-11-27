@@ -113,11 +113,11 @@ class PlatformConnector:
 
             # Emit different events based on opportunity characteristics
             if opportunity.reward > 500:
-                self.event_bus.publish("opportunity.high_value", event)
+                self.event_bus.publish("opportunity.high_value", **event)
             if opportunity.deadline and opportunity.deadline < datetime.now(UTC) + timedelta(hours=24):
-                self.event_bus.publish("opportunity.expiring_soon", event)
+                self.event_bus.publish("opportunity.expiring_soon", **event)
 
-            self.event_bus.publish("opportunity.discovered", event)
+            self.event_bus.publish("opportunity.discovered", **event)
 
     async def stop_monitoring(self):
         """Stop monitoring this platform"""

@@ -338,10 +338,8 @@ class AutonomyManager:
 
         self.event_bus.publish(
             "autonomy:level_changed",
-            {
-                "old_level": old_level.name,
-                "new_level": level.name,
-            },
+            old_level=old_level.name,
+            new_level=level.name,
         )
 
         for callback in self._level_change_callbacks:
@@ -544,12 +542,10 @@ class AutonomyManager:
 
         self.event_bus.publish(
             "autonomy:approval_decision",
-            {
-                "request_id": request.id,
-                "gate_type": gate_type.value,
-                "decision": decision.value,
-                "duration": duration,
-            },
+            request_id=request.id,
+            gate_type=gate_type.value,
+            decision=decision.value,
+            duration=duration,
         )
 
         logger.info("Approval %s for %s: %s", request.id, gate_type.value, decision.value)

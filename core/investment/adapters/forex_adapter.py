@@ -89,6 +89,14 @@ class ForexAdapter:
             return []
 
     async def place_order(self, pair: str, units: int, side: str, sl_pips: int | None = None, tp_pips: int | None = None) -> dict[str, Any]:
+        # Fail-closed: live forex orders require LIVE_ORDER; practice is exempt.
+        if getattr(self, "_environment", "live") != "practice":
+            from cores.connections import permissions
+
+            try:
+                permissions.require_live_order("forex", {"symbol": pair, "side": side, "quantity": units})
+            except permissions.PermissionDeniedError as exc:
+                return {"status": "blocked", "pair": pair, "error": str(exc)}
         try:
             import httpx
 

@@ -331,6 +331,15 @@ class GlobalArbitrageAdapter:
 
     async def execute_trade(self, opportunity: dict[str, Any]) -> dict[str, Any]:
         """Execute an arbitrage trade pair (buy low on one exchange, sell high on another)."""
+        # Fail-closed: real orders on BOTH venues require LIVE_ORDER.
+        from cores.connections import permissions
+
+        for venue in (opportunity.get("buy_on"), opportunity.get("sell_on")):
+            provider = venue if venue in permissions.EXECUTION_PROVIDERS else "ccxt"
+            try:
+                permissions.require_live_order(provider, {"symbol": opportunity.get("symbol")})
+            except permissions.PermissionDeniedError as exc:
+                return {"status": "blocked", "error": str(exc)}
         try:
             import ccxt.async_support as ccxt
 

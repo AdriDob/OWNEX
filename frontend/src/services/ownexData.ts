@@ -599,6 +599,16 @@ export interface WorkBankItem {
   ready_to_deliver: boolean
   payout_method: string
   payout_method_rationale: string
+  kind?: string
+  compensation_type?: string
+  eligibility_status?: string
+  salary_min?: number | null
+  salary_max?: number | null
+  currency?: string
+  source?: string
+  country?: string | null
+  remote?: boolean | null
+  source_ref?: string | null
 }
 
 export interface DiscoveredSourceCandidate {
@@ -634,6 +644,7 @@ export async function probeSourceCandidate(sourceId: string): Promise<Discovered
 
 export interface WorkBankState {
   store_path: string
+  persistence_error?: string | null
   scanned: number
   eligible_zero_barrier: number
   new_items_added: number
@@ -1079,12 +1090,29 @@ export interface PendingAction {
   metadata: Record<string, unknown>
 }
 
-export async function fetchPendingActions(): Promise<PendingAction[]> {
-  return api.get<PendingAction[]>('/api/notifications/pending-actions')
+// GET /api/notifications/pending-actions returns an APIEnvelope:
+// { version, schema, data: { actions: PendingAction[], total }, error, timestamp }
+interface PendingActionsEnvelope {
+  data?: { actions?: PendingAction[]; total?: number }
 }
 
-export async function resolveAction(actionId: string): Promise<{ success: boolean }> {
-  return api.post<{ success: boolean }>(`/api/notifications/actions/${actionId}/resolve`, {})
+export async function fetchPendingActions(): Promise<PendingAction[]> {
+  const res = await api.get<PendingActionsEnvelope | PendingAction[]>('/api/notifications/pending-actions')
+  // Unwrap the APIEnvelope if present; tolerate a bare array defensively.
+  const payload = (res as PendingActionsEnvelope)?.data ?? res
+  if (Array.isArray(payload)) return payload as PendingAction[]
+  const actions = (payload as { actions?: PendingAction[] })?.actions
+  return Array.isArray(actions) ? actions : []
+}
+
+// POST /api/notifications/actions/{id}/resolve returns ok({status, action_id})
+// wrapped in the same APIEnvelope.
+export async function resolveAction(actionId: string): Promise<{ status?: string; action_id?: string }> {
+  const res = await api.post<{ data?: { status?: string; action_id?: string }; status?: string; action_id?: string }>(
+    `/api/notifications/actions/${encodeURIComponent(actionId)}/resolve`,
+    {},
+  )
+  return res?.data ?? res ?? {}
 }
 
 // ── Investment Status ──
@@ -1454,6 +1482,74 @@ export interface CapitalSnapshot {
 
 export async function fetchCapitalSnapshot(): Promise<CapitalSnapshot> {
   return api.get<CapitalSnapshot>('/financial/capital/snapshot')
+}
+
+// ── Financial Truth (veracidad del dinero — /api/financial/state/summary) ──
+// Cada bucket es una capa de procedencia REAL del backend (financial_truth.py):
+// verified = confirmado por fuente · pending = reportado sin confirmar ·
+// estimated = estimado · manual = cargado a mano · disputed = en disputa.
+
+export interface FinancialTruthSummary {
+  verified: number
+  pending: number
+  withdrawn: number
+  estimated: number
+  manual: number
+  disputed: number
+  real: number
+  effective: number
+  total: number
+  sync_health: string
+  entry_count: number
+}
+
+export async function fetchFinancialTruthSummary(): Promise<FinancialTruthSummary> {
+  return api.get<FinancialTruthSummary>('/financial/state/summary')
+}
+
+// ── Live Opportunities (fetch-confirmed income opportunities) ──
+// GET /api/discovery/live/opportunities — cada item tiene provenance propia
+// (platform/adapter/fetched_at/evidence_url/status). `reward` es el monto
+// ANUNCIADO por la fuente — nunca ingreso confirmado (live_pipeline.py).
+
+export interface LiveOpportunity {
+  id: string
+  platform: string
+  adapter: string
+  title: string
+  url: string
+  description?: string
+  reward: number
+  currency?: string
+  effort_hours?: number
+  tags?: string[]
+  category?: string
+  employment_type?: string
+  status: string
+  fetched_at?: string
+  last_seen_at?: string
+  evidence_url?: string
+}
+
+export interface LiveOpportunityStats {
+  total?: number
+  by_status?: Record<string, number>
+  fetchers_available?: string[]
+  credential_gated?: string[]
+  [k: string]: unknown
+}
+
+export async function fetchLiveOpportunities(limit = 6): Promise<LiveOpportunity[]> {
+  const res = await api.get<{ opportunities?: LiveOpportunity[] } | LiveOpportunity[]>(
+    '/api/discovery/live/opportunities',
+    { limit },
+  )
+  if (Array.isArray(res)) return res
+  return Array.isArray(res?.opportunities) ? res.opportunities : []
+}
+
+export async function fetchLiveOpportunityStats(): Promise<LiveOpportunityStats> {
+  return api.get<LiveOpportunityStats>('/api/discovery/live/stats')
 }
 
 // ── AI Providers (settings/ai + OAR + resilience) ──

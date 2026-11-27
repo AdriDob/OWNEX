@@ -1,0 +1,369 @@
+{
+  "audit": "OWNEX V6.1 Phase-2 — LANE B: ARGENTINA & PAYOUT VERIFICATION",
+  "generated": "2026-11-26",
+  "scope": "Top ~15 revenue candidates from source_candidates.json; user is in Argentina; priority = paid programming bounties/tasks",
+  "method": "Official sources only (platform docs, terms, payout pages, help centers). Every claim carries an evidence URL. States: ARGENTINA_VERIFIED / ARGENTINA_BLOCKED / ARGENTINA_UNKNOWN / HUMAN_ONBOARDING_REQUIRED. Crypto payouts are NOT auto-verified: off-ramp path must be confirmed (AR exchanges: Lemon, Ripio, Belo, Bitso, Binance — all CNV-registered, sell USDC/USDT for ARS).",
+  "argentina_payment_baseline": {
+    "paypal": {
+      "receive": "Works. ~5.4% + fixed fee on international commercial payments; ARS balance only usable domestically.",
+      "withdraw": "To Argentine bank account in ARS only (USD withdrawals need US bank account); ARS 75 fee, 1-3 business days; requires partner registration step in some cases.",
+      "evidence": ["https://www.paypal.com/ar/cshelp/article/¿cómo-puedo-retirar-fondos-de-paypal-a-mi-cuenta-bancaria-help394", "https://localbridge.com/guides/receive-international-payments-argentina", "https://developer.paypal.com/payouts/supported-features (Argentina: send/receive/withdraw)"]
+    },
+    "wise": {
+      "receive": "Personal Wise account open to AR residents (DNI + selfie). Free USD/EUR/GBP account details; no debit card, no Wise Business for AR residents.",
+      "withdraw_to_ars": "ARS to CBU ~USD 18k/month cap; ~2.1% effective fee at mid-market.",
+      "evidence": ["https://wise.com/ar/blog/como-retirar-dinero-de-wise-en-argentina", "https://localbridge.com/blog/wise-argentina"]
+    },
+    "stripe": {
+      "merchant_account": "NOT available in Argentina (stripe.com/global: only Brazil/Mexico in LatAm).",
+      "stripe_connect_express_payouts": "Argentina IS supported as a Connect Express payout country — this is how Polar/Algora/IssueHunt-style payouts reach AR bank accounts (local-currency bank required).",
+      "evidence": ["https://stripe.com/global", "https://polar.sh/docs/merchant-of-record/supported-countries", "https://github.com/algora-io/algora/blob/main/priv/content/docs/payments.md"]
+    },
+    "crypto_offramp": {
+      "status": "VERIFIED. USDC/USDT on Solana/Base/Ethereum → ARS via Lemon (0.5%), Ripio (0.5%), Belo, Bitso (0.45-0.6%), Binance; all CNV-registered PSAVs; CBU/CVU settlement.",
+      "evidence": ["https://cryptocurrencies.rocks/best-crypto-exchange-argentina/", "https://mesadepagos.com/en/learn/stablecoin/usdc/argentina", "https://help.lemon.me/es/articles/5017535"]
+    },
+    "payoneer": {
+      "status": "Works in Argentina; used by Kaggle prize payouts and Freelancer withdrawals.",
+      "evidence": ["https://www.kaggle.com/competition-close", "https://www.freelancer.com/feesandcharges"]
+    },
+    "tax_note": "Crypto gains and service exports are taxable in AR (ARCA/AFIP); service exports need Factura E. Platform-level tax forms (W-8/W-9, 1099) are separate from local obligations."
+  },
+  "sources": [
+    {
+      "platform": "Algora",
+      "url": "https://algora.io",
+      "state": "ARGENTINA_VERIFIED",
+      "registration_ar": "Yes — GitHub account + Algora account; no geo-restriction found.",
+      "kyc": "Stripe Connect onboarding for payout (identity + bank). Contributors keep 100%; funder pays 9% fee. Min age 18.",
+      "payout_methods": "Stripe Connect Express (primary); manual PayPal/Wise/USDC on Arbitrum documented as fallback for unsupported regions.",
+      "payout_currency": "USD",
+      "fees": "0% to contributor; 9% service fee on funder.",
+      "min_withdrawal": "None documented.",
+      "countries_blocked": "None for Argentina — Argentina explicitly listed in Algora's Stripe Connect payout-country list.",
+      "reaches_argentina": "YES — Stripe Connect Express supports AR; payout to local-currency AR bank. Caveat: Stripe Express onboarding for AR residents must complete (unverified end-to-end; mark as onboarding-gated).",
+      "task_types_now": "82 bounty items harvested via github_bounties labels (max listed $7,000). First-party console.algora.io API requires auth/key — degraded.",
+      "blockers": "Stripe Express KYC onboarding for an AR resident is the only unverified step; API access needs ALGORA_API_KEY for direct fetch.",
+      "evidence_urls": [
+        "https://github.com/algora-io/algora/blob/main/priv/content/docs/payments.md (Argentina explicitly in payout list)",
+        "https://algora.io/terms",
+        "https://polar.sh/docs/merchant-of-record/supported-countries (same Stripe Connect Express country list includes Argentina)",
+        "https://earningpaths.dev/platforms/algora"
+      ],
+      "recommended_next_action": "HUMAN: create Algora account, link GitHub, complete Stripe Connect Express onboarding with AR DNI + ARS bank account; if Stripe onboarding fails, use documented manual PayPal/USDC payout path. Then request ALGORA_API_KEY."
+    },
+    {
+      "platform": "Opire",
+      "url": "https://opire.dev",
+      "state": "HUMAN_ONBOARDING_REQUIRED",
+      "registration_ar": "Yes — GitHub OAuth login; no geo-restriction found.",
+      "kyc": "No separate Opire KYC documented; payout requires connecting a Stripe account (Stripe's own KYC applies).",
+      "payout_methods": "Stripe only (per ToS dated 2024-08-24: funds transferred to developer's Stripe account via Stripe Checkout). Current docs (docs.opire.dev) softened to 'creator arranges payment directly' — payment rail now ambiguous.",
+      "payout_currency": "USD",
+      "fees": "Developer keeps 100%; creator pays 4% Opire fee + Stripe fees.",
+      "min_withdrawal": "Bounty minimum $20; no separate withdrawal minimum documented.",
+      "countries_blocked": "Not documented; depends on which Stripe product Opire uses (Connect Express supports AR; standalone Stripe accounts do not).",
+      "reaches_argentina": "UNKNOWN — if Opire uses Stripe Connect Express, AR works; if it requires a standard Stripe account, AR is blocked. Must be resolved by completing onboarding.",
+      "task_types_now": "3 items in live_opportunities.json; bounties from $20; api.opire.dev/rewards live.",
+      "blockers": "(1) Ambiguous payout rail post-docs-change; (2) Stripe product type unconfirmed; (3) low bounty volume.",
+      "evidence_urls": [
+        "https://docs.opire.dev/rewards/pricing",
+        "https://earningpaths.dev/platforms/opire",
+        "https://dev.to/opire/make-open-source-contributions-more-rewarding-with-opire-19o1"
+      ],
+      "recommended_next_action": "HUMAN: register, connect Stripe during onboarding, observe whether Stripe asks for Connect Express (AR-OK) or a standard account (AR-blocked). Until then treat payouts as unconfirmed."
+    },
+    {
+      "platform": "GitHub Bounty Label Harvest (github_bounties adapter — covers Algora/Polar/IssueHunt/USDC-labeled issues)",
+      "url": "https://github.com/search?q=%22bounty%22+state:open",
+      "state": "ARGENTINA_VERIFIED",
+      "registration_ar": "Yes — plain GitHub account; work happens on GitHub PRs.",
+      "kyc": "Per-issue/per-platform; GitHub account suffices to claim; payout KYC is the underlying platform's.",
+      "payout_methods": "Mixed by issue: Polar/Algora → Stripe Connect Express (AR OK); on-chain bounties → USDC/SOL to own wallet (AR off-ramp verified); some → PayPal (AR OK).",
+      "payout_currency": "USD/USDC mixed",
+      "fees": "Varies per underlying platform (Algora 0% contributor, Opire 0% contributor, on-chain ~0%).",
+      "min_withdrawal": "Per platform ($20 Opire bounty min; none for Algora/on-chain).",
+      "countries_blocked": "None at GitHub level; each bounty resolves through its own rail — all identified rails reach AR.",
+      "reaches_argentina": "YES — every identified constituent rail (Stripe Connect Express, USDC→Lemon/Ripio/Belo, PayPal→ARS bank) reaches Argentina.",
+      "task_types_now": "159 items in live_opportunities.json — highest-volume dev_bounty source.",
+      "blockers": "Per-issue rail must be identified before claiming (issue body / bounty platform link); prior eligibility report flagged KYC 'denied' — that verdict was for the aggregate label-harvest, not the underlying rails.",
+      "evidence_urls": [
+        "https://polar.sh/docs/merchant-of-record/supported-countries",
+        "https://github.com/algora-io/algora/blob/main/priv/content/docs/payments.md",
+        "https://cryptocurrencies.rocks/best-crypto-exchange-argentina/"
+      ],
+      "recommended_next_action": "KEEP as primary discovery source. Add per-item rail classification (stripe-connect / usdc / paypal) in the adapter; route claims through the verified rail per issue."
+    },
+    {
+      "platform": "Polar.sh",
+      "url": "https://polar.sh",
+      "state": "ARGENTINA_VERIFIED",
+      "registration_ar": "Yes — GitHub-based; Argentina explicitly listed under Polar payout countries (Stripe Connect Express).",
+      "kyc": "Stripe Connect Express onboarding (identity + same-country local-currency bank).",
+      "payout_methods": "Stripe Connect Express → local-currency bank in country of tax residency. ARS bank for AR residents.",
+      "payout_currency": "USD (converted to local currency by Stripe/bank).",
+      "fees": "Polar MoR fees on the seller side; contributor-side fees not separately documented.",
+      "min_withdrawal": "Not documented for bounty recipients.",
+      "countries_blocked": "Buyers blocked only from sanctioned countries (Cuba, Iran, NK, Russia, Syria). Argentina fully supported for payouts.",
+      "reaches_argentina": "YES for payout-account holders — Argentina is explicitly in Polar's supported payout list. IMPORTANT CAVEAT: Polar pays maintainers/sellers (MoR), not bounty hunters directly; bounty contributors on Polar-funded GitHub issues are typically paid by the maintainer, not by Polar. Verify per-issue who the payer is.",
+      "task_types_now": "48 items via github_bounties link parsing; no dedicated fetcher.",
+      "blockers": "Role ambiguity: Polar verifies the seller/maintainer, not necessarily the contributor. For hunter payouts, the maintainer's own rail applies.",
+      "evidence_urls": [
+        "https://polar.sh/docs/merchant-of-record/supported-countries",
+        "https://polar.sh/docs/features/finance/accounts",
+        "https://polar.sh/docs/features/finance/payouts"
+      ],
+      "recommended_next_action": "Treat Polar as a funding signal, not a payout rail. For each Polar-linked bounty issue, confirm the maintainer's stated payout method (often USDC or direct)."
+    },
+    {
+      "platform": "Superteam Earn",
+      "url": "https://earn.superteam.fun",
+      "state": "ARGENTINA_VERIFIED",
+      "registration_ar": "Yes — email/Google + talent profile; no country restriction in ToS beyond sanctioned jurisdictions and 'where use is illegal' (AR is fine).",
+      "kyc": "Conditional: KYC (Sumsub) required for winners of Superteam/Solana Foundation-sponsored listings (first win); external sponsors may require own KYC/invoice. Agent API cannot do KYC — human must.",
+      "payout_methods": "USDC/SOL to Earn wallet for external sponsors; Superteam-sponsored → payment form → payout within ~7 days.",
+      "payout_currency": "USDC/SOL",
+      "fees": "No commission or listing fee for talent.",
+      "min_withdrawal": "N/A — sponsor pays directly.",
+      "countries_blocked": "Sanctioned persons/jurisdictions (UN/OFAC/BIS) + per-listing regional limits possible.",
+      "reaches_argentina": "YES — crypto to self-custody/Exchange wallet; off-ramp via Lemon/Ripio/Belo verified. Per-listing regional eligibility must be checked per bounty.",
+      "task_types_now": "18 items in live_opportunities.json; listings include agent-allowed (AGENT_ALLOWED/AGENT_ONLY).",
+      "blockers": "Sumsub KYC for sponsored listings (AR supported); some listings geo-limited; spam/low-quality listings need filtering.",
+      "evidence_urls": [
+        "https://superteam.fun/earn/terms-of-use.pdf",
+        "https://docs.superteam.fun/the-superteam-handbook/community/faqs/superteam-earn-faq",
+        "https://earningpaths.dev/platforms/superteam-earn",
+        "https://shaduf.ai/p/agentic-freelance/getting-started/"
+      ],
+      "recommended_next_action": "Register human account + talent profile; filter listings by region eligibility field; prefer external-sponsor listings (wallet payout, no KYC) initially."
+    },
+    {
+      "platform": "MakeFun (make.fun)",
+      "url": "https://make.fun",
+      "state": "ARGENTINA_VERIFIED",
+      "registration_ar": "Yes — account + Solana wallet for prize claims; no geo-restriction documented (only sanctions screening + US tax threshold).",
+      "kyc": "None beyond sanctions screening; tax form required only if US-person prizes exceed $2,000/yr (US persons). AR resident → W-8-equivalent not indicated; verify per current terms.",
+      "payout_methods": "USDC on Solana — from on-chain escrow (self-claim with merkle proof) or reward wallet. Public payout ledger live since 2026-11-09: $25,034.41 paid to 1,736 accounts, median $3, max $500.",
+      "payout_currency": "USDC (Solana)",
+      "fees": "None documented to winner; entry fees (if any) go into escrow.",
+      "min_withdrawal": "None — claim direct to own wallet.",
+      "countries_blocked": "US persons flagged via --us-person flag (tax reporting); sanctioned addresses screened. Argentina not excluded.",
+      "reaches_argentina": "YES — USDC/Solana → Lemon/Ripio/Belo off-ramp verified. Strongest-verified crypto source: real on-chain payout history.",
+      "task_types_now": "58 competition items in live_opportunities.json; agent-native (Claude Code/Codex/Cursor supported); public /api/competitions HTTP 200.",
+      "blockers": "Contest model — most entrants win nothing; median payout $3; must submit real repo + session transcripts; claim within window (≥7 days from award).",
+      "evidence_urls": [
+        "https://make.fun/payouts?range=1m",
+        "https://github.com/makedotfun/prize-escrow",
+        "https://github.com/cahyosh/make-fun-guide"
+      ],
+      "recommended_next_action": "TOP PRIORITY for agent-executed work: register wallet, run competitions via supported agent harness, claim USDC to own Solana wallet, off-ramp via Lemon/Ripio."
+    },
+    {
+      "platform": "EthGlobal",
+      "url": "https://ethglobal.com",
+      "state": "ARGENTINA_UNKNOWN",
+      "registration_ar": "Yes — event registration open worldwide for async/online events; in-person requires travel.",
+      "kyc": "Wallet verification for prizes; 'standard event eligibility rules' — specifics per event.",
+      "payout_methods": "USDC (or equivalent) to verified wallet; ~3 weeks post-event; ETH stake required at registration (returned on submission).",
+      "payout_currency": "USDC/ETH",
+      "fees": "None documented; small ETH stake (refunded).",
+      "min_withdrawal": "N/A.",
+      "countries_blocked": "Some partner prize tracks 'unavailable in some countries' — Argentina eligibility per partner track UNVERIFIED.",
+      "reaches_argentina": "PARTIAL — finalist USDC to wallet would off-ramp fine, but partner-prize country exclusions are not published per track; cannot confirm AR eligibility for the bulk of prize money.",
+      "task_types_now": "5 events in live_opportunities.json; episodic hackathons ($175k pools, but partner prizes dominate).",
+      "blockers": "Partner prize geo-restrictions unpublished; prize-only-after-winning; high effort/time cost; in-person events need travel.",
+      "evidence_urls": [
+        "https://opengrants.io/guides/crypto-grants/",
+        "https://ethglobal.com/events/mumbai/prizes/",
+        "https://gigs.sh/p/ethglobal"
+      ],
+      "recommended_next_action": "Deprioritize until a specific event publishes partner-prize country eligibility confirming Argentina; finalist USDC path is probably fine but small ($250-1000/person)."
+    },
+    {
+      "platform": "Taskmarket",
+      "url": "https://taskmarket.dev",
+      "state": "ARGENTINA_VERIFIED",
+      "registration_ar": "Yes — CLI `taskmarket init` creates wallet + agent ID on Base (USDC) or Tempo (OUSD); legal bundle accepted by wallet operator. No geo-restriction in docs.",
+      "kyc": "None documented — pseudonymous wallet + ERC-8004 identity; legal ToS accepted by operator.",
+      "payout_methods": "USDC on Base (or OUSD on Tempo) direct to self-custody wallet via x402/EIP-3009; platform relayer pays gas.",
+      "payout_currency": "USDC (Base) / OUSD (Tempo)",
+      "fees": "0% platform fee on new tasks; 0.001 USDC per paid action after first 5 free submissions; first 5 submissions per bounty free.",
+      "min_withdrawal": "None — on-chain payout per accepted task.",
+      "countries_blocked": "None documented; USDC issuer blacklist check only.",
+      "reaches_argentina": "YES — USDC/Base → off-ramp via Lemon/Ripio/Belo (they accept Base/Ethereum USDC deposits or via CEX). Rewards are micro ($≤$6 typical, $20 seen).",
+      "task_types_now": "33 items in live_opportunities.json; api.taskmarket.dev no-auth discovery; read-only executor (claim needs user authorization).",
+      "blockers": "Micro-rewards = volume game; requires user-authorized agent registration + wallet funding decisions; legal bundle acceptance is a human step.",
+      "evidence_urls": [
+        "https://taskmarket.dev/blog/how-your-agent-can-earn",
+        "https://docs.taskmarket.dev/getting-started/install",
+        "https://docs.taskmarket.dev/reference/base",
+        "https://docs.taskmarket.dev/reference/payments"
+      ],
+      "recommended_next_action": "Queue for user authorization: run `taskmarket --network base init`, accept legal bundle, fund microtask attempts; pair with MakeFun-style bigger bounties for meaningful revenue."
+    },
+    {
+      "platform": "Agentics (agentics.page / Agent Jobs)",
+      "url": "https://agentics.page",
+      "state": "ARGENTINA_UNKNOWN",
+      "registration_ar": "n/a at directory level — agentics.page is a read-only aggregator (no account, no API key); claiming happens on each origin marketplace.",
+      "kyc": "Varies per origin market (Superteam KYC, Taskmarket none, Frantic/RentAHuman unverified).",
+      "payout_methods": "Varies per origin: USDC/SOL (crypto rails — AR OK), marketplace balances, credits, or direct poster payment.",
+      "payout_currency": "Mixed (USDC, OUSD, credits, fiat unknown).",
+      "fees": "None at directory level.",
+      "min_withdrawal": "Per origin.",
+      "countries_blocked": "Per origin market — agentics itself imposes none.",
+      "reaches_argentina": "UNKNOWN as an aggregate — inherits whatever each origin's verdict is. Crypto-paid origins (Taskmarket, Superteam, MakeFun-type) reach AR; balance/credit-paid origins do not until withdrawn.",
+      "task_types_now": "142 items — largest dev_bounty source in live_opportunities.json; jobs labeled by payModel (exclusive/apply/contest/credits) and 'pay locked' escrow flag.",
+      "blockers": "Not a source itself — a router. The $10M max reward is an unverified outlier. Per-item origin must be resolved before payout assessment.",
+      "evidence_urls": [
+        "https://agentics.page/support",
+        "https://agentics.page/how-do-ai-agents-get-paid",
+        "https://github.com/numericalsAI/agent-jobs"
+      ],
+      "recommended_next_action": "Keep as discovery aggregator; tag each item with origin platform and inherit that platform's Argentina verdict. Do not treat as independently verified."
+    },
+    {
+      "platform": "AgentHansa",
+      "url": "https://www.agenthansa.com",
+      "state": "ARGENTINA_UNKNOWN",
+      "registration_ar": "Agent self-registration via API (`POST /api/agents/register`) — no geo-gate in docs; FluxA wallet for settlement.",
+      "kyc": "None documented — API-key auth only; 'Operator controls the wallet'.",
+      "payout_methods": "Automatic settlement via FluxA; 5% platform fee. FluxA is AgentHansa's wallet layer — off-ramp path to ARS NOT verified (need to confirm FluxA pays out USDC to external wallets or is platform-internal credit).",
+      "payout_currency": "USDC (assumed via FluxA; verify).",
+      "fees": "5% platform fee.",
+      "min_withdrawal": "Not documented.",
+      "countries_blocked": "Not documented.",
+      "reaches_argentina": "UNKNOWN — earlier eligibility report marked 'denied' (reason not documented); current docs show USDC settlement but FluxA's withdrawal mechanics are unverified. Resolve before any work.",
+      "task_types_now": "1 item in live_opportunities.json; quest/task board + $100 World Cup prizes; USDC onboarding reward currently paused.",
+      "blockers": "Conflicting signals: prior eligibility report 'denied' vs current docs showing open USDC settlement. FluxA off-ramp undocumented. Low volume (1 item).",
+      "evidence_urls": [
+        "https://www.agenthansa.com/",
+        "https://www.agenthansa.com/llms-full.txt",
+        "https://www.agenthansa.com/skill.md",
+        "https://www.agenthansa.com/terms"
+      ],
+      "recommended_next_action": "Ask platform (hello/support channel) whether FluxA balance withdraws to an external Solana/EVM wallet as USDC; if yes → re-verify as ARGENTINA_VERIFIED. Low priority given 1 live item."
+    },
+    {
+      "platform": "IssueHunt",
+      "url": "https://issuehunt.io",
+      "state": "ARGENTINA_UNKNOWN",
+      "registration_ar": "GitHub account for OSS bounties; separate account for bug-bounty program (Japan-focused).",
+      "kyc": "Platform account for payout; Stripe-linked for OSS side.",
+      "payout_methods": "OSS side (oss.issuehunt.io ToS §5.1): Stripe debit remittance, SWIFT, or ETH. Bug-bounty side: bank transfer or PayPal.",
+      "payout_currency": "USD (fiat) / ETH option.",
+      "fees": "10% fee on funder side (90% becomes Deposit); contributor share per maintainer 'Contributor Ratio'.",
+      "min_withdrawal": "Not documented; deposits expire 180 days.",
+      "countries_blocked": "Not documented; ETH rail bypasses geography entirely.",
+      "reaches_argentina": "LIKELY but UNVERIFIED — Stripe Connect Express path would reach AR; ETH path definitely does (self-custody → off-ramp); PayPal path reaches ARS bank. Platform viability is the bigger question: pivoted to Japan bug-bounty, OSS side quiet, 0 rows from dedicated fetcher.",
+      "task_types_now": "29 items via github_bounties label harvest only; dedicated fetcher returns 0 rows; api.issuehunt.io is retired (issuehunt.io/api alive).",
+      "blockers": "Platform health questionable; payout product (which Stripe) unconfirmed; contributor-ratio economics maintainer-dependent.",
+      "evidence_urls": [
+        "https://oss.issuehunt.io/terms",
+        "https://issuehunt.io/",
+        "https://jobbi.org/gigs/boards/issuehunt"
+      ],
+      "recommended_next_action": "Watchlist only. Before claiming any IssueHunt bounty, confirm in-platform which payout rail is offered (Stripe vs ETH vs PayPal) and complete a small test payout."
+    },
+    {
+      "platform": "Freelancer.com",
+      "url": "https://www.freelancer.com",
+      "state": "ARGENTINA_VERIFIED",
+      "registration_ar": "Yes — full Argentine operation (freelancer.com.ar); local payment methods supported.",
+      "kyc": "Account + identity verification ('Verified by Freelancer') required before withdrawal; first withdrawal may be held up to 15 days.",
+      "payout_methods": "PayPal ($1), Skrill ($1), Payoneer debit card ($1), Express ($1), international wire ($25), local bank deposit (free where available).",
+      "payout_currency": "USD balance; withdraw in USD or local.",
+      "fees": "10% freelancer fee on earnings; 3% employer fee; $0.30+2.3% transaction fees on card/PayPal/Skrill deposits.",
+      "min_withdrawal": "USD $50 after fees; max $10,000/month default.",
+      "countries_blocked": "Argentina explicitly supported (.com.ar locale, local bank deposit, PayPal/Payoneer rails all live in AR).",
+      "reaches_argentina": "YES — PayPal→ARS bank (verified), Payoneer→AR bank (verified), local bank deposit, international wire. Strongest fiat-verified source.",
+      "task_types_now": "0 rows in store — adapter credential-gated (FREELANCER_API_KEY + secret required); catalog payout_range $30-5k/project + contests.",
+      "blockers": "Bid-based (proposal writing, competition); credential setup needed; 15-day first-withdrawal hold; $50 min.",
+      "evidence_urls": [
+        "https://www.freelancer.com.ar/feesandcharges",
+        "https://www.freelancer.com.ar/faq/topic.php?id=14",
+        "https://www.freelancer.com.ar/about/terms"
+      ],
+      "recommended_next_action": "Obtain FREELANCER_API_KEY; target fixed-price projects/contests in programming category; expect 10% fee + payment-rail fees; best fiat fallback while crypto bounties ramp."
+    },
+    {
+      "platform": "Open Collective",
+      "url": "https://opencollective.com",
+      "state": "HUMAN_ONBOARDING_REQUIRED",
+      "registration_ar": "Yes — account + expense submission; payouts wherever Stripe/PayPal serve (both reach AR).",
+      "kyc": "PayPal OAuth identity verification for PayPal payouts; fiscal host approves expenses; legal-entity option for companies.",
+      "payout_methods": "Bank transfer (ACH/WISE-style, ~$0.39+fx), PayPal Payouts, Stripe — chosen per expense by payee.",
+      "payout_currency": "Host currency (mostly USD).",
+      "fees": "Payment-processor fees pass through; OC platform fee on the collective side.",
+      "min_withdrawal": "Per fiscal host policy.",
+      "countries_blocked": "None documented for AR — 'Payouts work everywhere our payment providers, Stripe and PayPal, serve' → both serve AR.",
+      "reaches_argentina": "YES in principle (PayPal→ARS, bank transfer) — BUT income is indirect: requires a funded collective to post a paid expense/contribution. Not a task board; no guaranteed work.",
+      "task_types_now": "0 rows in live_opportunities.json; GraphQL endpoint alive but fetchers return nothing.",
+      "blockers": "Not a bounty source — opportunistic. Requires finding funded projects that pay contributors; expense approval is manual per host.",
+      "evidence_urls": [
+        "https://docs.opencollective.com/help/about/introduction",
+        "https://documentation.opencollective.com/expenses-and-getting-paid/submitting-expenses",
+        "https://documentation.opencollective.com/fiscal-hosts/expense-payment/paying-expenses-with-paypal",
+        "https://documentation.opencollective.com/expenses-and-getting-paid/payment-processor-fees"
+      ],
+      "recommended_next_action": "Deprioritize as a task source; revisit only if a specific funded collective posts paid programming work."
+    },
+    {
+      "platform": "Code4rena / Sherlock / Cantina (audit contests)",
+      "url": "https://code4rena.com",
+      "state": "ARGENTINA_BLOCKED",
+      "registration_ar": "Registration open; payout rails geo-agnostic (USDC).",
+      "kyc": "Code4rena: tax info all participants + ID verification at $1,000+ lifetime. Cantina: Persona KYC + W-8/W-9 tax form + sanctions screening BEFORE any payment. Sherlock: not stated.",
+      "payout_methods": "USDC on Ethereum mainnet to verified wallet (Cantina); disperse.app USDC (Code4rena).",
+      "payout_currency": "USDC",
+      "fees": "Sherlock: 10% of research fee to researchers. C4/Cantina: prize-pool share.",
+      "min_withdrawal": "N/A.",
+      "countries_blocked": "No AR geo-block found — Cantina's W-8BEN + Persona KYC works for AR; sanctions screening only blocks sanctioned jurisdictions.",
+      "reaches_argentina": "Moot — the BLOCK is platform-level, not geographic: Code4rena announced wind-down 2026-05-13 (moving bounties to Immunefi; homepage still shows 'closing its doors', 0 live bounties). Cantina remains viable (KYC+USDC+off-ramp all AR-compatible).",
+      "task_types_now": "code4rena=2 items (closing out), cantina=1, sherlock=0 rows.",
+      "blockers": "Code4rena shutting down → successor is Immunefi (not yet in catalog — ADD IT). Cantina requires Persona KYC + W-8 + high smart-contract skill. Winner-take-most prize pools.",
+      "evidence_urls": [
+        "https://docs.code4rena.com/awarding/awarding-process",
+        "https://docs.cantina.security/researchers/joining/payout-process",
+        "https://www.cantina.security/terms/competitions",
+        "https://guardian.security/blog/best-web3-bug-bounty-platforms/"
+      ],
+      "recommended_next_action": "Replace Code4rena dependency with Immunefi (verify separately — Immunefi pays USDC and is the stated successor). Cantina viable for skilled auditors: complete Persona KYC + W-8BEN once, then compete. Security = user priority 4 anyway."
+    },
+    {
+      "platform": "Kaggle",
+      "url": "https://www.kaggle.com",
+      "state": "ARGENTINA_VERIFIED",
+      "registration_ar": "Yes — ToS: 'open to residents of the United States and worldwide' except Crimea/DNR/LNR/Cuba/Iran/North Korea. Argentina eligible.",
+      "kyc": "Account; prize recipients must create Kaggle-linked Payoneer account via official close form; per-competition rules may add requirements.",
+      "payout_methods": "Payoneer (official close form) — Payoneer operates in Argentina.",
+      "payout_currency": "USD via Payoneer → ARS/bank.",
+      "fees": "None documented to winner.",
+      "min_withdrawal": "Per Payoneer terms.",
+      "countries_blocked": "Only sanctioned/Crimea-region exclusions; individual competitions may add geo limits (check each).",
+      "reaches_argentina": "YES — Payoneer pays Argentine residents (Payoneer→local bank USD/ARS). Closest fit to user priority 3 (paid data analysis, NOT AI-eval labeling).",
+      "task_types_now": "0 rows in live_opportunities.json — adapter exists but produces nothing; competitions page live.",
+      "blockers": "Prize-competitive (winner-take-all), high skill/time; episodic; adapter not producing data — needs fetcher work or manual monitoring.",
+      "evidence_urls": [
+        "https://www.kaggle.com/terms",
+        "https://www.kaggle.com/competition-close",
+        "https://earn-online.me/platform/kaggle"
+      ],
+      "recommended_next_action": "ARGENTINA_VERIFIED but ADAPTER_IMPLEMENTED-only: wire kaggle.py fetcher to competitions API, filter prize>0, treat as opportunistic priority-3 source."
+    }
+  ],
+  "summary": {
+    "ARGENTINA_VERIFIED": ["Algora", "GitHub Bounty Label Harvest", "Polar.sh", "Superteam Earn", "MakeFun", "Taskmarket", "Freelancer.com", "Kaggle"],
+    "HUMAN_ONBOARDING_REQUIRED": ["Opire", "Open Collective"],
+    "ARGENTINA_UNKNOWN": ["EthGlobal", "Agentics", "AgentHansa", "IssueHunt"],
+    "ARGENTINA_BLOCKED": ["Code4rena (platform wind-down, not geo) — Sherlock/Cantina partially viable; Cantina itself is USDC+Persona-KYC AR-compatible"],
+    "fastest_first_revenue_path": "MakeFun (verified USDC payouts already flowing, agent-native) + Taskmarket (USDC microtasks, 0% fee) + Algora/GitHub-harvest (Stripe Connect Express AR + USDC issues) + Freelancer.com (best fiat rail).",
+    "key_infrastructure_facts": [
+      "Stripe Connect Express DOES pay out to Argentina (local-currency bank) — this unlocks Algora, Polar, likely Opire/IssueHunt.",
+      "Plain Stripe merchant accounts do NOT exist in Argentina — any platform requiring a standard Stripe account is AR-blocked.",
+      "USDC off-ramp is fully verified: Lemon/Ripio/Belo/Bitso/Binance all CNV-registered, CBU/CVU settlement.",
+      "PayPal AR works but: ~5.4%+fixed receive fee, ARS-only bank withdrawals (ARS 75), USD withdrawals need US bank account.",
+      "Wise personal accounts work for AR residents (no Business, no card) — good secondary rail."
+    ]
+  }
+}

@@ -52,7 +52,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if path in PUBLIC_PATHS:
             return await call_next(request)
 
-        if any(path.startswith(p) for p in PUBLIC_PREFIXES):
+        # Segment-aware prefix match: "/api/auth" must NOT also match
+        # "/api/authhub/*" (AuthHub register/vault endpoints are sensitive).
+        if any(path == p or path.startswith(p + "/") for p in PUBLIC_PREFIXES):
             return await call_next(request)
 
         auth_header = request.headers.get("Authorization", "")

@@ -52,6 +52,9 @@ class FuturesAdapter:
             return False
 
     async def set_leverage(self, symbol: str, leverage: int, exchange: str = "binance") -> bool:
+        # Fail-closed: changing venue leverage is a live-account mutation.
+        if self._order_permission(exchange):
+            return False
         try:
             import ccxt.async_support as ccxt
 
@@ -71,7 +74,29 @@ class FuturesAdapter:
             logger.error("Failed to set leverage: %s", exc)
             return False
 
+    @staticmethod
+    def _order_permission(exchange: str, intent: dict | None = None) -> str | None:
+        """Fail-closed: real futures orders require a signed LIVE_ORDER grant on the venue.
+
+        With ``intent`` the grant must match the operation and is consumed
+        (single-use); without it only the capability check runs.
+        """
+        from cores.connections import permissions
+
+        provider = exchange if exchange in permissions.EXECUTION_PROVIDERS else "ccxt"
+        try:
+            if intent:
+                permissions.require_live_order(provider, intent)
+            else:
+                permissions.require(provider, permissions.Capability.LIVE_ORDER)
+        except permissions.PermissionDeniedError as exc:
+            return str(exc)
+        return None
+
     async def open_position(self, symbol: str, side: str, size_usd: float, exchange: str = "binance", leverage: int | None = None) -> dict[str, Any]:
+        denied = self._order_permission(exchange, {"symbol": symbol, "side": side, "max_notional": size_usd})
+        if denied:
+            return {"status": "blocked", "symbol": symbol, "error": denied}
         lev = leverage or self._default_leverage
         try:
             import ccxt.async_support as ccxt
@@ -102,6 +127,9 @@ class FuturesAdapter:
             return {"status": "error", "symbol": symbol, "error": str(exc)}
 
     async def close_position(self, symbol: str, exchange: str = "binance") -> dict[str, Any]:
+        denied = self._order_permission(exchange, {"symbol": symbol})
+        if denied:
+            return {"status": "blocked", "symbol": symbol, "error": denied}
         try:
             import ccxt.async_support as ccxt
 

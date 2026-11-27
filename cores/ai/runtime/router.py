@@ -44,7 +44,7 @@ class SmartRouter:
         """Map task types to required capabilities."""
         return {
             TaskType.CHAT: {Capability.CHAT},
-            TaskType.CODE: {Capability.CODE, Capability.TOOL_CALLING},
+            TaskType.CODE: {Capability.CODE},
             TaskType.RESEARCH: {Capability.CHAT, Capability.LONG_CONTEXT},
             TaskType.ANALYSIS: {Capability.CHAT, Capability.REASONING},
             TaskType.VALIDATION: {Capability.CHAT, Capability.REASONING},

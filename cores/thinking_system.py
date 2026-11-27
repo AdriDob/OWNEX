@@ -313,13 +313,11 @@ class ThinkingSystem:
         # Emit event
         self.event_bus.publish(
             "thinking:plan_created",
-            {
-                "date": plan.date,
-                "opportunities": len(plan.prioritized_opportunities),
-                "expected_revenue": plan.expected_revenue,
-                "allocated_hours": plan.allocated_time_hours,
-                "risk": plan.risk_assessment,
-            },
+            date=plan.date,
+            opportunities=len(plan.prioritized_opportunities),
+            expected_revenue=plan.expected_revenue,
+            allocated_hours=plan.allocated_time_hours,
+            risk=plan.risk_assessment,
         )
 
         # Trigger callbacks

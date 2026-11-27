@@ -484,6 +484,19 @@ def live_ethics_screen():
     return screen_store()
 
 
+@router.get("/live/task-queue")
+def live_task_queue(limit: int = Query(50, ge=1, le=200), plans: bool = Query(True)):
+    """Semi-automatic work queue: opportunities executable end-to-end.
+
+    Only in-scope kinds (OSS issue bounties, audit contests) with enough
+    autonomy score; each entry includes a detailed execution plan. The
+    human validates and submits — OWNEX does the rest.
+    """
+    from cores.opportunity.live_pipeline import autonomous_task_queue
+
+    return autonomous_task_queue(limit=limit, include_plans=plans)
+
+
 @router.get("/live/connections")
 def live_connections_status():
     """Connection state per live-opportunity source. Never returns secrets."""
@@ -551,6 +564,37 @@ def live_revenue_record_amount(item_id: str, data: dict[str, Any]):
     )
     if "error" in result:
         raise HTTPException(status_code=400, detail=result["error"])
+    if bucket == "paid":
+        # Economic events (V4 §6): the paid bucket already required
+        # evidence; emit PAYMENT_CONFIRMED deduped, then publish
+        # CAPITAL_AVAILABLE (orchestrator-reconciled, verified only).
+        # Event failures are reported, never silent.
+        try:
+            from cores.economy import events as eco_events
+            from cores.economy import orchestrator as eco_orchestrator
+
+            entry = result.get("entry") or {}
+            eco_events.emit_payment_confirmed(
+                item_id,
+                float(entry.get("amount", 0.0)),
+                str(entry.get("currency", "USD")),
+                evidence={
+                    "bucket": "paid",
+                    "evidence": entry.get("evidence"),
+                    "paid_at": entry.get("paid_at"),
+                    "payout_method": entry.get("payout_method"),
+                    "source": "revenue_ledger_api",
+                },
+                idempotency_key=(
+                    f"ledger_paid:{item_id}:{entry.get('amount')}:{entry.get('currency')}:"
+                    f"{entry.get('paid_at')}"
+                ),
+            )
+            eco_orchestrator.publish_capital_event()
+            result["events"] = "emitted"
+        except Exception as exc:  # noqa: BLE001 — audit side-channel must not break the ledger write
+            logger.warning("economic event emission failed for %s: %s", item_id, exc)
+            result["events"] = f"failed: {exc}"
     return result
 
 

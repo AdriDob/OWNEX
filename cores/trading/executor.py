@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import abc
+import copy
 import logging
 import time
 import uuid
@@ -160,6 +161,21 @@ class RealExecutor(ExecutionEngine):
 
     def execute_order(self, order: Order) -> ExecutionResult:
         order.id = self._generate_order_id()
+
+        # Fail-closed: broadcasting a real on-chain swap requires LIVE_ORDER
+        # on the jupiter provider via the audited permission ladder. TRADING_MODE
+        # or credentials alone never authorize a real transaction.
+        from cores.connections import permissions
+
+        try:
+            permissions.require_live_order(
+                "jupiter",
+                {"symbol": order.pair, "side": order.side.name.lower(), "quantity": float(order.quantity)},
+            )
+        except permissions.PermissionDeniedError as exc:
+            order.status = OrderStatus.REJECTED
+            return ExecutionResult(success=False, error=f"order blocked: {exc}")
+
         logger.warning(mode_style(LogStyle.REAL, f"EXECUTING ORDER {order.id}: {order.side.name} {order.quantity} {order.pair}"))
 
         if not self._wallet.is_loaded:
@@ -409,16 +425,29 @@ class PaperTradingExecutor(ExecutionEngine):
     def execute_order(self, order: Order) -> ExecutionResult:
         order.id = self._generate_order_id()
 
+        # Snapshot wallet state so a persistence failure can roll back the
+        # in-memory mutations _simulate_execution already applied — the
+        # caller must never see FILLED state for a trade that was not saved.
+        wallet_snapshot = copy.deepcopy(
+            (self._wallet._balances, self._wallet._ledger, self._wallet._performance)
+        )
+
         try:
             result = self._simulate_execution(order)
         except Exception as e:
             order.status = OrderStatus.REJECTED
             return ExecutionResult(success=False, error=str(e))
 
+        try:
+            self._wallet.save()
+        except Exception as e:
+            (self._wallet._balances, self._wallet._ledger, self._wallet._performance) = wallet_snapshot
+            order.status = OrderStatus.REJECTED
+            return ExecutionResult(success=False, error=f"wallet persistence failed: {e}")
+
         self._orders[order.id] = order
         if result.report:
             self._trades.extend(result.report.trades)
-        self._wallet.save()
 
         self._log_trade(LogStyle.PAPER, order, result)
         self._log_balance(LogStyle.PAPER, self._wallet.balances)
@@ -429,6 +458,8 @@ class PaperTradingExecutor(ExecutionEngine):
         base, quote = pair.split("/") if "/" in pair else (pair, "USDC")
 
         current_price = self._resolve_price(pair)
+        if order.quantity <= 0:
+            return self._reject_order(order, f"Invalid quantity: {order.quantity}")
 
         slippage = Decimal(str(self.config.paper_slippage_pct)) * current_price
         fill_delay = self.config.paper_latency_ms / 1000.0
@@ -444,21 +475,36 @@ class PaperTradingExecutor(ExecutionEngine):
         else:
             fill_price = current_price
 
+        # A non-positive fill price mints money: price=0 gives the base asset
+        # away for free and price<0 makes debit() INCREASE balances. Reject
+        # before any wallet mutation.
+        if fill_price <= 0:
+            return self._reject_order(order, f"Invalid fill price: {fill_price}")
+
+        fee_amount = fill_price * order.quantity * Decimal(str(self.config.paper_fee_pct))
+
         if order.side == OrderSide.BUY:
             needed_quote = order.quantity * fill_price
-            if not self._wallet.has_enough(quote, needed_quote):
-                return self._reject_order(order, f"Insufficient {quote}: need {needed_quote}")
+            # Fee must be affordable TOGETHER with the purchase: checking only
+            # the notional lets a buy that exactly exhausts the quote balance
+            # debit the fee afterwards and corrupt the wallet (phantom base).
+            if not self._wallet.has_enough(quote, needed_quote + fee_amount):
+                return self._reject_order(order, f"Insufficient {quote}: need {needed_quote + fee_amount} (incl. fee)")
             self._wallet.debit(quote, needed_quote, reason=f"buy {pair}", order_id=order.id)
             self._wallet.credit(base, order.quantity, reason=f"buy {pair}", order_id=order.id)
         else:
             if not self._wallet.has_enough(base, order.quantity):
                 return self._reject_order(order, f"Insufficient {base}: need {order.quantity}")
-            self._wallet.debit(base, order.quantity, reason=f"sell {pair}", order_id=order.id)
             proceeds = order.quantity * fill_price
+            # The fee is debited from quote AFTER proceeds are credited, so it
+            # is covered iff free_quote + proceeds >= fee (always true for
+            # fee_pct <= 1; guard the degenerate pct > 1 config anyway).
+            if not self._wallet.has_enough(quote, fee_amount - proceeds):
+                return self._reject_order(order, f"Insufficient {quote} for fee {fee_amount}")
+            self._wallet.debit(base, order.quantity, reason=f"sell {pair}", order_id=order.id)
             self._wallet.credit(quote, proceeds, reason=f"sell {pair}", order_id=order.id)
 
         fee_asset = quote
-        fee_amount = fill_price * order.quantity * Decimal(str(self.config.paper_fee_pct))
         self._wallet.debit(fee_asset, fee_amount, reason=f"fee {pair}", order_id=order.id)
 
         order.status = OrderStatus.FILLED
@@ -492,10 +538,12 @@ class PaperTradingExecutor(ExecutionEngine):
 
     def _resolve_price(self, pair: str) -> Decimal:
         if self._price_feed:
-            try:
-                return self._price_feed.get_price(pair)
-            except Exception:
-                pass
+            # Feed failures must NOT silently fall back to a fixed price —
+            # that would fabricate paper P&L. Propagate so the order is
+            # rejected instead of filled at a dishonest price.
+            price = self._price_feed.get_price(pair)
+            return Decimal(str(price))
+        # No feed configured: fixed simulation price (documented default).
         return Decimal("100")
 
     def _reject_order(self, order: Order, reason: str) -> ExecutionResult:

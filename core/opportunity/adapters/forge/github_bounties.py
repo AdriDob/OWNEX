@@ -25,6 +25,13 @@ _QUERIES = [
     ("polar.sh bounty state:open", "polar"),
     ("issuehunt state:open", "issuehunt"),
 ]
+# A mention of the platform is not a funded task: the issue body must link
+# to the platform's funding page, otherwise news posts and discussions
+# mentioning bounties get ingested as fake tasks (e.g. "$100k bounty opens").
+_FUNDING_LINK_REQUIRED = {
+    "polar": re.compile(r"polar\.sh/(?!explore|docs)[^\s)\]\"']+", re.I),
+    "issuehunt": re.compile(r"issuehunt\.io/[^\s)\]\"']+", re.I),
+}
 _AMOUNT_RE = re.compile(r"\$\s?([\d,]+(?:\.\d+)?)")
 
 
@@ -66,6 +73,9 @@ async def fetch_opportunities() -> list[dict[str, Any]]:
                 for item in items:
                     title = item.get("title", "")
                     body = f"{item.get('body') or ''} {title}"
+                    funding_re = _FUNDING_LINK_REQUIRED.get(source)
+                    if funding_re and not funding_re.search(body):
+                        continue
                     amounts = []
                     for a in _AMOUNT_RE.findall(body):
                         try:

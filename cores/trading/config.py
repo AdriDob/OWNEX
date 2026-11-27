@@ -1,10 +1,39 @@
 from __future__ import annotations
 
+import logging
 import os
+import shutil
 from enum import StrEnum
 from pathlib import Path
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
+
+logger = logging.getLogger("catseye.trading.config")
+
+
+def _default_paper_wallet_path() -> str:
+    """Resolve the paper wallet path lazily (OWNEX_DATA_DIR may be set after import).
+
+    With OWNEX_DATA_DIR: ``$OWNEX_DATA_DIR/trading/paper_wallet.json`` —
+    a one-shot copy of the legacy ``~/.orion/paper_wallet.json`` preserves
+    existing state (same convention as ``cores/trading/store.py``).
+    Without it: the legacy file if it exists, else repo ``data/trading``.
+    """
+    legacy = Path.home() / ".orion" / "paper_wallet.json"
+    env = os.environ.get("OWNEX_DATA_DIR")
+    if env:
+        candidate = Path(env) / "trading" / "paper_wallet.json"
+        if not candidate.exists() and legacy.exists():
+            try:
+                candidate.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(legacy, candidate)
+            except OSError:
+                logger.warning("paper wallet migration %s -> %s failed", legacy, candidate)
+                return str(legacy)
+        return str(candidate)
+    if legacy.exists():
+        return str(legacy)
+    return str(Path(__file__).resolve().parents[2] / "data" / "trading" / "paper_wallet.json")
 
 
 class TradingMode(StrEnum):
@@ -24,7 +53,7 @@ class TradingConfig(BaseModel):
     paper_fee_pct: float = 0.003
     paper_slippage_pct: float = 0.005
     paper_latency_ms: int = 200
-    paper_wallet_path: str = str(Path.home() / ".orion" / "paper_wallet.json")
+    paper_wallet_path: str = Field(default_factory=_default_paper_wallet_path)
 
     dry_run_log_actions: bool = True
     dry_run_show_pnl: bool = True

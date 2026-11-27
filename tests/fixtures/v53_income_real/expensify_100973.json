@@ -1,0 +1,151 @@
+{
+  "_meta": {
+    "label": "REAL_DATA",
+    "fetched_at": "2026-11-24",
+    "fetch": "public GitHub REST API, unauthenticated, read-only",
+    "note": "Live GitHub issue Expensify/App#100973 - $175 Help-Wanted bounty. Platform payout rail verified via Expensify CONTRIBUTING.md (Upwork-only)."
+  },
+  "github_issue": {
+    "id": 5425209129,
+    "number": 100973,
+    "title": "[$175] Wrong distance at confirm page when create from FAB for ws set different unit with default ws",
+    "state": "open",
+    "html_url": "https://github.com/Expensify/App/issues/100973",
+    "created_at": "2026-09-11T14:02:58Z",
+    "updated_at": "2026-11-24T16:02:19Z",
+    "comments": 40,
+    "labels": [
+      {
+        "id": 2283143991,
+        "node_id": "MDU6TGFiZWwyMjgzMTQzOTkx",
+        "url": "https://api.github.com/repos/Expensify/App/labels/Reviewing",
+        "name": "Reviewing",
+        "color": "dddddd",
+        "default": false,
+        "description": "Has a PR in review",
+        "archived_at": null,
+        "archived_by": null
+      },
+      {
+        "id": 2873246102,
+        "node_id": "MDU6TGFiZWwyODczMjQ2MTAy",
+        "url": "https://api.github.com/repos/Expensify/App/labels/External",
+        "name": "External",
+        "color": "a7b8ef",
+        "default": false,
+        "description": "Added to denote the issue can be worked on by a contributor",
+        "archived_at": null,
+        "archived_by": null
+      },
+      {
+        "id": 2893515375,
+        "node_id": "MDU6TGFiZWwyODkzNTE1Mzc1",
+        "url": "https://api.github.com/repos/Expensify/App/labels/Weekly",
+        "name": "Weekly",
+        "color": "009800",
+        "default": false,
+        "description": "KSv2",
+        "archived_at": null,
+        "archived_by": null
+      },
+      {
+        "id": 4664850679,
+        "node_id": "LA_kwDOEQqHYc8AAAABFgv49w",
+        "url": "https://api.github.com/repos/Expensify/App/labels/Bug",
+        "name": "Bug",
+        "color": "93074F",
+        "default": false,
+        "description": "Something is broken. Auto assigns a BugZero manager.",
+        "archived_at": null,
+        "archived_by": null
+      }
+    ],
+    "assignees": [
+      {
+        "login": "Julesssss",
+        "id": 10736861,
+        "node_id": "MDQ6VXNlcjEwNzM2ODYx",
+        "avatar_url": "https://avatars.githubusercontent.com/u/10736861?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/Julesssss",
+        "html_url": "https://github.com/Julesssss",
+        "followers_url": "https://api.github.com/users/Julesssss/followers",
+        "following_url": "https://api.github.com/users/Julesssss/following{/other_user}",
+        "gists_url": "https://api.github.com/users/Julesssss/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/Julesssss/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/Julesssss/subscriptions",
+        "organizations_url": "https://api.github.com/users/Julesssss/orgs",
+        "repos_url": "https://api.github.com/users/Julesssss/repos",
+        "events_url": "https://api.github.com/users/Julesssss/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/Julesssss/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      {
+        "login": "jayeshmangwani",
+        "id": 35371050,
+        "node_id": "MDQ6VXNlcjM1MzcxMDUw",
+        "avatar_url": "https://avatars.githubusercontent.com/u/35371050?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/jayeshmangwani",
+        "html_url": "https://github.com/jayeshmangwani",
+        "followers_url": "https://api.github.com/users/jayeshmangwani/followers",
+        "following_url": "https://api.github.com/users/jayeshmangwani/following{/other_user}",
+        "gists_url": "https://api.github.com/users/jayeshmangwani/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/jayeshmangwani/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/jayeshmangwani/subscriptions",
+        "organizations_url": "https://api.github.com/users/jayeshmangwani/orgs",
+        "repos_url": "https://api.github.com/users/jayeshmangwani/repos",
+        "events_url": "https://api.github.com/users/jayeshmangwani/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/jayeshmangwani/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      }
+    ],
+    "body": "If you haven\u2019t already, check out our [contributing guidelines](https://github.com/Expensify/ReactNativeChat/blob/main/contributingGuides/CONTRIBUTING.md) for onboarding. To join our Slack channel, fill out [this form](https://forms.gle/Q7hnhUJPnQCK7Fe56).\n___\n\n**Version Number:** v9.4.76-0\n**Reproducible in staging?:** Yes\n**Reproducible in production?:** Yes\n**If this was caught during regression testing, add the test name, ID and link from BrowserStack:** https://test-management.browserstack.com/projects/2219752/test-runs/73341873/folder/53991803/96168978/1746386850?sort=-identifier\n**Email or phone of affected tester (no customers):** lekima20+65009@gmail.com\n**Issue reported by:** Applause Internal Team\n**Bug source:** Exploratory - Significant User Experience Deterioration\n**Device used:** Win 11/Chrome\n**App Component:** Money Requests\n\n## Action Performed:\nPrecondition: \n- Create 2 workspace, enable Distance rate\n- At default workspace change the Distance rate unit to Km\n\n1. Open https://staging.new.expensify.com\n2. At FAB, click + button  \n3. Select Track distance\n4. Click on Odometer tab\n5. Enter Start and End reading > Next\n6. At confirm details page, change recipient to the second workspace\n7. Observe Distance row at confirm page\n8. Click on Distance row to observe total distance\n\n## Expected Result:\nThe distance at confirm page should be same with total distance at step 8\n\n## Actual Result:\nThe distance at confirm page is different with total distance at step 8\n\n## Workaround:\nUnknown\n\n## Platforms:\n- [ ] Android: App\n- [ ] Android: mWeb Chrome\n- [ ] iOS: App\n- [ ] iOS: mWeb Safari\n- [ ] iOS: mWeb Chrome\n- [x] Windows: Chrome\n- [ ] MacOS: Chrome Safari\n\n## Screenshots/Videos\n\nhttps://github.com/user-attachments/assets/9c7371a6-8c4e-40d9-961a-e3c09a50a3d7\n\n[View all open jobs on GitHub](https://github.com/Expensify/App/issues?q=is%3Aopen+is%3Aissue+label%3A%22Help+Wanted%22)\n\n\n> **Applause Internal Information**\n> Exported by: Svetlana Lazutkina\n> Bug ID: 7256915\n\n<details><summary>Issue Owner</summary>Current Issue Owner: @jayeshmangwani</details>\n<details><summary>Upwork Automation - Do Not Edit</summary>\n    <ul>\n        <li>Upwork Job URL: <a href=\"https://www.upwork.com/jobs/~022125258711626373675\">https://www.upwork.com/jobs/~022125258711626373675</a></li>\n        <li>Upwork Job ID: 2125258711626373675</li>\n        <li>Last Price Increase: 2026-11-24</li>\n    </ul>\n</details>",
+    "repository_url": "https://api.github.com/repos/Expensify/App"
+  },
+  "github_repo": {
+    "full_name": "Expensify/App",
+    "description": "Welcome to New Expensify: a complete re-imagination of financial collaboration, centered around chat. Help us build the next generation of Expensify by sharing feedback and contributing to the code.",
+    "language": "TypeScript",
+    "default_branch": "main",
+    "stargazers_count": 5105,
+    "open_issues_count": 2238,
+    "archived": false,
+    "clone_url": "https://github.com/Expensify/App.git",
+    "pushed_at": "2026-11-24T16:13:16Z",
+    "size": 3597496
+  },
+  "competing_pr": {
+    "number": 101050,
+    "title": "Keep odometer quantity unconverted when the distance rate unit changes",
+    "state": "open",
+    "html_url": "https://github.com/Expensify/App/pull/101050",
+    "created_at": "2026-09-14T06:09:36Z",
+    "updated_at": "2026-11-24T16:02:20Z",
+    "merged_at": null,
+    "draft": false,
+    "user": "MelvinBot"
+  },
+  "eligibility_context": {
+    "bounty_amount_usd": 175,
+    "currency": "USD",
+    "payment_method": "Upwork.com contract only (verified via Expensify contributingGuides/CONTRIBUTING.md)",
+    "payout_timing": ">=7 days after production deploy + regression window",
+    "requires": [
+      "Upwork fully-verified account",
+      "Expensify Slack channel",
+      "proposal selected/assigned before coding",
+      "GitHub account for PR"
+    ]
+  },
+  "honesty_notes": [
+    "Issue labels: Reviewing/External/Weekly/Bug - NO Help Wanted label (claimed state)",
+    "2 assignees already: Julesssss, jayeshmangyuan",
+    "Competing open PR #101050 already targets this issue",
+    "github_bounties adapter would ingest this as platform=algora (mislabeled - it is Expensify program bounty)"
+  ]
+}

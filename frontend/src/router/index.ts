@@ -111,6 +111,14 @@ export const routes: RouteRecordRaw[] = [
   { path: '/classic', redirect: '/' },
   { path: '/home', redirect: '/' },
 
+  // ── DECISIONS CENTER ──
+  {
+    path: '/decisions',
+    name: 'decisions',
+    component: () => import(/* webpackChunkName: "decisions" */ '@/pages/DecisionsCenter.vue'),
+    meta: { title: 'Centro de Decisiones' },
+  },
+
   // ── 2. INTELLIGENCE ──
   {
     path: '/intelligence',

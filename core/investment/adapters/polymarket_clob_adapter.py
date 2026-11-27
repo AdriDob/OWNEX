@@ -124,6 +124,16 @@ class PolymarketCLOBAdapter:
         """Place an order on Polymarket CLOB."""
         if not self._connected:
             return {"error": "Not connected"}
+        # Fail-closed: real CLOB orders require LIVE_ORDER on polymarket.
+        from cores.connections import permissions
+
+        try:
+            permissions.require_live_order(
+                "polymarket",
+                {"symbol": condition_id, "side": side, "quantity": size, "max_notional": price * size},
+            )
+        except permissions.PermissionDeniedError as exc:
+            return {"error": f"order blocked: {exc}"}
         try:
             order = self._order_args(
                 condition_id=condition_id,

@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import {
   Activity, Clock, RefreshCw, Shield,
   DollarSign, FileText, BarChart3, HeartPulse,
-  Zap, AlertTriangle, ClipboardCheck,
+  Zap, AlertTriangle, ClipboardCheck, Scale,
 } from '@lucide/vue'
 import ThroughputCore from '@/components/dashboard/ThroughputCore.vue'
 import WorkCyclesGrid from '@/components/dashboard/WorkCyclesGrid.vue'
@@ -77,6 +77,7 @@ const quickActions = [
   { id: 'reports', label: 'Reportes', icon: FileText, path: '/reports/center' },
   { id: 'pipeline', label: 'Pipeline', icon: BarChart3, path: '/operations/pipelines' },
   { id: 'health', label: 'Health', icon: HeartPulse, path: '/operations/health' },
+  { id: 'decisions', label: 'Decidir', icon: Scale, path: '/decisions' },
   { id: 'claims', label: 'Mis pruebas', icon: ClipboardCheck, path: null },
 ]
 

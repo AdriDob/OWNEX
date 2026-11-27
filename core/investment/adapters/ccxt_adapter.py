@@ -119,9 +119,32 @@ class CCXTAdapter:
             logger.error("Orderbook fetch failed: %s", e)
             return {"error": str(e)}
 
+    def _order_blocked(self, intent: dict | None = None) -> str | None:
+        """Fail-closed: live orders require a signed LIVE_ORDER grant; sandbox/testnet is exempt.
+
+        With ``intent`` (symbol/side/quantity/...) the grant must match the
+        concrete operation and its nonce is consumed (single-use). Without it
+        only the capability check runs (non-consuming).
+        """
+        if self._config.get("testnet") or getattr(self._exchange, "test", False):
+            return None
+        from cores.connections import permissions
+
+        provider = self._exchange_id if self._exchange_id in permissions.EXECUTION_PROVIDERS else "ccxt"
+        try:
+            if intent:
+                permissions.require_live_order(provider, intent)
+            else:
+                permissions.require(provider, permissions.Capability.LIVE_ORDER)
+        except permissions.PermissionDeniedError as exc:
+            return str(exc)
+        return None
+
     async def create_market_order(self, symbol: str, side: str, amount: float) -> dict[str, Any]:
         if not self._connected:
             return {"error": "Not connected"}
+        if blocked := self._order_blocked({"symbol": symbol, "side": side, "quantity": amount}):
+            return {"error": f"order blocked: {blocked}"}
         try:
             order = await self._exchange.create_order(symbol, "market", side, amount)
             return {
@@ -143,6 +166,8 @@ class CCXTAdapter:
     async def create_limit_order(self, symbol: str, side: str, amount: float, price: float) -> dict[str, Any]:
         if not self._connected:
             return {"error": "Not connected"}
+        if blocked := self._order_blocked({"symbol": symbol, "side": side, "quantity": amount}):
+            return {"error": f"order blocked: {blocked}"}
         try:
             order = await self._exchange.create_order(symbol, "limit", side, amount, price)
             return {
@@ -186,6 +211,8 @@ class CCXTAdapter:
 
     async def cancel_order(self, order_id: str, symbol: str) -> bool:
         if not self._connected:
+            return False
+        if self._order_blocked({"symbol": symbol}):
             return False
         try:
             await self._exchange.cancel_order(order_id, symbol)

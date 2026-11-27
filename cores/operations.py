@@ -173,10 +173,8 @@ class Watchdog:
 
             self.event_bus.publish(
                 "operations:component_unhealthy",
-                {
-                    "component": name,
-                    "error": str(e),
-                },
+                component=name,
+                error=str(e),
             )
 
     async def _attempt_recovery(self, name: str) -> None:
@@ -193,10 +191,8 @@ class Watchdog:
 
         self.event_bus.publish(
             "operations:recovery_started",
-            {
-                "component": name,
-                "attempt": component.recovery_attempts,
-            },
+            component=name,
+            attempt=component.recovery_attempts,
         )
 
         try:
@@ -205,20 +201,16 @@ class Watchdog:
             component.state = ComponentState.STARTING
             self.event_bus.publish(
                 "operations:recovery_success",
-                {
-                    "component": name,
-                    "attempt": component.recovery_attempts,
-                },
+                component=name,
+                attempt=component.recovery_attempts,
             )
         except Exception as e:
             logger.error("Recovery failed for %s: %s", name, e)
             self.event_bus.publish(
                 "operations:recovery_failed",
-                {
-                    "component": name,
-                    "attempt": component.recovery_attempts,
-                    "error": str(e),
-                },
+                component=name,
+                attempt=component.recovery_attempts,
+                error=str(e),
             )
 
 
@@ -306,11 +298,9 @@ class BackupManager:
 
         self.event_bus.publish(
             "operations:backup_created",
-            {
-                "backup_id": backup_id,
-                "size_bytes": total_size,
-                "components": components,
-            },
+            backup_id=backup_id,
+            size_bytes=total_size,
+            components=components,
         )
 
         logger.info("Backup created: %s (%d bytes, components: %s)", backup_id, total_size, components)
@@ -347,9 +337,7 @@ class BackupManager:
 
             self.event_bus.publish(
                 "operations:backup_restored",
-                {
-                    "backup_id": backup_id,
-                },
+                backup_id=backup_id,
             )
 
             logger.info("Backup restored: %s", backup_id)
@@ -466,10 +454,8 @@ class StorageCleaner:
 
         self.event_bus.publish(
             "operations:cleanup_completed",
-            {
-                "freed_bytes": total_freed,
-                "results": results,
-            },
+            freed_bytes=total_freed,
+            results=results,
         )
 
         return results
@@ -536,12 +522,10 @@ class Doctor:
 
         self.event_bus.publish(
             "operations:doctor_completed",
-            {
-                "healthy": overall_healthy,
-                "checks": len(checks),
-                "critical": len(critical_failures),
-                "warnings": len(warnings),
-            },
+            healthy=overall_healthy,
+            checks=len(checks),
+            critical=len(critical_failures),
+            warnings=len(warnings),
         )
 
         return report

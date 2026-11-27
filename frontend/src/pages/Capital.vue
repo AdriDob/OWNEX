@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { api, getRevenueMetrics, getEVRankedTargets, getPlatformsStatus } from '@/lib/api'
 import type { RevenueMetricsData, EVTarget, PlatformStatus } from '@/lib/api'
+import { fetchFinancialTruthSummary, type FinancialTruthSummary } from '@/services/ownexData'
 import {
   Activity,
   AlertCircle,
@@ -52,17 +53,31 @@ import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
 import Select from '@/components/ui/Select.vue'
 import LoadingState from '@/components/ui/LoadingState.vue'
+import Skeleton from '@/components/ui/Skeleton.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DataTable from '@/components/ui/DataTable.vue'
 import Modal from '@/components/ui/Modal.vue'
 import KPIBlock from '@/components/ui/KPIBlock.vue'
+import ProvenanceBadge from '@/components/ui/ProvenanceBadge.vue'
 import { useToast } from '@/composables/useToast'
 
 const { toast } = useToast()
 
 // ── Tabs ──
-type Tab = 'overview' | 'progressive-scaling' | 'targets' | 'programs' | 'pipeline' | 'platforms' | 'settings'
+type Tab =
+  | 'overview'
+  | 'runway'
+  | 'risk'
+  | 'allocation'
+  | 'forecasting'
+  | 'diversification'
+  | 'progressive-scaling'
+  | 'targets'
+  | 'programs'
+  | 'pipeline'
+  | 'platforms'
+  | 'settings'
 const activeTab = ref<Tab>('overview')
 
 // ── State ──
@@ -77,6 +92,25 @@ const evLoading = ref(false)
 const platforms = ref<PlatformStatus[]>([])
 const platformsLoading = ref(false)
 const portfolioData = ref<any>(null)
+// V5.2: /api/financial/state/summary — buckets de veracidad del dinero
+// (verified/pending/estimated/manual/disputed) con provenance real del backend.
+const financialTruth = ref<FinancialTruthSummary | null>(null)
+
+// ── Capital Engines (runway / risk / allocation / forecasting / diversification) ──
+const engines = ref<Record<string, any>>({})
+const enginesLoading = ref(false)
+
+async function fetchCapitalEngines() {
+  enginesLoading.value = true
+  const keys = ['runway', 'risk', 'allocation', 'forecasting', 'diversification'] as const
+  const results = await Promise.allSettled(keys.map((k) => api.get<any>(`/api/capital/${k}`)))
+  const next: Record<string, any> = {}
+  results.forEach((r, i) => {
+    if (r.status === 'fulfilled' && r.value) next[keys[i]] = r.value
+  })
+  engines.value = next
+  enginesLoading.value = false
+}
 
 // Filters
 const searchQuery = ref('')
@@ -90,18 +124,20 @@ async function fetchAll() {
   loading.value = true
   error.value = null
   try {
-    const [capital, revenue, ev, plats, portfolio] = await Promise.allSettled([
+    const [capital, revenue, ev, plats, portfolio, truth] = await Promise.allSettled([
       api.get('/api/revenue/capital-dashboard'),
       getRevenueMetrics(),
       getEVRankedTargets(100),
       getPlatformsStatus(),
       api.get('/connection-manager/portfolio/detail'),
+      fetchFinancialTruthSummary(),
     ])
     capitalData.value = capital.status === 'fulfilled' ? capital.value : null
     revenueData.value = revenue.status === 'fulfilled' ? revenue.value : null
     evTargets.value = ev.status === 'fulfilled' ? ev.value.ranked : []
     platforms.value = plats.status === 'fulfilled' ? plats.value.platforms : []
     portfolioData.value = portfolio.status === 'fulfilled' ? portfolio.value : null
+    financialTruth.value = truth.status === 'fulfilled' ? truth.value : null
   } catch (e: any) {
     error.value = e?.message || 'Failed to load capital data'
     toast.error('Error', error.value)
@@ -134,11 +170,6 @@ async function refreshEVTargets() {
   }
 }
 
-function toggleSort(field: typeof sortField.value) {
-  if (sortField.value === field) sortAsc.value = !sortAsc.value
-  else { sortField.value = field; sortAsc.value = false }
-}
-
 // ── Computed ──
 const platformColors: Record<string, string> = {
   hackerone: 'bg-success/20 text-success border-success/30',
@@ -150,8 +181,26 @@ const platformColors: Record<string, string> = {
   code4rena: 'bg-destructive/20 text-destructive border-destructive/30',
 }
 
+// EVTarget (GET /targets/ev-ranking) has no name/domain/platform/ev fields —
+// normalize it into flat display rows so search/sort/table all work.
+const targetRows = computed(() =>
+  evTargets.value.map((t) => ({
+    id: t.target_id,
+    name: t.target_name,
+    // Backend does not return domain — kept for search compatibility only.
+    domain: '',
+    ev: t.expected_value,
+    reward: t.estimated_reward,
+    prob: t.acceptance_probability,
+    effort: t.attack_plan?.estimated_hours ?? null,
+    platform: (t as EVTarget & { platform?: string | null }).platform ?? '',
+    confidence: t.confidence,
+    priority_score: t.priority_score,
+  })),
+)
+
 const filteredTargets = computed(() => {
-  let list = [...evTargets.value]
+  let list = [...targetRows.value]
   if (searchQuery.value) {
     const q = searchQuery.value.toLowerCase()
     list = list.filter(t =>
@@ -174,15 +223,50 @@ const filteredTargets = computed(() => {
   })
 })
 
-const platformsList = computed(() => [...new Set(evTargets.value.map(t => t.platform))].sort())
+const platformsList = computed(() =>
+  [...new Set(targetRows.value.map(t => t.platform).filter(Boolean))].sort(),
+)
+
+// Program ranking rows (GET /revenue/capital-dashboard → economic_memory.rank_programs()).
+// Backend fields: program, platforms[], roi_score, accepted_rate,
+// avg_payout_per_accepted, usd_per_hour, total_payout — NOT name/orion_score/avg_payout.
+const programRows = computed(() =>
+  programRanking.value.map((p: any, i: number) => ({
+    rank: i + 1,
+    program: p.program || '—',
+    platform: Array.isArray(p.platforms) ? p.platforms.join(', ') : p.platform || '—',
+    roi_score: p.roi_score != null && isFinite(Number(p.roi_score)) ? Number(p.roi_score).toFixed(1) : '—',
+    accepted_rate: pct(p.accepted_rate),
+    avg_payout: fmtCurrency(p.avg_payout_per_accepted),
+    usd_per_hour: fmtCurrency(p.usd_per_hour),
+    total_payout: fmtCurrency(p.total_payout),
+  })),
+)
+
+// hot_targets items are PriorityResult.to_dict(): target_name, usd_per_hour,
+// expected_value, acceptance_probability (0-1), attack_plan.estimated_hours.
+const hotTargetRows = computed(() =>
+  hotTargets.value.map((t: any, i: number) => ({
+    ...t,
+    rank: i + 1,
+    name: t.target_name,
+    ev: t.usd_per_hour,
+    expected_value: t.expected_value,
+    probability: t.acceptance_probability != null ? pct(t.acceptance_probability) : '—',
+    effort_hours: t.attack_plan?.estimated_hours ?? '—',
+  })),
+)
 
 const kpiCards = computed(() => {
   if (!capitalData.value) return []
   const cap = capitalData.value.capital || {}
   const targets = capitalData.value.targets || {}
   const econ = capitalData.value.economic_memory || {}
-  const payout = revenueData.value?.payout_summary || {}
-  const pipeline = revenueData.value?.finding_pipeline || {}
+  // /api/revenue/capital-dashboard already embeds payout_summary + finding_pipeline
+  // (core/revenue/metrics.py::capital_dashboard → full_dashboard). getRevenueMetrics()
+  // is a client-side aggregate kept only as fallback.
+  const payout = capitalData.value?.payout_summary || revenueData.value?.payout_summary || {}
+  const pipeline = capitalData.value?.finding_pipeline || revenueData.value?.finding_pipeline || {}
   const usdPerHour = capitalData.value.usd_per_hour || 0
   const platformSpeed = capitalData.value.platform_speed_days || {}
 
@@ -200,9 +284,27 @@ const kpiCards = computed(() => {
 const hotTargets = computed(() => capitalData.value?.hot_targets || [])
 const programRanking = computed(() => capitalData.value?.program_ranking || [])
 
-const monthlyRevenue = computed(() => revenueData.value?.monthly_revenue || [])
-const roiByProgram = computed(() => revenueData.value?.roi_by_program || [])
-const findingsByType = computed(() => revenueData.value?.findings_by_type || [])
+// V5.2 — buckets de veracidad financiera (/api/financial/state/summary).
+// Cada fila lleva su token de procedencia; 'disputed'/'withdrawn' no están en
+// el mapa y se muestran con su nombre real del backend.
+const truthRows = computed(() => {
+  const t = financialTruth.value
+  if (!t) return []
+  return [
+    { label: 'Verificado', amount: t.verified, token: 'real' },
+    { label: 'Pendiente', amount: t.pending, token: 'pending' },
+    { label: 'Estimado', amount: t.estimated, token: 'estimated' },
+    { label: 'Manual', amount: t.manual, token: 'manual' },
+    { label: 'En disputa', amount: t.disputed, token: 'disputed' },
+    { label: 'Retirado', amount: t.withdrawn, token: 'withdrawn' },
+  ]
+})
+
+// capital-dashboard (capitalData) carries the real series; getRevenueMetrics()
+// returns empty arrays for these fields, so always prefer capitalData.
+const monthlyRevenue = computed(() => capitalData.value?.monthly_revenue || [])
+const roiByProgram = computed(() => capitalData.value?.roi_by_program || [])
+const findingsByType = computed(() => capitalData.value?.findings_by_type || [])
 
 function fmtCurrency(n: number | null | undefined): string {
   if (n == null) return '—'
@@ -219,19 +321,9 @@ function pct(n: number | null | undefined): string {
   return (n * 100).toFixed(1) + '%'
 }
 
-function platformBadge(platform: string) {
-  const cls = platformColors[platform] || 'bg-muted/20 text-muted-foreground border-border-light/30'
-  return `<span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border ${cls}">${platform}</span>`
-}
-
-function scanButtonHtml(id: string) {
-  return `<button class="text-primary hover:underline text-sm" data-scan="${id}">Scan</button>`
-}
-
 const evColumns = [
   { key: 'rank', label: '#', width: '50px', align: 'center' as const },
   { key: 'name', label: 'Target', sortable: true },
-  { key: 'domain', label: 'Domain', sortable: true },
   { key: 'ev', label: 'EV (USD/h)', sortable: true, align: 'right' as const },
   { key: 'reward', label: 'Est. Reward', sortable: true, align: 'right' as const },
   { key: 'prob', label: 'Accept %', sortable: true, align: 'right' as const },
@@ -242,14 +334,130 @@ const evColumns = [
 
 const programColumns = [
   { key: 'rank', label: '#', width: '50px', align: 'center' as const },
-  { key: 'name', label: 'Program', sortable: true },
+  { key: 'program', label: 'Program', sortable: true },
   { key: 'platform', label: 'Platform' },
-  { key: 'orion_score', label: 'Orion Score', sortable: true, align: 'right' as const },
-  { key: 'accepted_rate', label: 'Accept %', sortable: true, align: 'right' as const },
-  { key: 'avg_payout', label: 'Avg Payout', sortable: true, align: 'right' as const },
-  { key: 'usd_per_hour', label: 'USD/h', sortable: true, align: 'right' as const },
-  { key: 'total_payout', label: 'Total', sortable: true, align: 'right' as const },
+  { key: 'roi_score', label: 'ROI Score', sortable: true, align: 'right' as const },
+  { key: 'accepted_rate', label: 'Accept %', align: 'right' as const },
+  { key: 'avg_payout', label: 'Avg Payout', align: 'right' as const },
+  { key: 'usd_per_hour', label: 'USD/h', align: 'right' as const },
+  { key: 'total_payout', label: 'Total', align: 'right' as const },
 ]
+
+// ── Capital engine display helpers ──
+
+function fmtMonths(v: any): string {
+  if (v == null) return '—'
+  const n = Number(v)
+  if (!isFinite(n)) return '∞'
+  return `${n.toLocaleString('en-US', { maximumFractionDigits: 1 })} meses`
+}
+
+function runwayStatusVariant(s?: string): 'success' | 'warning' | 'destructive' | 'default' {
+  if (s === 'healthy') return 'success'
+  if (s === 'warning') return 'warning'
+  if (s === 'critical') return 'destructive'
+  return 'default'
+}
+
+function riskLevelVariant(l?: string): 'destructive' | 'warning' | 'info' | 'success' {
+  if (l === 'critical' || l === 'high') return 'destructive'
+  if (l === 'medium') return 'warning'
+  if (l === 'low') return 'success'
+  return 'info'
+}
+
+const runwayBreakdownRows = computed(() => {
+  const b = engines.value.runway?.breakdown || {}
+  const labels: Record<string, string> = {
+    available_cash: 'Efectivo disponible',
+    invested_capital: 'Capital invertido',
+    monthly_burn: 'Burn mensual',
+    essential_burn: 'Burn esencial',
+    discretionary_burn: 'Burn discrecional',
+    expected_income: 'Ingreso esperado/mes',
+    net_monthly: 'Flujo neto mensual',
+  }
+  return Object.entries(labels).map(([k, label]) => ({
+    label,
+    value: b[k] != null ? fmtCurrency(Number(b[k])) : '—',
+  }))
+})
+
+const runwayProjectionRows = computed(() => {
+  const p = engines.value.runway?.projection || {}
+  const labels: Record<string, string> = {
+    conservative: 'Conservador',
+    base: 'Base',
+    optimistic: 'Optimista',
+  }
+  return Object.entries(labels)
+    .filter(([k]) => p[k])
+    .map(([k, label]) => ({
+      scenario: label,
+      months: fmtMonths(p[k].months),
+      amount: p[k].amount != null && isFinite(Number(p[k].amount)) ? fmtCurrency(Number(p[k].amount)) : '∞',
+    }))
+})
+
+const riskFactorRows = computed(() => {
+  const factors = engines.value.risk?.factors || {}
+  return Object.entries(factors).map(([name, f]: [string, any]) => ({
+    factor: f?.name || name,
+    score: f?.score != null ? Number(f.score).toFixed(0) : '—',
+    weight: f?.weight != null ? `${Math.round(Number(f.weight) * 100)}%` : '—',
+    description: f?.description || '',
+  }))
+})
+
+const riskRecommendations = computed<string[]>(() => engines.value.risk?.recommendations || [])
+
+const allocationRows = computed(() => {
+  const recs = engines.value.allocation?.recommendations || []
+  return recs.map((r: any) => ({
+    action: r.action || '',
+    priority: r.priority || '—',
+    amount: r.amount != null ? fmtCurrency(Number(r.amount)) : '—',
+    expected_impact: r.expected_impact != null ? fmtCurrency(Number(r.expected_impact)) : '—',
+    risk: r.risk || '—',
+    confidence: r.confidence != null ? `${Math.round(Number(r.confidence) * 100)}%` : '—',
+    rationale: r.rationale || '',
+  }))
+})
+
+const forecastRows = computed(() => {
+  const horizons = engines.value.forecasting?.horizons || {}
+  return Object.entries(horizons)
+    .sort(([a], [b]) => Number(a.split('_')[1]) - Number(b.split('_')[1]))
+    .map(([key, h]: [string, any]) => ({
+      month: `Mes ${key.split('_')[1]}`,
+      p10: fmtCurrency(h?.p10),
+      p50: fmtCurrency(h?.p50),
+      p90: fmtCurrency(h?.p90),
+    }))
+})
+
+const diversificationMetricRows = computed(() => {
+  const d = engines.value.diversification
+  if (!d) return []
+  return [
+    { label: 'Fuentes de ingreso', value: String(d.total_sources ?? 0) },
+    { label: 'Fuente principal', value: d.top_source_pct != null ? `${d.top_source_pct}%` : '—' },
+    { label: 'Top 3 fuentes', value: d.top_3_pct != null ? `${d.top_3_pct}%` : '—' },
+    { label: 'HHI', value: d.hhi != null ? Number(d.hhi).toFixed(3) : '—' },
+  ]
+})
+
+const diversificationSourceRows = computed(() => {
+  const bySource = engines.value.diversification?.by_source || {}
+  return Object.entries(bySource).map(([name, s]: [string, any]) => ({
+    source: name,
+    platform: s?.platform || '—',
+    amount: s?.amount != null ? fmtCurrency(Number(s.amount)) : '—',
+    pct: s?.pct != null ? `${s.pct}%` : '—',
+  }))
+})
+
+const diversificationRecs = computed<any[]>(() => engines.value.diversification?.recommendations || [])
 
 const pipelineColumns = [
   { key: 'stage', label: 'Etapa' },
@@ -279,26 +487,19 @@ const platformSpeedData = computed(() => {
   }))
 })
 
-onMounted(fetchAll)
+onMounted(() => {
+  fetchAll()
+  fetchCapitalEngines()
+})
 
 // ── Actions ──
 async function scanTarget(targetId: number) {
   try {
-    await api.post<{ success: boolean }>(`/targets/${targetId}/scan`, { mode: 'quick' })
+    await api.post<{ success?: boolean }>(`/targets/${targetId}/scan`, { mode: 'quick' })
     toast.success('Scan iniciado', `Target ${targetId} en cola`)
   } catch (e: any) {
     toast.error('Error', e?.message || 'No se pudo iniciar scan')
   }
-}
-
-async function openProgram(programId: number) {
-  // Navigate to program detail
-  window.location.href = `/programs/${programId}`
-}
-
-function copyToClipboard(text: string) {
-  navigator.clipboard.writeText(text)
-  toast.success('Copiado', 'Enlace copiado al portapapeles')
 }
 </script>
 
@@ -340,8 +541,25 @@ function copyToClipboard(text: string) {
       </button>
     </div>
 
+    <!-- ═══ V5.2: leyenda de procedencia — qué significa cada número ═══ -->
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-border/30 bg-surface/20 px-3 py-2">
+      <span class="font-mono text-[9px] font-bold uppercase tracking-wider text-muted-foreground">Procedencia:</span>
+      <span class="flex items-center gap-1 font-mono text-[9px] text-muted-foreground">
+        <ProvenanceBadge token="real" /> payouts/pipe histórico registrado
+      </span>
+      <span class="flex items-center gap-1 font-mono text-[9px] text-muted-foreground">
+        <ProvenanceBadge token="estimated" /> EV targets y hot targets (modelo)
+      </span>
+      <span class="flex items-center gap-1 font-mono text-[9px] text-muted-foreground">
+        <ProvenanceBadge token="projection" /> forecasting/runway (escenario)
+      </span>
+      <span class="flex items-center gap-1 font-mono text-[9px] text-muted-foreground">
+        <ProvenanceBadge token="derived" /> risk/allocation/diversification (derivado)
+      </span>
+    </div>
+
     <!-- ═══ ERROR STATE ═══ -->
-    <ErrorState v-if="error && !capitalData.value" :message="error" @retry="fetchAll" />
+    <ErrorState v-if="error && !capitalData" :message="error" @retry="fetchAll" />
 
     <!-- ═══ LOADING STATE ═══ -->
     <div v-if="loading" class="space-y-4">
@@ -371,6 +589,36 @@ function copyToClipboard(text: string) {
             :trend-icon="kpi.trendIcon"
           />
         </div>
+
+        <!-- V5.2: Veracidad del dinero — /api/financial/state/summary -->
+        <Card v-if="truthRows.length">
+          <CardHeader class="flex flex-row items-center justify-between">
+            <CardTitle class="flex items-center gap-2">
+              <ShieldCheck class="h-4 w-4 text-success" /> Veracidad del dinero
+            </CardTitle>
+            <div class="flex items-center gap-2">
+              <ProvenanceBadge v-if="financialTruth?.sync_health" :token="financialTruth.sync_health === 'healthy' ? 'real' : 'unknown'" />
+              <span class="font-mono text-[9px] text-muted-foreground">
+                sync: {{ financialTruth?.sync_health || '—' }} · {{ financialTruth?.entry_count ?? 0 }} entradas
+              </span>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              <div v-for="row in truthRows" :key="row.label" class="rounded-lg border border-border/30 bg-surface/20 p-3">
+                <div class="flex items-center gap-1.5">
+                  <ProvenanceBadge :token="row.token" />
+                </div>
+                <p class="mt-1.5 font-mono text-sm font-semibold tabular-nums">{{ fmtCurrency(row.amount) }}</p>
+                <p class="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{{ row.label }}</p>
+              </div>
+            </div>
+            <p class="mt-3 font-mono text-[9px] leading-relaxed text-muted-foreground/70">
+              Efectivo {{ fmtCurrency(financialTruth?.effective) }} · Total registrado {{ fmtCurrency(financialTruth?.total) }}.
+              Solo "Verificado" cuenta como dinero confirmado; el resto es pendiente, estimado o manual.
+            </p>
+          </CardContent>
+        </Card>
 
         <!-- Charts Row -->
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -412,11 +660,12 @@ function copyToClipboard(text: string) {
             <CardHeader class="flex flex-row items-center justify-between">
               <CardTitle class="flex items-center gap-2">
                 <Zap class="h-4 w-4 text-warning" /> Targets Calientes (Top EV)
+                <ProvenanceBadge token="estimated" />
               </CardTitle>
             </CardHeader>
             <CardContent>
               <DataTable
-                v-if="hotTargets.length > 0"
+                v-if="hotTargetRows.length > 0"
                 :columns="[
                   { key: 'rank', label: '#', width: '40px', align: 'center' },
                   { key: 'name', label: 'Target' },
@@ -425,8 +674,7 @@ function copyToClipboard(text: string) {
                   { key: 'probability', label: 'Prob %', align: 'right' },
                   { key: 'effort_hours', label: 'Esfuerzo (h)', align: 'right' },
                 ]"
-                :rows="hotTargets.map((t, i) => ({ ...t, rank: i + 1 }))"
-                :empty-message="''"
+                :items="hotTargetRows"
               />
               <EmptyState v-else icon="Zap" title="Sin targets calientes" description="Añade targets y ejecuta --hunt" />
             </CardContent>
@@ -441,11 +689,9 @@ function copyToClipboard(text: string) {
             </CardHeader>
             <CardContent>
               <DataTable
-                v-if="programRanking.length > 0"
+                v-if="programRows.length > 0"
                 :columns="programColumns"
-                :rows="programRanking.map((p, i) => ({ ...p, rank: i + 1 }))"
-                :empty-message="''"
-                :max-rows="10"
+                :items="programRows"
               />
               <EmptyState v-else icon="Crown" title="Sin programas" description="Añade programas en Inteligencia Económica" />
             </CardContent>
@@ -463,8 +709,7 @@ function copyToClipboard(text: string) {
             <DataTable
               v-if="platformSpeedData.length > 0"
               :columns="platformSpeedColumns"
-              :rows="platformSpeedData"
-              :empty-message="''"
+              :items="platformSpeedData"
             />
             <EmptyState v-else icon="Clock" title="Sin datos de velocidad" description="Conecta plataformas y registra payouts" />
             </CardContent>
@@ -473,65 +718,256 @@ function copyToClipboard(text: string) {
 
       <!-- ═══ RUNWAY TAB ═══ -->
       <div v-else-if="activeTab === 'runway'" class="space-y-6 animate-fade-in">
-        <Card>
-          <CardHeader class="flex flex-row items-center justify-between">
-            <CardTitle class="flex items-center gap-2"><Gauge class="h-4 w-4 text-warning" /> Runway Engine</CardTitle>
-            <Badge variant="outline">P10 / P50 / P90</Badge>
-          </CardHeader>
-          <CardContent>
-            <p class="text-sm text-muted-foreground">Cargando datos de runway desde /api/capital/runway...</p>
+        <div v-if="enginesLoading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <Skeleton v-for="i in 4" :key="i" class="h-20" />
+        </div>
+        <template v-else-if="engines.runway">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
+              <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Runway</span>
+              <p class="text-xl font-bold font-mono text-warning mt-1">{{ fmtMonths(engines.runway.runway_months) }}</p>
+              <p class="text-[10px] text-muted-foreground mt-1">{{ engines.runway.runway_days > 0 ? `${engines.runway.runway_days} días` : 'Sin límite' }}</p>
+            </div>
+            <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
+              <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Burn mensual</span>
+              <p class="text-xl font-bold font-mono text-destructive mt-1">{{ fmtCurrency(engines.runway.monthly_burn) }}</p>
+              <p class="text-[10px] text-muted-foreground mt-1">Gasto total</p>
+            </div>
+            <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
+              <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Efectivo disponible</span>
+              <p class="text-xl font-bold font-mono text-success mt-1">{{ fmtCurrency(engines.runway.available_cash) }}</p>
+              <p class="text-[10px] text-muted-foreground mt-1">Invertido: {{ fmtCurrency(engines.runway.invested_capital) }}</p>
+            </div>
+            <div class="flex flex-col justify-center rounded-xl border border-border/40 bg-surface/30 p-4">
+              <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Estado</span>
+              <Badge :variant="runwayStatusVariant(engines.runway.status)" size="md" class="mt-2 w-fit">{{ engines.runway.status || '—' }}</Badge>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <Card>
+              <CardHeader><CardTitle class="flex items-center gap-2"><Gauge class="h-4 w-4 text-warning" /> Desglose</CardTitle></CardHeader>
+              <CardContent class="p-0">
+                <DataTable :columns="[{ key: 'label', label: 'Concepto' }, { key: 'value', label: 'Valor', align: 'right' }]" :items="runwayBreakdownRows" />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader><CardTitle class="flex items-center gap-2"><BarChart3 class="h-4 w-4 text-primary" /> Proyección</CardTitle></CardHeader>
+              <CardContent class="p-0">
+                <DataTable :columns="[{ key: 'scenario', label: 'Escenario' }, { key: 'months', label: 'Runway', align: 'right' }, { key: 'amount', label: 'Capital final', align: 'right' }]" :items="runwayProjectionRows" />
+              </CardContent>
+            </Card>
+          </div>
+        </template>
+        <Card v-else>
+          <CardContent class="p-0">
+            <EmptyState icon="Gauge" title="Sin datos de runway" description="El motor de runway no devolvió datos. Revisa la configuración de capital." />
           </CardContent>
         </Card>
       </div>
 
       <!-- ═══ RISK TAB ═══ -->
       <div v-else-if="activeTab === 'risk'" class="space-y-6 animate-fade-in">
-        <Card>
-          <CardHeader class="flex flex-row items-center justify-between">
-            <CardTitle class="flex items-center gap-2"><ShieldCheck class="h-4 w-4 text-destructive" /> Risk Engine</CardTitle>
-            <Badge variant="outline">Score 0-100</Badge>
-          </CardHeader>
-          <CardContent>
-            <p class="text-sm text-muted-foreground">Cargando datos de riesgo desde /api/capital/risk...</p>
+        <div v-if="enginesLoading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <Skeleton v-for="i in 4" :key="i" class="h-20" />
+        </div>
+        <template v-else-if="engines.risk">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
+              <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Risk Score</span>
+              <p class="text-xl font-bold font-mono mt-1" :class="engines.risk.score >= 50 ? 'text-destructive' : 'text-success'">{{ engines.risk.score != null ? Number(engines.risk.score).toFixed(0) : '—' }}</p>
+              <p class="text-[10px] text-muted-foreground mt-1">0-100, mayor = más riesgo</p>
+            </div>
+            <div class="flex flex-col justify-center rounded-xl border border-border/40 bg-surface/30 p-4">
+              <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Nivel de riesgo</span>
+              <Badge :variant="riskLevelVariant(engines.risk.level)" size="md" class="mt-2 w-fit uppercase">{{ engines.risk.level || '—' }}</Badge>
+            </div>
+            <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
+              <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Factores evaluados</span>
+              <p class="text-xl font-bold font-mono text-foreground mt-1">{{ Object.keys(engines.risk.factors || {}).length }}</p>
+              <p class="text-[10px] text-muted-foreground mt-1">Dimensiones de riesgo</p>
+            </div>
+            <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
+              <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Recomendaciones</span>
+              <p class="text-xl font-bold font-mono text-warning mt-1">{{ riskRecommendations.length }}</p>
+              <p class="text-[10px] text-muted-foreground mt-1">Acciones sugeridas</p>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <Card>
+              <CardHeader><CardTitle class="flex items-center gap-2"><ShieldCheck class="h-4 w-4 text-destructive" /> Factores de riesgo</CardTitle></CardHeader>
+              <CardContent class="p-0">
+                <DataTable
+                  v-if="riskFactorRows.length"
+                  :columns="[{ key: 'factor', label: 'Factor' }, { key: 'score', label: 'Score', align: 'right' }, { key: 'weight', label: 'Peso', align: 'right' }, { key: 'description', label: 'Descripción' }]"
+                  :items="riskFactorRows"
+                />
+                <EmptyState v-else icon="ShieldCheck" title="Sin factores" description="No hay datos de riesgo disponibles" />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader><CardTitle class="flex items-center gap-2"><CheckCircle2 class="h-4 w-4 text-success" /> Recomendaciones</CardTitle></CardHeader>
+              <CardContent>
+                <ul v-if="riskRecommendations.length" class="space-y-2">
+                  <li v-for="(r, i) in riskRecommendations" :key="i" class="flex items-start gap-2 text-sm text-muted-foreground">
+                    <span class="text-primary mt-0.5">•</span>{{ r }}
+                  </li>
+                </ul>
+                <EmptyState v-else icon="CheckCircle2" title="Sin recomendaciones" description="El nivel de riesgo actual no requiere acciones" />
+                <p v-if="engines.risk.timestamp" class="text-[10px] font-mono text-muted-foreground mt-3">Evaluado: {{ new Date(engines.risk.timestamp).toLocaleString() }}</p>
+              </CardContent>
+            </Card>
+          </div>
+        </template>
+        <Card v-else>
+          <CardContent class="p-0">
+            <EmptyState icon="ShieldCheck" title="Sin datos de riesgo" description="El motor de riesgo no devolvió datos." />
           </CardContent>
         </Card>
       </div>
 
       <!-- ═══ ALLOCATION TAB ═══ -->
       <div v-else-if="activeTab === 'allocation'" class="space-y-6 animate-fade-in">
-        <Card>
-          <CardHeader class="flex flex-row items-center justify-between">
-            <CardTitle class="flex items-center gap-2"><PieChart class="h-4 w-4 text-primary" /> Capital Allocation</CardTitle>
-            <Badge variant="outline">Recommendations</Badge>
-          </CardHeader>
-          <CardContent>
-            <p class="text-sm text-muted-foreground">Cargando recomendaciones desde /api/capital/allocation...</p>
+        <div v-if="enginesLoading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <Skeleton v-for="i in 4" :key="i" class="h-20" />
+        </div>
+        <template v-else-if="engines.allocation">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
+              <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Capital asignado</span>
+              <p class="text-xl font-bold font-mono text-primary mt-1">{{ fmtCurrency(engines.allocation.total_allocated) }}</p>
+              <p class="text-[10px] text-muted-foreground mt-1">Suma de recomendaciones</p>
+            </div>
+            <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
+              <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Efectivo restante</span>
+              <p class="text-xl font-bold font-mono text-success mt-1">{{ fmtCurrency(engines.allocation.remaining_cash) }}</p>
+              <p class="text-[10px] text-muted-foreground mt-1">Sin asignar</p>
+            </div>
+            <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
+              <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Recomendaciones</span>
+              <p class="text-xl font-bold font-mono text-warning mt-1">{{ allocationRows.length }}</p>
+              <p class="text-[10px] text-muted-foreground mt-1">Reglas evaluadas</p>
+            </div>
+            <div v-if="engines.allocation.primary_recommendation" class="rounded-xl border border-border/40 bg-surface/30 p-4">
+              <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Prioridad principal</span>
+              <p class="text-xl font-bold font-mono text-intigriti mt-1">{{ engines.allocation.primary_recommendation.priority || '—' }}</p>
+              <p class="text-[10px] text-muted-foreground mt-1 truncate">{{ engines.allocation.primary_recommendation.action || '' }}</p>
+            </div>
+          </div>
+          <Card v-if="engines.allocation.primary_recommendation">
+            <CardHeader><CardTitle class="flex items-center gap-2"><Crown class="h-4 w-4 text-warning" /> Recomendación principal</CardTitle></CardHeader>
+            <CardContent>
+              <p class="text-sm font-medium text-foreground">{{ engines.allocation.primary_recommendation.action }}</p>
+              <p class="text-xs text-muted-foreground mt-1">{{ engines.allocation.primary_recommendation.rationale }}</p>
+              <div class="flex gap-2 mt-2">
+                <Badge v-if="engines.allocation.primary_recommendation.amount" variant="info" size="xs">{{ fmtCurrency(engines.allocation.primary_recommendation.amount) }}</Badge>
+                <Badge v-if="engines.allocation.primary_recommendation.risk" variant="outline" size="xs">Riesgo: {{ engines.allocation.primary_recommendation.risk }}</Badge>
+                <Badge v-if="engines.allocation.primary_recommendation.confidence" variant="success" size="xs">Confianza: {{ Math.round(Number(engines.allocation.primary_recommendation.confidence) * 100) }}%</Badge>
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader><CardTitle class="flex items-center gap-2"><PieChart class="h-4 w-4 text-primary" /> Todas las recomendaciones</CardTitle></CardHeader>
+            <CardContent class="p-0">
+              <DataTable
+                v-if="allocationRows.length"
+                :columns="[{ key: 'action', label: 'Acción' }, { key: 'priority', label: 'Prioridad' }, { key: 'amount', label: 'Monto', align: 'right' }, { key: 'expected_impact', label: 'Impacto esperado', align: 'right' }, { key: 'risk', label: 'Riesgo' }, { key: 'confidence', label: 'Confianza', align: 'right' }]"
+                :items="allocationRows"
+              />
+              <EmptyState v-else icon="PieChart" title="Sin recomendaciones" description="No se generaron reglas de asignación" />
+            </CardContent>
+          </Card>
+        </template>
+        <Card v-else>
+          <CardContent class="p-0">
+            <EmptyState icon="PieChart" title="Sin datos de asignación" description="El motor de asignación no devolvió datos." />
           </CardContent>
         </Card>
       </div>
 
       <!-- ═══ FORECASTING TAB ═══ -->
       <div v-else-if="activeTab === 'forecasting'" class="space-y-6 animate-fade-in">
-        <Card>
-          <CardHeader class="flex flex-row items-center justify-between">
-            <CardTitle class="flex items-center gap-2"><BarChart3 class="h-4 w-4 text-primary" /> Capital Forecasting</CardTitle>
-            <Badge variant="outline">Monte Carlo P10/P50/P90</Badge>
-          </CardHeader>
-          <CardContent>
-            <p class="text-sm text-muted-foreground">Cargando proyecciones desde /api/capital/forecasting...</p>
+        <div v-if="enginesLoading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <Skeleton v-for="i in 4" :key="i" class="h-20" />
+        </div>
+        <template v-else-if="engines.forecasting">
+          <Card>
+            <CardHeader class="flex flex-row items-center justify-between">
+              <CardTitle class="flex items-center gap-2"><BarChart3 class="h-4 w-4 text-primary" /> Capital Forecasting <ProvenanceBadge token="projection" /></CardTitle>
+              <Badge variant="outline">Monte Carlo P10 / P50 / P90</Badge>
+            </CardHeader>
+            <CardContent class="p-0">
+              <DataTable
+                v-if="forecastRows.length"
+                :columns="[{ key: 'month', label: 'Horizonte' }, { key: 'p10', label: 'P10 (pesimista)', align: 'right' }, { key: 'p50', label: 'P50 (mediana)', align: 'right' }, { key: 'p90', label: 'P90 (optimista)', align: 'right' }]"
+                :items="forecastRows"
+              />
+              <EmptyState v-else icon="BarChart3" title="Sin proyecciones" description="El motor de forecasting no generó horizontes" />
+            </CardContent>
+          </Card>
+          <Card v-if="engines.forecasting.methodology || engines.forecasting.assumptions">
+            <CardHeader><CardTitle class="flex items-center gap-2"><Activity class="h-4 w-4" /> Metodología</CardTitle></CardHeader>
+            <CardContent class="space-y-1">
+              <p v-if="engines.forecasting.methodology" class="text-xs text-muted-foreground">{{ engines.forecasting.methodology }}</p>
+              <p v-if="engines.forecasting.assumptions" class="text-xs text-muted-foreground">{{ engines.forecasting.assumptions }}</p>
+            </CardContent>
+          </Card>
+        </template>
+        <Card v-else>
+          <CardContent class="p-0">
+            <EmptyState icon="BarChart3" title="Sin datos de forecasting" description="El motor de forecasting no devolvió datos." />
           </CardContent>
         </Card>
       </div>
 
       <!-- ═══ DIVERSIFICATION TAB ═══ -->
       <div v-else-if="activeTab === 'diversification'" class="space-y-6 animate-fade-in">
-        <Card>
-          <CardHeader class="flex flex-row items-center justify-between">
-            <CardTitle class="flex items-center gap-2"><Layers class="h-4 w-4 text-success" /> Income Diversification</CardTitle>
-            <Badge variant="outline">HHI + Top Source %</Badge>
-          </CardHeader>
-          <CardContent>
-            <p class="text-sm text-muted-foreground">Cargando análisis de diversificación desde /api/capital/diversification...</p>
+        <div v-if="enginesLoading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <Skeleton v-for="i in 4" :key="i" class="h-20" />
+        </div>
+        <template v-else-if="engines.diversification">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div v-for="m in diversificationMetricRows" :key="m.label" class="rounded-xl border border-border/40 bg-surface/30 p-4">
+              <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">{{ m.label }}</span>
+              <p class="text-xl font-bold font-mono text-foreground mt-1">{{ m.value }}</p>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <Card>
+              <CardHeader><CardTitle class="flex items-center gap-2"><Layers class="h-4 w-4 text-success" /> Fuentes de ingreso</CardTitle></CardHeader>
+              <CardContent class="p-0">
+                <DataTable
+                  v-if="diversificationSourceRows.length"
+                  :columns="[{ key: 'source', label: 'Fuente' }, { key: 'platform', label: 'Plataforma' }, { key: 'amount', label: 'Monto', align: 'right' }, { key: 'pct', label: '%', align: 'right' }]"
+                  :items="diversificationSourceRows"
+                />
+                <EmptyState v-else icon="Layers" title="Sin fuentes" description="No hay fuentes de ingreso registradas" />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader><CardTitle class="flex items-center gap-2"><Target class="h-4 w-4 text-primary" /> Recomendaciones</CardTitle></CardHeader>
+              <CardContent>
+                <ul v-if="diversificationRecs.length" class="space-y-3">
+                  <li v-for="(r, i) in diversificationRecs" :key="i" class="border-b border-border/20 pb-2 last:border-0">
+                    <div class="flex items-center gap-2">
+                      <span class="text-sm font-medium text-foreground">{{ r.action }}</span>
+                      <Badge :variant="r.priority === 'high' ? 'destructive' : r.priority === 'medium' ? 'warning' : 'info'" size="xs">{{ r.priority }}</Badge>
+                    </div>
+                    <p class="text-xs text-muted-foreground mt-1">{{ r.rationale }}</p>
+                    <p class="text-[10px] font-mono text-muted-foreground mt-1">
+                      <template v-if="r.effort">Esfuerzo: {{ r.effort }}</template>
+                      <template v-if="r.timeline"> · {{ r.timeline }}</template>
+                      <template v-if="r.estimated_impact"> · Impacto est.: {{ fmtCurrency(r.estimated_impact) }}</template>
+                    </p>
+                  </li>
+                </ul>
+                <EmptyState v-else icon="Target" title="Sin recomendaciones" description="La diversificación actual es adecuada" />
+              </CardContent>
+            </Card>
+          </div>
+        </template>
+        <Card v-else>
+          <CardContent class="p-0">
+            <EmptyState icon="Layers" title="Sin datos de diversificación" description="El motor de diversificación no devolvió datos." />
           </CardContent>
         </Card>
       </div>
@@ -549,6 +985,7 @@ function copyToClipboard(text: string) {
           </div>
           <Select v-model="platformFilter" :options="[{ value: '', label: 'Todas' }, ...platformsList.map(p => ({ value: p, label: p }))]" placeholder="Plataforma" class="w-40" />
           <Input v-model.number="minEV" type="number" placeholder="Min EV" class="w-28" step="1" min="0" />
+          <ProvenanceBadge token="estimated" />
           <Button variant="outline" size="sm" @click="refreshEVTargets" :disabled="evLoading" class="gap-1">
             <Loader2 :class="evLoading ? 'animate-spin' : ''" class="h-4 w-4" />
             Refrescar
@@ -560,21 +997,19 @@ function copyToClipboard(text: string) {
             <DataTable
               v-if="filteredTargets.length > 0"
               :columns="evColumns"
-              :rows="filteredTargets.map((t, i) => ({
+              :items="filteredTargets.map((t, i) => ({
                 ...t,
                 rank: i + 1,
                 reward: fmtCurrency(t.reward),
                 ev: fmtCurrency(t.ev),
                 prob: pct(t.prob),
-                platform: platformBadge(t.platform),
-                action: scanButtonHtml(t.id)
+                platform: t.platform || '—',
               }))"
-              :empty-message="''"
-              :sortable="true"
-              :sort-field="sortField"
-              :sort-asc="sortAsc"
-              @sort="toggleSort"
-            />
+            >
+              <template #cell-action="{ item }">
+                <button class="text-primary hover:underline text-sm" @click="scanTarget(item.id)">Scan</button>
+              </template>
+            </DataTable>
             <EmptyState v-else icon="Target" title="Sin targets" description="Ajusta filtros o añade targets" />
           </CardContent>
         </Card>
@@ -592,19 +1027,9 @@ function copyToClipboard(text: string) {
           </CardHeader>
           <CardContent class="p-0">
             <DataTable
-              v-if="programRanking.length > 0"
+              v-if="programRows.length > 0"
               :columns="programColumns"
-              :rows="programRanking.map((p, i) => ({
-                ...p,
-                rank: i + 1,
-                orion_score: (p.orion_score * 100).toFixed(1) + '%',
-                accepted_rate: pct(p.accepted_rate),
-                avg_payout: fmtCurrency(p.avg_payout),
-                usd_per_hour: fmtCurrency(p.usd_per_hour),
-                total_payout: fmtCurrency(p.total_payout),
-              }))"
-              :empty-message="''"
-              :max-rows="20"
+              :items="programRows"
             />
             <EmptyState v-else icon="Crown" title="Sin programas" description="Añade programas en /program-catalog" />
           </CardContent>
@@ -623,13 +1048,12 @@ function copyToClipboard(text: string) {
             </CardHeader>
             <CardContent>
               <DataTable
-                v-if="revenueData.value?.finding_pipeline"
+                v-if="capitalData?.finding_pipeline"
                 :columns="pipelineColumns"
-                :rows="[
-                  { stage: 'Findings', ...revenueData.value.finding_pipeline.findings, rate: pct(revenueData.value.finding_pipeline.findings.confirmation_rate) },
-                  { stage: 'Submissions', ...revenueData.value.finding_pipeline.submissions, rate: pct(revenueData.value.finding_pipeline.submissions.acceptance_rate) },
+                :items="[
+                  { stage: 'Findings', ...capitalData.finding_pipeline.findings, rate: pct(capitalData.finding_pipeline.findings.confirmation_rate) },
+                  { stage: 'Submissions', ...capitalData.finding_pipeline.submissions, rate: pct(capitalData.finding_pipeline.submissions.acceptance_rate) },
                 ]"
-                :empty-message="''"
               />
             </CardContent>
           </Card>
@@ -650,12 +1074,11 @@ function copyToClipboard(text: string) {
                   { key: 'total_payout', label: 'Total Payout', align: 'right' },
                   { key: 'count', label: 'Reportes', align: 'right' },
                 ]"
-                :rows="roiByProgram.map(r => ({
+                :items="roiByProgram.map(r => ({
                   ...r,
                   platforms: r.platforms.join(', '),
                   total_payout: fmtCurrency(r.total_payout),
                 }))"
-                :empty-message="''"
               />
               <EmptyState v-else icon="PieChart" title="Sin ROI" description="Registra payouts para ver ROI" />
             </CardContent>
@@ -679,11 +1102,10 @@ function copyToClipboard(text: string) {
                 { key: 'rejected', label: 'Rechazados', align: 'right' },
                 { key: 'confirmation_rate', label: 'Tasa Confirmación', align: 'right' },
               ]"
-              :rows="findingsByType.map(f => ({
+              :items="findingsByType.map(f => ({
                 ...f,
                 confirmation_rate: pct(f.confirmation_rate),
               }))"
-              :empty-message="''"
             />
             <EmptyState v-else icon="TriangleAlert" title="Sin findings" description="Ejecuta validaciones para poblar" />
           </CardContent>
@@ -712,14 +1134,13 @@ function copyToClipboard(text: string) {
                 { key: 'pending', label: 'Pendiente', align: 'right' },
                 { key: 'last_sync', label: 'Último Sync' },
               ]"
-              :rows="platforms.map(p => ({
+              :items="platforms.map(p => ({
                 ...p,
                 connected: p.connected ? '🟢 Conectado' : '🔴 Desconectado',
                 earnings: fmtCurrency(p.earnings),
                 pending: fmtCurrency(p.pending),
                 last_sync: p.last_sync ? new Date(p.last_sync).toLocaleString() : 'Nunca',
               }))"
-              :empty-message="''"
             />
             <EmptyState v-else icon="Link2" title="Sin plataformas" description="Conecta HackerOne, Bugcrowd, Intigriti en Settings" />
           </CardContent>
@@ -736,8 +1157,7 @@ function copyToClipboard(text: string) {
             <DataTable
               v-if="platformSpeedData.length > 0"
               :columns="platformSpeedColumns"
-              :rows="platformSpeedData"
-              :empty-message="''"
+              :items="platformSpeedData"
             />
             <EmptyState v-else icon="Clock" title="Sin datos de velocidad" description="Registra payouts confirmados con fechas" />
           </CardContent>
@@ -763,7 +1183,7 @@ function copyToClipboard(text: string) {
               </div>
               <div class="space-y-2">
                 <label class="text-sm font-medium">Targets por página</label>
-                <Select v-model="evTargets.length" :options="[25, 50, 100, 200].map(n => ({ value: n, label: String(n) }))" />
+                <Input :model-value="100" disabled />
               </div>
             </div>
             <div class="flex items-center gap-4">

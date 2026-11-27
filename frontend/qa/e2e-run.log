@@ -1,0 +1,5 @@
+PASS api.nba.responds — state=ACTION_AVAILABLE action=advance_work
+PASS api.nba.has_action — advance_work item=github_bounty_github_relayhop_sn-monetization-runtime_1286 platform=github
+PASS ui.earning.renders — NBA heading visible
+PASS ui.verify.renders — url=/earning/verify/github
+PASS ui.verify.six_areas — checklist statuses rendered

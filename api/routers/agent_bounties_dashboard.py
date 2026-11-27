@@ -29,7 +29,6 @@ from core.opportunity.payment_trail import (
     SourceRegistry,
     get_all_trails,
     get_trail,
-    register_trail,
 )
 
 router = APIRouter(prefix="/agent-bounties", tags=["agent-bounties-pilot"])
@@ -39,7 +38,12 @@ router = APIRouter(prefix="/agent-bounties", tags=["agent-bounties-pilot"])
 
 
 def _get_initial_trail() -> OpportunityTrail:
-    """Obtener la traza inicial del piloto, sin credenciales y sin datos externos."""
+    """Trail de estado inicial del piloto, SIN persistir.
+
+    Es un placeholder demostrativo (reward 0, pendiente de credenciales):
+    se devuelve en memoria para que el dashboard muestre PENDING, pero nunca
+    se registra en el PaymentTrail productivo — los stores solo contienen
+    oportunidades reales."""
     trail = OpportunityTrail(
         opportunity_id="ab_pilot_001",
         name="Agent Bounties Pilot — Estado inicial",
@@ -62,7 +66,6 @@ def _get_initial_trail() -> OpportunityTrail:
             "expected_next_action": "el usuario configura la fuente y autoriza la verificación",
         },
     )
-    register_trail(trail.opportunity_id, trail)
     return trail
 
 
@@ -96,7 +99,6 @@ async def get_pilot_status() -> dict[str, Any]:
         "evidence_required": trail.evidence.get("verification_required", []),
         "human_approval_required": trail.status
         in {
-            PaymentState.WAITING_HUMAN,
             PaymentState.VERIFICATION,
             PaymentState.PAID,
             PaymentState.WITHDRAWN,
@@ -135,8 +137,6 @@ def _get_next_action(trail: OpportunityTrail) -> str | None:
         return "Configurar fuente y requisitos de acceso"
     elif trail.status == PaymentState.DISCOVERED:
         return "Verificar elegibilidad de la oportunidad"
-    elif trail.status == PaymentState.WAITING_HUMAN:
-        return "Esperar aprobación humana"
     elif trail.status == PaymentState.SUBMITTED:
         return "Verificar respuesta de la plataforma"
     elif trail.status == PaymentState.VERIFICATION:
@@ -152,8 +152,6 @@ def _get_next_action_explanation(trail: OpportunityTrail) -> str:
         return "El piloto está en estado PENDING. No hay credenciales ni API verificadas. Requiere configuración del usuario."
     elif trail.status == PaymentState.DISCOVERED:
         return "Oportunidad registrada. Verificar requisitos de elegibilidad antes de continuar."
-    elif trail.status == PaymentState.WAITING_HUMAN:
-        return "Esperando aprobación humana para continuar."
     return "No hay acción pendiente. El flujo está completado o en estado terminal."
 
 

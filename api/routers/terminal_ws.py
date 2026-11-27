@@ -119,6 +119,19 @@ async def terminal_websocket(websocket: WebSocket) -> None:
     The user connects via the TerminalView.vue frontend component.
     A real shell process is spawned and its I/O is bridged to the WebSocket.
     """
+    # This endpoint spawns an interactive shell — it MUST require a valid
+    # session token. The HTTP AuthMiddleware skips websocket scopes, so the
+    # check lives here (same contract as api/routers/ws.py).
+    token = websocket.query_params.get("token", "").strip()
+    if token:
+        from cores.auth.session_validator import get_session_validator
+
+        if not get_session_validator().validate(token).valid:
+            token = ""
+    if not token:
+        await websocket.close(code=4001, reason="Missing or invalid token")
+        return
+
     await websocket.accept()
 
     shell_cmd = _detect_shell()

@@ -1,0 +1,18 @@
+{
+  "results": [
+    {
+      "name": "api.nba.responds",
+      "ok": true,
+      "detail": "state=ACTION_AVAILABLE action=advance_work"
+    },
+    {
+      "name": "api.nba.has_action",
+      "ok": true,
+      "detail": "advance_work item=github_bounty_github_relayhop_sn-monetization-runtime_1286 platform=github"
+    }
+  ],
+  "consoleErrors": [],
+  "failedReqs": [
+    "http://localhost:5174/earning :: net::ERR_CONNECTION_REFUSED"
+  ]
+}

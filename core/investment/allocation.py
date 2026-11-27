@@ -19,11 +19,15 @@ logger = logging.getLogger("orion.investment.allocation")
 
 
 def _data_dir() -> Path:
-    return Path.home() / ".orion" / "investment"
+    from core.investment._paths import data_dir
+
+    return data_dir()
 
 
 def _allocation_file() -> Path:
-    return _data_dir() / "allocation_state.json"
+    from core.investment._paths import allocation_state_path
+
+    return allocation_state_path()
 
 
 class RevenueAllocationController:

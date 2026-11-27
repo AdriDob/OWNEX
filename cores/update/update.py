@@ -265,7 +265,7 @@ class SelfUpdateSystem:
         # Emit event
         try:
             bus = get_event_bus()
-            bus.publish("system:update", {"status": "completed" if success else "failed", "message": message, "logs": logs})
+            bus.publish("system:update", status="completed" if success else "failed", message=message, logs=logs)
         except Exception as e:
             logger.warning("Failed to emit update event: %s", e)
 

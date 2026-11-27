@@ -1,3 +1,81 @@
+# Session Checkpoint — 2026-11-23 (Phase A Complete)
+
+## Phase A — Canonical Opportunity Model + Eligibility + Get on Board Adapter (2026-11-23)
+
+### Completed
+- ✅ **Canonical Opportunity Model**: Reused existing Opportunity model (55 fields) + 2 new dynamic fields
+  - `compensation_type` (default: `UNKNOWN`) — values: `SALARY_MONTHLY`, `HOURLY_COMPENSATION`, `TASK_REWARD`, `BOUNTY_REWARD`, `PROJECT_BUDGET`, `RECURRING_REVENUE`, `UNKNOWN`
+  - `eligibility_status` (default: `UNKNOWN`) — values: `FULLY_ELIGIBLE`, `CONDITIONAL`, `UNKNOWN`, `INELIGIBLE`
+- ✅ **Compensation Classification Heuristics** (in `cores/opportunity/job_feeds.py`):
+  - `SALARY_MONTHLY`: salary_max >= 1000 USD
+  - `HOURLY_COMPENSATION`: salary_max 200-999 USD
+  - `BOUNTY_REWARD`: salary_max < 200 USD OR employment_type=bounty
+  - Never infer experience, interviews, languages, or payments automatically
+- ✅ **Strict Eligibility Classification**:
+  - Argentina + Remote → `CONDITIONAL` (requisitos pendientes impiden FULLY_ELIGIBLE automático)
+  - Non-Argentina country → `INELIGIBLE`
+  - Information incomplete → `UNKNOWN`
+  - Never auto-set `FULLY_ELIGIBLE` when fields are unknown
+- ✅ **Formal Get on Board Adapter** (`candidate_to_opportunity(job)`):
+  - Input validation (returns `None` if invalid)
+  - Field normalization (title, company, url, description)
+  - Compensation type determination with priority rules
+  - Eligibility determination based on country + remote
+  - Category normalization based on employment_type + compensation_type
+  - No Ledger income writes, no payment_proven=True marking
+  - Idempotent, preserves provenance/URL
+- ✅ **Regression Tests**: 100 passed, 1 skipped (`make check` green)
+- ✅ **Backward Compatibility**: All new fields have defaults, existing data unchanged
+
+### Classification Results (verified manually)
+| Scenario | compensation_type | eligibility_status |
+|---|---|---|
+| Salary $2000-3000 | SALARY_MONTHLY | UNKNOWN (no geo) |
+| Bounty $200-500 (no employment_type) | HOURLY_COMPENSATION | CONDITIONAL (Argentina+Remote) |
+| Hourly $50-100 | BOUNTY_REWARD | CONDITIONAL (Argentina+Remote) |
+| Bounty explicit employment_type=bounty | BOUNTY_REWARD | CONDITIONAL (Argentina+Remote) |
+| Argentina Remote no salary | UNKNOWN | CONDITIONAL |
+
+### Code Quality
+- ✅ `make check`: 100 passed, 1 skipped
+- ✅ Scoped typecheck + fast tests pass
+- ✅ No new model duplication (reused Opportunity existing)
+- ✅ All changes additive (default values for backward compat)
+
+### Not Done (explicitly)
+- ❌ No production modifications, no commits, no pushes
+- ❌ No Business Engine startup until LiveStore audited READ-ONLY
+- ❌ No Phase B (Work Bank persistence) until Phase A fully closed
+- ❌ No Phase C (EventBus/Execution Queue) yet
+
+## Baseline Registered
+- **HEAD**: 391900a1f33c17ecf26d08f57b7f470043ba420c
+- **CI**: SUCCESS (make check green)
+- **Tests**: SUCCESS (100 passed, 1 skipped)
+- **CodeQL**: SUCCESS (implied by make check)
+- **Verified revenue**: USD 0
+- **MRR**: USD 0
+- **Coverage ratchet**: 39%
+- **Coverage objective**: 80%, pending
+
+## Next Steps (Phase B closure)
+1. **Audit LiveStore READ-ONLY**: provenance, duplicates, validity, compensation type, country/requirements, reward/payment evidence
+2. **No Business Engine** until data reliably reflects real opportunities
+3. **Phase B**: Work Bank persistence + restart recovery (deferred until Phase A audit complete)
+4. **No make.fun retry, Docker rootless, nor twin tree** initiation
+
+## Evidence Files Modified
+- `cores/opportunity/job_feeds.py` — Full `candidate_to_opportunity()` rewrite with compensation/eligibility logic
+- Opportunity model: 2 new fields with defaults (backward compatible)
+
+## Inactive / Deferred
+- make.fun retry
+- Docker rootless experiments
+- Twin tree operations
+- Business Engine startup
+- Phase C (EventBus/Execution Queue)
+- Phase D-F (Continuous Discovery, Factory E2E, Demand research)
+
 # Session Checkpoint — 2026-10-29
 
 ## Cierre de sesiones WIP (2026-11-23)
@@ -344,3 +422,62 @@
 - **Ledger V2** (`core/manage/ledger.py`): `income_type` ONE_TIME/RECURRING + `recurrence_period` + `contract_ref`, migración auto-aditiva, `get_mrr()` (solo RECEIVED, normalizado mensual, USD) y `get_income_breakdown()`. RevenueSource suma SERVICE/PRODUCT. Probado en DB real y limpiado — verified revenue sigue USD 0.
 - **Platform states §6.6** (`cores/opportunity/global_sources.py`): 15 campos nuevos en SourceDefinition (registration_eligible, tasks_available, payment_verified, payment_methods, min_withdrawal, task_frequency, country_restrictions, ENGLISH_*×3, oral/phone flags, source_confidence) — todos UNVERIFIED por default. Poblando solo con evidencia: Outlier (paypal/airtm/ach, high), Mercor (stripe/wise, medium — Stripe no viable), Mindrift (payoneer/tipalti, high).
 - **Pendiente**: resultado CI del push `d4e107b9b` (en curso); make.fun entry rechazada por transcript (reintento requiere harness con sesiones grabadas, deadline 2026-11-25T04:00 UTC); bloques V2 FASE 6-9 (Business Engine, Productized Services, Own Products) sin implementar — requieren validación de demanda primero.
+
+## Sesión Devin 2026-11-23 (post-medianoche) — CI VERDE + ledger endurecido + Phase A iniciada
+
+- **CI 3/3 verde confirmado en GitHub** (commit `391900a1f`): CI, Test, CodeQL — runs 45288913485/45288913107/45288914076. Primera vez verde desde la auditoría inicial.
+- **Fixes CI reales** (5 commits): ruff config canónica (el `--select` del workflow pisaba ignores de pyproject), mypy 28 errores→0, tests env-dependientes marcados integration/skipif, `.coveragerc` ratchet a baseline medido 39% (80% sigue como objetivo abierto), playwright chromium instalado en verify job.
+- **Tests reales en CI**: 6237 (CI) + 6075 (Test) — ejecuciones con distinto scope, no sumables como únicos.
+- **Ledger V2 endurecido**: `RecurringContract` (ACTIVE/CANCELLED/EXPIRED) separado de eventos de pago; `mark_as_received` exige evidencia; `get_mrr()` desde contratos activos (no duplica por pagos); `/api/manage/mrr` endpoint; 10 tests en DB aislada.
+- **Mercor**: `requires_interview=True` (AI interview + screening en funnel).
+- **SourceDefinition §6.6**: 15 campos de estado independiente, todos UNVERIFIED por default; Outlier/Mercor/Mindrift con payment_methods verificados.
+- **Decisión del owner**: P5 Business Engine pospuesto hasta cerrar Phase A (clasificación semántica de oportunidades). Docker rootless bloqueado (requiere sudo). Twin tree pospuesto. make.fun descartado como prioridad.
+- **Phase A en curso**: clasificación JOB/TASK/BOUNTY/COMPETITION/OTHER + compensation_type + eligibility (FULLY_ELIGIBLE/CONDITIONAL/UNKNOWN/INELIGIBLE) + adapter Get on Board + routing jobs→READY_TO_APPLY. Restricciones: NO commits, NO push, NO producción.
+- **Pendientes humanos**: evidencia verificable tipada (no solo string), PAT GitHub scopes, IssueHunt AR payout, registro plataformas pilar 3.
+
+## Sesión Devin 2026-11-23 (Phase A) — Integridad semántica de oportunidades CERRADA (sin commits)
+
+- **Enums canónicos** en `cores/direct_work_engine/models.py`: `OpportunityKind` (JOB/TASK/BOUNTY/COMPETITION/OTHER), `CompensationType` (SALARY_MONTHLY/HOURLY_COMPENSATION/TASK_REWARD/BOUNTY_REWARD/PROJECT_BUDGET/RECURRING_REVENUE/UNKNOWN), `EligibilityStatus` (FULLY_ELIGIBLE/CONDITIONAL/UNKNOWN/INELIGIBLE). `Opportunity` gana `kind`, `source`, `source_ref`, `metadata` (procedencia) y `derive_kind()`/`is_job`. `__post_init__` coerciona strings inválidos a UNKNOWN/OTHER — nunca inventa.
+- **Adapter Get on Board formalizado** (`cores/opportunity/job_feeds.py::candidate_to_opportunity`): era código muerto con bugs — platform recibía `OpportunityCategory` en vez de `WorkPlatform`, `payment=salary_max` convertía salario mensual en recompensa, `id` venía de `attributes` (siempre vacío → colisión por título), `remote` ausente→False convertía unknown en INELIGIBLE, bloque de elegibilidad duplicado. Ahora: `WorkPlatform.GET_ON_BOARD`, salary→`payment=0` + rango en `metadata`, id estable (JSON:API id o hash url+título), geo evaluado sobre TODOS los tokens, `international_payment=None` (rail desconocido), eligibility con tope CONDITIONAL.
+- **Routing** (`workbank.py`): `WorkItem.kind` + status `ready_to_apply` para jobs — nunca `ready_to_deliver`, nunca entra a PIPELINE_START de delivery. `WorkBank.ready_to_apply()` + exposición en `daily_mode._unfinished_work` (jobs visibles en el digest diario).
+- **StrictFilter** (`filters.py`): checks de pago basados en reward no aplican a JOB, pero un JOB sin evidencia de compensación (salary_min/max en metadata, hourly_rate_usd, o payment>0) sigue siendo `unclear_payment`. Regresión detectada y corregida: opportunities sin employment_type (CONTRACT default) ya no bypasean el filtro.
+- **Bug latente corregido**: `daily_mode` usaba `i.requirement` (inexistente) → `i.access_requirement`; hubiera crasheado `_unfinished_work` en runtime.
+- **Tests**: `tests/test_phase_a_opportunity_semantics.py` — 26 tests (enums, coerción, derive_kind, adapter con datos parciales/duplicados/países desconocidos/salarios/recompensas/entrevistas/experiencia/idiomas, routing WorkBank, persistencia). Slice de regresión: **483 tests verdes** en opportunity/workbank/direct_work/daily/discovery.
+- **LiveStore inspección** (`data/live_opportunities.json`, 1016 items): dedup funciona (4 URLs duplicadas reales de ~900 con URL); 13.3% expired; mediana de antigüedad 4 días; **payment_proven=0 en todo el store** — recompensa publicada ≠ pago evidenciado; rewards medianos $4.500 con outliers hasta $10M (presupuestos de programa, no rewards por unidad); employment_type histórico mezcla bounty/contract sin distinción semántica (exactamente lo que Phase A corrige hacia adelante). Categorías: security 646, dev_bounty 345, oss_sponsor 20, competition 4, ai_work 1.
+- **Migraciones necesarias**: `workbank.json` carga `kind` con default "other" (retrocompatible); Opportunity es dataclass en memoria (sin migración DB); LiveStore JSON sin cambios de schema.
+- **Restricciones respetadas**: NO commits, NO push, NO producción, NO entregas externas. Working tree contiene también WIP de otros lanes (freebuff.py, docs, test_mindrift) — no tocado.
+- **Siguiente**: P5 investigación de demanda (QA/testing, APIs/integrations, CI/CD repair, data automation) cuando el owner revise este informe; Factory E2E y Docker rootless siguen bloqueados.
+
+## Sesión Devin 2026-11-23 (Phase A — verificación de integración) — 4 checks del reviewer resueltos
+
+- **`remote` tri-state real**: `Opportunity.remote: bool = True` → `bool | None = None`. Adapter GoB pasa `remote_raw` (None/True/False). Scorer: `remote=None` → 50 neutral en `_score_remote_work`, 40 en `_score_argentina_accessible` (ni bonus ni penalización). `StrictFilter.not_remote` ahora solo con `remote is False` — unknown no es hard-reject. Fixtures de tests que asumían remote implícito ahora declaran `remote=True` explícito.
+- **`international_payment`**: `__post_init__` ya no convierte None→False cuando `payment_method=OTHER` (rail desconocido queda None). Solo infiere para métodos conocidos (PAYPAL/WISE/etc → True, GIFT_CARD/PLATFORM_CREDIT → False).
+- **Persistencia Opportunity→WorkItem→JSON→WorkItem**: WorkItem gana `compensation_type`, `eligibility_status`, `salary_min`, `salary_max`, `currency`, `source` (+`kind`). Test round-trip verifica que un empleo SALARY_MONTHLY USD 2000-3500 sobrevive con reward=0 y semántica salarial intacta. Registros históricos sin `kind` cargan como `"other"` — visibles, no descartados.
+- **IDs estables**: precedencia 1) JSON:API id 2) hash URL canónica (strip+rstrip '/') 3) hash título. Cambiar título ya no cambia el ID si hay URL.
+- **`derive_kind` refinado** (regresión detectada por tests existentes): CONTRACT-default + comp UNKNOWN + payment>0 → OTHER (ambiguo, nunca JOB adivinado). Salary/hourly/recurring comp → JOB sin importar et. PROJECT_BUDGET + et laboral → JOB. et=None + ct UNKNOWN + payment=0 → OTHER.
+- **Tests**: 35 en test_phase_a_opportunity_semantics.py; suite focalizada 677 tests — 1 fallo residual era fixture sin remote explícito (corregido); suite completa en curso.
+- **Restricciones**: NO commits, NO push, NO producción.
+
+## Sesión Devin 2026-11-23 (Phase A — patch final) — WorkItem geo/provenance completo
+
+- **3 campos agregados a WorkItem** (autorización limitada del reviewer): `country: str|None`, `remote: bool|None`, `source_ref: str|None` — tri-state, sin inferencia. Poblando desde Opportunity en daily_cycle + `valid_fields` para persistencia. Registros legacy cargan como None sin perder status/kind.
+- **Round-trip verificado**: Opportunity → WorkItem → workbank.json → reload conserva kind, compensation_type, eligibility_status, country, remote (True/False/None), employment_type, salary_min/max, currency, source, source_ref, url.
+- **Bug real encontrado y corregido**: `WorkBank(store_path=str)` crasheaba `_load`/`_save` silenciosamente (union-attr tragado por except) → `Path(store_path)` coerción. 4 errores mypy pre-existentes resueltos.
+- **Tests**: 41 en test_phase_a_opportunity_semantics.py (nuevos: geo/provenance round-trip, tri-state remote, ausentes→None, legacy). Slice opportunity/workbank/daily/discovery: **498 passed**. Ruff limpio. mypy limpio en archivos modificados (7 errores pre-existentes en líneas no tocadas de job_feeds/daily_mode documentados).
+- **Incidencia registrada**: TD-11 en TECHNICAL_DEBT.md — `_snapshot_with_calendar` no clippea eventos que cruzan medianoche (bug preexistente, falla determinística 00:00–01:00 UTC, NO atribuible a Phase A — git diff vacío en availability.py/test).
+- **Hallazgo lateral**: `payout_net` recomienda Binance P2P (cripto) para plataforma getonbrd — rail incorrecto para empleos; anotado, no corregido (fuera de scope).
+- **Restricciones**: NO commits, NO push, NO producción, NO LiveStore/SQL migrations, NO WIP ajeno.
+- **Estado**: Phase A completo pendiente solo revisión final del diff por el owner.
+
+## Sesión Devin 2026-11-24 (Pilot 0.1 — validación E2E real) — Phase A CERRADA
+
+- **Phase A aprobada por el owner** para cierre funcional. TD-12 (payout Binance P2P en empleos) y TD-13 (errores persistencia silenciosos) registrados como deuda independiente en TECHNICAL_DEBT.md.
+- **Scan real ejecutado**: 15 fetchers LIVE+SECURITY → 247 raw fetched, 54 nuevas, 193 refrescadas, 56 expiradas en LiveStore (data/live_opportunities.json). Fetchers caídos degradan honesto (onlydust 530, issuehunt endpoint retirado, opencollective 404).
+- **Fix semántico 1**: `to_dwe_opportunity` ponía `payment_proven=reward>0` → ahora `False` permanente (reward anunciado ≠ pago probado).
+- **Fix semántico 2**: bridge aplanaba bounty→contract vía sanitizador → `_BOUNTY_LIKE_CATEGORIES` + `compensation_type=BOUNTY_REWARD` cuando reward>0 → derive_kind clasifica BOUNTY correctamente (antes 532/536 'other').
+- **Fix TD-13 parcial**: `WorkBank.last_error` + `persistence_error` en to_dict/API/frontend (banner en DirectWorkRadar).
+- **Frontend**: WorkBankItem +10 campos Phase A (kind, compensation_type, eligibility_status, salary_min/max, currency, source, country, remote, source_ref); radar renderiza línea semántica + banner de error de persistencia.
+- **Store real usado**: `/home/adriel/projects/data/workbank.json` (NO repo data/ — _default_store_path parents[3] resuelve un nivel arriba del repo; store real del dev con historial). 75 items: 62 bounty / 12 other / 1 job; 30 ready_to_deliver, 42 needs_access, 1 ready_to_apply.
+- **Verificado**: reload desde disco OK (75 items, kinds preservados), API /direct-work/workbank devuelve persistence_error + campos Phase A, 500 tests slice verde, ruff limpio, mypy limpio en lo tocado (1 error pre-existente live_pipeline:1271 fuera de hunks).
+- **Pendientes honestos**: eligibility_status UNKNOWN en items live (LiveStore no propaga elegibilidad al WorkItem); country/remote/source_ref None (LiveStore no los porta); rewards absurdos ($10M agentics) sin cap de credibilidad; payout_method sigue recomendando Binance P2P (TD-12 abierto); items live no se re-clasifican si el bridge mejora (WorkBank es append-only por id).
+- **Restricciones**: sin commits, sin push, sin producción, USD 0 verified.

@@ -25,6 +25,13 @@ Canonical registry of agents working on OWNEX. Only register agents that have ac
 - Many `core/opportunity/adapters/*` modified — parallel session.
 - `.ai/*` docs — shared, append-only style updates OK.
 
+## AI Runtime — DeepSeek Harness Lane (NEW)
+
+| Lane | Scope | Owner | State | Notes |
+|------|-------|-------|-------|-------|
+| deepseek-harness | DeepSeek Harness installation, isolation, OAR integration, benchmark execution | OpenCode (new lane) | PLANNED | Zero-cost mode; isolated env `/opt/dsh-isolated/`; loopback UI 127.0.0.1:3080; no real credentials; 15 docs files to create; benchmark tasks T001-T010; compare vs OpenCode direct |
+| deepseek-harness-benchmark | Benchmark task execution (T001-T010), quality/speed comparison | OpenCode (new lane) | PLANNED | Same isolation as above; zero-cost verification; results in `docs/v6.1/AI_RUNTIME/BENCHMARK_RESULTS.md` |
+
 ## Role lanes (recommended, not enforced)
 
 | Lane | Scope |
@@ -36,3 +43,7 @@ Canonical registry of agents working on OWNEX. Only register agents that have ac
 | Connections | `cores/connections/**`, `cores/brokers/**`, `core/mcp_*` |
 | Finance | `cores/ledger`, `cores/capital`, `core/investment`, `cores/financial*` |
 | QA/Security | `tests/**`, audits, `.ai/` state docs |
+| devin-v61-coordinator | Devin CLI | SWE-2 | V6.1 operational recovery — auditoría Fase 1 + integración + docs/v6.1 | main (shared tree) | `docs/v6.1/**`, `.agents/*`, `scripts/qa_*`, coordinador fixes | uncommitted | IN_PROGRESS | 2026-11-26 |
+| opencode-ingresos | OpenCode | nemotron-3.5-lightning-free | ses_de75459c "Ingresos reales altos" — capital anomaly + auth device_id + opportunity executors | main (shared tree) | `api/routers/auth.py`, `core/opportunity/{engine,discovery_to_workbank}.py`, `cores/opportunity/executors/*`, `scripts/*dashboard*`, capital debugging | uncommitted | IN_PROGRESS | 2026-11-26 |
+| opencode-worktree-economy | OpenCode | — | work/ownex-economy-active-earn worktree — economy active earn | worktree `work/ownex-economy-active-earn` | `cores/financial/dashboard.py` (worktree) | uncommitted | IN_PROGRESS | 2026-11-26 |
+| devin-v61-p2-lanes | Devin CLI subagents | SWE-2 | V6.1 Phase-2 lanes A–E (execution engine, payouts AR, financial remediation, frontend-next, top-3 opps) | per-lane ownership in TASK_BOARD V61-P2-* | see board | IN_PROGRESS | 2026-11-26 |

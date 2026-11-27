@@ -107,12 +107,10 @@ class PlaywrightSensor(Sensor):
                 bus = get_event_bus()
                 bus.publish(
                     "sensor:playwright:completed",
-                    {
-                        "sensor_id": self.id,
-                        "observations_count": len(observations),
-                        "urls_scanned": len(target_urls),
-                        "timestamp": self._last_fetch,
-                    },
+                    sensor_id=self.id,
+                    observations_count=len(observations),
+                    urls_scanned=len(target_urls),
+                    timestamp=self._last_fetch,
                 )
             except Exception:
                 logger.debug("[PLAYWRIGHT_SENSOR] EventBus no disponible")

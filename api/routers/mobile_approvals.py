@@ -8,16 +8,23 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
+from api.middleware.session_auth import require_session, validate_ws_token
 from cores.events.event_bus import get_event_bus
 from database.db import SessionLocal
 from database.models import MobileApproval
 
 logger = logging.getLogger("ownex.api.mobile_approvals")
 
-router = APIRouter(prefix="/mobile", tags=["mobile-approvals"])
+# Root-mounted (no /api prefix) → AuthMiddleware does not apply; approve/reject
+# mutate real state, so every route requires a valid session token.
+router = APIRouter(
+    prefix="/mobile",
+    tags=["mobile-approvals"],
+    dependencies=[Depends(require_session)],
+)
 
 
 # WebSocket connection manager for mobile approvals
@@ -173,13 +180,11 @@ async def create_approval(request: ApprovalRequest):
         event_bus = get_event_bus()
         event_bus.publish(
             "approval:requested",
-            {
-                "approval_id": approval.id,
-                "entity_type": approval.entity_type,
-                "entity_id": approval.entity_id,
-                "title": approval.title,
-                "priority": approval.priority,
-            },
+            approval_id=approval.id,
+            entity_type=approval.entity_type,
+            entity_id=approval.entity_id,
+            title=approval.title,
+            priority=approval.priority,
         )
 
         # Broadcast via WebSocket (fire and forget)
@@ -245,12 +250,10 @@ async def approve_approval(approval_id: int, approved_by: str = "mobile"):
         event_bus = get_event_bus()
         event_bus.publish(
             "approval:approved",
-            {
-                "approval_id": approval.id,
-                "entity_type": approval.entity_type,
-                "entity_id": approval.entity_id,
-                "approved_by": approved_by,
-            },
+            approval_id=approval.id,
+            entity_type=approval.entity_type,
+            entity_id=approval.entity_id,
+            approved_by=approved_by,
         )
 
         # Broadcast via WebSocket (fire and forget)
@@ -315,13 +318,11 @@ async def reject_approval(approval_id: int, rejection_reason: str = "", rejected
         event_bus = get_event_bus()
         event_bus.publish(
             "approval:rejected",
-            {
-                "approval_id": approval.id,
-                "entity_type": approval.entity_type,
-                "entity_id": approval.entity_id,
-                "rejected_by": rejected_by,
-                "reason": rejection_reason,
-            },
+            approval_id=approval.id,
+            entity_type=approval.entity_type,
+            entity_id=approval.entity_id,
+            rejected_by=rejected_by,
+            reason=rejection_reason,
         )
 
         # Broadcast via WebSocket (fire and forget)
@@ -409,6 +410,10 @@ async def get_approvals_count():
 @router.websocket("/ws/approvals")
 async def websocket_approvals(websocket: WebSocket):
     """WebSocket endpoint for real-time approval notifications."""
+    if not await validate_ws_token(websocket):
+        await websocket.close(code=4001, reason="Authentication required")
+        return
+
     await get_approval_ws_manager().connect(websocket)
 
     try:

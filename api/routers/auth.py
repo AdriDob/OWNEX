@@ -1,3 +1,5 @@
+import uuid
+
 from fastapi import APIRouter, Header, Query, Request, Response
 
 from api.middleware.auth_middleware import SESSION_COOKIE
@@ -31,7 +33,7 @@ def _set_session_cookie(response: Response, token: str, secure: bool) -> None:
 @router.post("/login")
 async def login(request: Request, response: Response):
     body = await request.json()
-    device_id = body.get("device_id", "unknown")
+    device_id = body.get("device_id") or str(uuid.uuid4())
     device_info = body.get("device_info", {})
     if not isinstance(device_info, dict):
         device_info = {"raw": str(device_info)}

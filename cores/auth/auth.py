@@ -94,11 +94,23 @@ def create_refresh_token(user_id: str = "local") -> str:
 
 
 def verify_session(token: str) -> tuple[bool, dict[str, Any] | None]:
-    """Verify a session token. Returns (is_valid, payload)."""
+    """Verify a session (access) token. Returns (is_valid, payload).
+
+    Refresh tokens are rejected here: they are only valid on the dedicated
+    refresh path (SessionStore.refresh_session), never as Bearer credentials.
+    Outer ``iat``/``exp`` claims are surfaced inside the returned data so
+    SessionValidator's max-age check can see them.
+    """
     data = verify_token(token)
     if data is None:
         return False, None
-    return True, data
+    if data.get("type") == "refresh":
+        return False, None
+    outer = decode_token(token) or {}
+    merged = dict(data)
+    merged.setdefault("iat", outer.get("iat", 0))
+    merged.setdefault("exp", outer.get("exp", 0))
+    return True, merged
 
 
 def _b64(s: str) -> str:

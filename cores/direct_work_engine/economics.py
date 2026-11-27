@@ -216,6 +216,8 @@ CATEGORY_EARNING_PROFILE: dict[str, dict[str, int]] = {
     "ai_evaluation": {"immediate": 60, "long_term": 80},
     "dev_bounty": {"immediate": 85, "long_term": 85},
     "bug_bounty": {"immediate": 35, "long_term": 95},
+    "agent_markets": {"immediate": 70, "long_term": 70},  # tareas concretas en markets de agentes
+    "security_bounty": {"immediate": 35, "long_term": 95},  # bug bounty / vulnerability research
     "prompt_engineering": {"immediate": 55, "long_term": 75},
     "technical_writing": {"immediate": 70, "long_term": 70},
     "code_review": {"immediate": 65, "long_term": 85},

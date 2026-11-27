@@ -482,20 +482,18 @@ class DiscoveryEngine:
         """Emit event for discovered opportunity."""
         self.event_bus.publish(
             "opportunity:discovered",
-            {
-                "id": opp.opportunity.id,
-                "name": opp.opportunity.name,
-                "category": opp.opportunity.cycle,
-                "platform": opp.opportunity.source_name,
-                "reward": getattr(opp.opportunity, "estimated_payout", 0),
-                "evh": opp.evh,
-                "score": opp.score,
-                "priority": opp.priority,
-                "rank": opp.rank,
-                "url": getattr(opp.opportunity, "public_url", None),
-                "tags": getattr(opp.opportunity, "technology_tags", []),
-                "discovered_at": opp.discovered_at.isoformat(),
-            },
+            id=opp.opportunity.id,
+            name=opp.opportunity.name,
+            category=opp.opportunity.cycle,
+            platform=opp.opportunity.source_name,
+            reward=getattr(opp.opportunity, "estimated_payout", 0),
+            evh=opp.evh,
+            score=opp.score,
+            priority=opp.priority,
+            rank=opp.rank,
+            url=getattr(opp.opportunity, "public_url", None),
+            tags=getattr(opp.opportunity, "technology_tags", []),
+            discovered_at=opp.discovered_at.isoformat(),
         )
 
     # ── Queue Management ──────────────────────────────────────────────
@@ -525,10 +523,8 @@ class DiscoveryEngine:
         opp.metadata["rejection_reason"] = reason
         self.event_bus.publish(
             "opportunity:rejected",
-            {
-                "id": opp.opportunity.id,
-                "reason": reason,
-            },
+            id=opp.opportunity.id,
+            reason=reason,
         )
 
     # ── Status & Metrics ──────────────────────────────────────────────

@@ -8,17 +8,17 @@ El Engineering Factory loop es el motor de procesamiento de bounties y tareas de
 
 ```python
 PIPELINE_SEQUENCE: list[PipelineState] = [
-    PipelineState.DISCOVERY,      # 0: Análisis inicial
-    PipelineState.VALIDATION,     # 1: Validación de claims
-    PipelineState.EVIDENCE,       # 2: Recopilación de evidencia
-    PipelineState.AI_REVIEW,      # 3: Revisión de IA
-    PipelineState.READY,          # 4: Listo para submit (manual review)
-    PipelineState.SUBMITTED,      # 5: Enviado a plataforma
-    PipelineState.TRIAGED,        # 6: Triado por plataforma
-    PipelineState.PAID,           # 7: Pago confirmado
-    PipelineState.CLOSED,         # 8: Cierre final
-    PipelineState.FAILED,         # 9: Falló
-    PipelineState.CANCELLED,      # 10: Cancelado
+    PipelineState.DISCOVERY,  # 0: Análisis inicial
+    PipelineState.VALIDATION,  # 1: Validación de claims
+    PipelineState.EVIDENCE,  # 2: Recopilación de evidencia
+    PipelineState.AI_REVIEW,  # 3: Revisión de IA
+    PipelineState.READY,  # 4: Listo para submit (manual review)
+    PipelineState.SUBMITTED,  # 5: Enviado a plataforma
+    PipelineState.TRIAGED,  # 6: Triado por plataforma
+    PipelineState.PAID,  # 7: Pago confirmado
+    PipelineState.CLOSED,  # 8: Cierre final
+    PipelineState.FAILED,  # 9: Falló
+    PipelineState.CANCELLED,  # 10: Cancelado
 ]
 ```
 

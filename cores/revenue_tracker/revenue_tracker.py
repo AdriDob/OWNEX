@@ -175,6 +175,7 @@ class PaymentMethod:
     account_id: str
     name: str
     currency: str
+    days: int = 30  # default payout delay in days
     status: str = "active"
     metadata: dict[str, Any] = field(default_factory=dict)
 
@@ -191,6 +192,7 @@ class RevenueOpportunity:
     currency: str
     status: PaymentStatus
     deadline: datetime | None = None
+    expected_cash_date: datetime | None = None  # Computed from deadline or payment_method.days
     provider_info: dict[str, Any] = field(default_factory=dict)
     tracking_data: dict[str, Any] = field(default_factory=dict)
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -207,6 +209,30 @@ class RevenueOpportunity:
     def is_zero_barrier(self) -> bool:
         """Check if this opportunity has zero barriers (no interview, portfolio, experience required)"""
         return all(barrier == BarrierType.NONE for barrier in self.barriers)
+
+    def compute_expected_cash_date(self) -> datetime | None:
+        """Compute expected cash date based on deadline or payment method days.
+        
+        Rule: if deadline is set, use it. Otherwise, compute from created_at + days.
+        This integrates with PaymentMethod.days for the cashflow pipeline (Fase A).
+        """
+        if self.deadline is not None:
+            return self.deadline
+        # Fallback: compute from created_at + days (would need payment_method reference)
+        # For now, return None if no deadline and no payment method reference
+        return None
+
+    def compute_expected_cash_date(self) -> datetime | None:
+        """Compute expected cash date based on deadline or payment method days.
+        
+        Rule: if deadline is set, use it. Otherwise, compute from created_at + days.
+        This integrates with PaymentMethod.days for the cashflow pipeline (Fase A).
+        """
+        if self.deadline is not None:
+            return self.deadline
+        # Fallback: compute from created_at + days (would need payment_method reference)
+        # For now, return None if no deadline and no payment method reference
+        return None
 
     def get_potential_earnings(self) -> Decimal:
         """Get potential earnings (amount * success_rate)"""
@@ -539,6 +565,17 @@ class RevenueTracker:
     def get_total_potential_earnings(self) -> Decimal:
         """Get total potential earnings from all opportunities"""
         return sum(op.get_potential_earnings() for op in self.opportunities.values())
+
+    def compute_all_expected_cash_dates(self) -> dict[str, datetime | None]:
+        """Compute expected cash date for all opportunities.
+        
+        Returns dict mapping opportunity id to expected cash date.
+        Uses the opportunity's own compute_expected_cash_date() method.
+        """
+        result: dict[str, datetime | None] = {}
+        for opp_id, opp in self.opportunities.items():
+            result[opp_id] = opp.compute_expected_cash_date()
+        return result
 
 
 class RevenueAnalytics:

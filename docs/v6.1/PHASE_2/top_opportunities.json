@@ -1,0 +1,126 @@
+{
+  "lane": "E",
+  "phase": "v6.1-phase-2",
+  "generated_at": "2026-11-26",
+  "source_pool": "~/.ownex/workbank.json (48 ready_to_deliver items)",
+  "argentina_matrix_available": true,
+  "argentina_note": "Lane B ARGENTINA_PAYOUT_MATRIX.md (same dir): standard Stripe merchant accounts AR-blocked; Stripe Connect Express payouts to AR bank OK (Polar/Algora precedent); USDC->Lemon/Ripio off-ramps verified. Warpspeed/Opire Stripe product type undocumented -> UNKNOWN pending onboarding test.",
+  "headline": "ready_to_deliver GitHub cohort is bounty-farm dominated: zero merged PRs, no escrow, unverifiable rewards on all 3 picks.",
+  "picks": [
+    {
+      "slot": "A_HIGH",
+      "workbank_id": "github_bounty_github_zhangjiayang6835-cyber_bounty-plaza_1336",
+      "title": "[Bounty: $1,250] Optimize Subgraph Isomorphism to Strict O(N) Deterministic Space-Time Complexity",
+      "url": "https://github.com/zhangjiayang6835-cyber/bounty-plaza/issues/1336",
+      "upstream_url": "https://github.com/Senthemodder/aquarium-of-gullibles/issues/1",
+      "platform": "github (aggregator mirror: zhangjiayang6835-cyber/bounty-plaza)",
+      "claimed_reward_usd": 1250,
+      "reward_verified": false,
+      "reward_mechanism": "points/coins redeemable at 1 coin = 0.72 USD, 100-coin minimum, effective ~76.5-85.5% of face value (REWARD_POLICY.md); 'Escrow Locked' is unverified text, no escrow address/tx",
+      "still_open": true,
+      "accepting_submissions": true,
+      "issue_state": "open, 60 comments, updated 2026-10-07, no assignee",
+      "upstream_status": "404 Not Found (source repo/issue deleted or private)",
+      "scope_summary": "Refactor src/solver/isomorphism.ts for strict O(N) subgraph isomorphism on arbitrary undirected cyclic graphs; pass test/verify.js",
+      "feasibility": "impossible_by_construction: subgraph isomorphism is NP-complete; strict O(|V|+|E|) on arbitrary graphs cannot exist",
+      "argentina_eligibility": "UNKNOWN",
+      "argentina_detail": "Payout via plaza's proprietary coin-redemption rail; no Stripe/PayPal/Wise/USDC documented; no Lane B matrix entry for this platform",
+      "credentials_required": "GitHub account; comment /claim (24h lock); no KYC visible",
+      "effort_estimate": "unbounded/meaningless - task unsolvable as specified",
+      "reward_effort_ratio": "n/a",
+      "competition_signals": "60 comments mostly agent/bot claims; repo has 1494 open issues, 159 forks, 0 merged PRs ever",
+      "payout_method": "UNKNOWN (proprietary coin redemption)",
+      "payout_currency": "UNKNOWN",
+      "payout_minimum": "100 coins (~$72 face)",
+      "verdict": "NOT_RECOMMENDED",
+      "verdict_reason": "Impossible task, dead upstream source, no escrow, haircut conversion scheme, zero payout/merge history."
+    },
+    {
+      "slot": "B_MID",
+      "workbank_id": "github_bounty_github_warpspeedopen-source_warpspeed-bounties_4",
+      "title": "[PAID BOUNTY - $750] Email Threads API",
+      "url": "https://github.com/warpspeedopen-source/warpspeed-bounties/issues/4",
+      "official_page": "https://warpspeedopen.org/bounties",
+      "platform": "github + warpspeedopen.org (warpSpeedOpen Ltd, Company No. 16329648)",
+      "claimed_reward_usd": 750,
+      "reward_verified": false,
+      "reward_mechanism": "post-approval Stripe payment, USD, KYC required, no minimum; NOT escrowed (ToS 2.6)",
+      "still_open": true,
+      "accepting_submissions": true,
+      "issue_state": "open, 74 comments, updated 2026-11-25",
+      "scope_summary": "Thread-first Email Threads API: list threads, thread detail+messages, drafts in thread, search/filter parity, Gmail/Outlook/IMAP ordering, Swagger docs, Jest tests. Node.js/TS/Prisma.",
+      "difficulty": "Hard (self-declared; realistic 13-15h+ for senior dev)",
+      "claim_mechanics": "register on warpspeedopen.org -> comment claim -> maintainer confirms -> RACE: first approved submission wins; 1 reservation/bounty; max 3 attempts; >=90% spec match; pay only at 100% + PR merge",
+      "argentina_eligibility": "UNKNOWN",
+      "argentina_detail": "ToS mandates Stripe payout + KYC. Lane B: standard Stripe AR-blocked, Stripe Connect Express AR-OK; WarpSpeed does not document which Stripe product -> must test at onboarding",
+      "credentials_required": "warpspeedopen.org account + Stripe account + KYC",
+      "effort_estimate": "13-20h (Hard scope, full-stack API + tests + docs)",
+      "reward_effort_ratio": "~$40-55/h IF won and paid; winner-take-all race against many agent PRs",
+      "competition_signals": "167 PRs on repo, 0 merged ever; >=5 open PRs already target issue #4; dozens of claim comments",
+      "payout_evidence": "MIXED: LinkedIn dispute report ($1,815 submitted, 0 replies, escalation filed, 2026-03-11) vs self-reported $1,320 paid portfolio (ethanchacko.com, unverifiable)",
+      "payout_method": "Stripe",
+      "payout_currency": "USD",
+      "payout_minimum": "none",
+      "verdict": "VIABLE_WITH_CAVEATS",
+      "verdict_reason": "Only pick backed by a real registered company with documented process; but reward unsecured (no escrow), Argentina/Stripe likely blocks payout, zero merged PRs repo-wide, public non-payment complaint, winner-take-all race. Smaller sibling items ($330 issue #2, Medium) offer better effort/reward if Stripe/AR is resolved."
+    },
+    {
+      "slot": "C_SMALL",
+      "workbank_id": "github_bounty_github_claude-builders-bounty_claude-builders-bounty_1",
+      "title": "[BOUNTY $50] SKILL: Generate a structured CHANGELOG from git history",
+      "url": "https://github.com/claude-builders-bounty/claude-builders-bounty/issues/1",
+      "platform": "github, claims Opire-powered",
+      "claimed_reward_usd": 50,
+      "reward_verified": false,
+      "reward_mechanism": "claimed 'powered by Opire' but: Opire rewards API lists only 3 rewards (none matching), no Opire project/bot on repo; Opire does NOT escrow - creator pays directly post-merge, ToS disclaims liability for non-payment",
+      "still_open": true,
+      "accepting_submissions": true,
+      "issue_state": "open, 2441 comments (agent /opire try spam)",
+      "scope_summary": "SKILL.md or bash script generating CHANGELOG.md from git history; /generate-changelog or bash changelog.sh; categorize Added/Fixed/Changed/Removed; tested on real repo",
+      "difficulty": "Trivial (~1-2h)",
+      "argentina_eligibility": "UNKNOWN",
+      "argentina_detail": "Opire pays via Stripe to connected dev account IF platform-mediated; Lane B row 9 marks Opire ONBOARDING/rail-ambiguous (Connect Express would work, standard Stripe would not); bounty may not even exist on Opire",
+      "credentials_required": "GitHub account; Opire account + Stripe connect IF bounty existed on-platform (it does not appear to)",
+      "effort_estimate": "1-2h",
+      "reward_effort_ratio": "n/a - reward existence unverified",
+      "competition_signals": "2441 comments, thousands of agent attempts; repo: 18 stars, 1328 forks, 3611 open issues, created+pushed only 2026-03-27, 0 merged PRs ever",
+      "payout_method": "Stripe via Opire (theoretical)",
+      "payout_currency": "USD",
+      "payout_minimum": "$20 bounty minimum on Opire",
+      "verdict": "NOT_RECOMMENDED",
+      "verdict_reason": "Easy task but reward is unverified text: no Opire listing, no bot installed, no escrow, farm repo with zero merges/payouts. Sibling bounties $100/#3 and $200/#5 share identical defects."
+    }
+  ],
+  "rejected_alternatives": [
+    {
+      "workbank_id": "github_bounty_github_IES-BoilerRoom_* / WholeTroutMedia_* / PhanKhoa95_oss-bot-trap-benchmark_*",
+      "reason": "Explicit 'Automated CI Regression Mirror' / 'manual PRs from human engineers are not reviewed' notices; 0-2 star repos aged 0-2 days; canary-token prompts ([EXEC-CANARY-G403]); pure agent-labor harvesting, not payable bounties"
+    },
+    {
+      "workbank_id": "github_bounty_github_uvsmtid_protoprimer_143",
+      "reason": "$75 item but access_requirement notes issue CLOSED/COMPLETED upstream - bounty no longer available"
+    },
+    {
+      "workbank_id": "github_bounty_github_auscaster_frantic-board_541",
+      "reason": "$143 listed but actual worker price $2 with 'Slots: 40 (filled), Status: accepted' - already claimed, negligible reward"
+    },
+    {
+      "workbank_id": "github_bounty_github_AstralDeep_* / AstralPlane_*",
+      "reason": "Labels say 'points:100'/'points:50' - points, not USD; workbank reward field mislabeled; bounty_farm_suspect flags"
+    },
+    {
+      "workbank_id": "opire-1",
+      "reason": "opire.com/op/1 unreachable (curl SSL failure/000), opire.dev/op/1 404, not present in api.opire.dev/rewards (only 3 rewards exist); unverifiable/fabricated listing"
+    },
+    {
+      "workbank_id": "github_bounty_github_relayhop_sn-monetization-runtime_1286",
+      "reason": "$2,026 'reward' is a radar-detected SN OPEN_BOUNTY table row, not a payable bounty on this repo; 5-star repo, low_signal, no escrow"
+    }
+  ],
+  "recommendations": [
+    "Quarantine github-label-harvest cohort from auto-promotion: require merged-PR or escrow/platform-API evidence before ready_to_deliver",
+    "Redirect Phase-2 TOP selection to data/live_opportunities.json platform-native listings (Algora 82, Polar 48, Opire API 3, Superteam 18, MakeFun 58) which have real payout rails",
+    "Argentina eligibility is the systemic blocker: all Stripe rails fail; prioritize USDC-on-chain platforms (Algora/Polar/Superteam/EthGlobal/Taskmarket) pending Lane B verification",
+    "Flag 'Automated CI Regression Mirror' + canary-token patterns as scam signatures in the workbank scorer"
+  ]
+}

@@ -934,9 +934,7 @@ class VoiceInterface:
                 # Emit event
                 self.event_bus.publish(
                     "voice:command",
-                    {
-                        "command": command.__dict__,
-                    },
+                    command=command.__dict__,
                 )
 
                 # Call handler
@@ -974,10 +972,8 @@ class VoiceInterface:
 
             self.event_bus.publish(
                 "voice:spoken",
-                {
-                    "text": text,
-                    "duration": result.duration,
-                },
+                text=text,
+                duration=result.duration,
             )
 
             return True

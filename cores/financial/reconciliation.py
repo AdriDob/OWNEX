@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
-from cores.financial.truth_layer import TruthLayer, get_truth_layer
+from cores.financial.truth_layer import TruthLayer, get_truth_layer, is_quarantined
 from cores.ledger import LedgerEvent
 
 
@@ -129,7 +129,9 @@ class ReconciliationEngine:
             amount = float(e.get("amount", 0) or 0)
             external_total += amount
 
-        ledger_platform = [e for e in _all_ledger_entries() if e.platform == platform_id]
+        ledger_platform = [
+            e for e in _all_ledger_entries() if e.platform == platform_id and not is_quarantined(e)
+        ]
         ledger_by_source_id: dict[str, list] = {}
         ledger_total = 0.0
 

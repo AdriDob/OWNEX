@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -23,11 +24,22 @@ import pytest
 @pytest.fixture(autouse=True)
 def isolate_state():
     """Isolate state between tests by patching home directory and resetting singletons."""
+    _reset_all()
     with tempfile.TemporaryDirectory() as tmpdir:
         old_home = os.environ.get("HOME", "")
         os.environ["HOME"] = tmpdir
+        # api.main pins OWNEX_DATA_DIR at import time; without overriding it,
+        # core.investment._paths.data_dir() ignores the patched HOME and every
+        # test shares the real ~/.ownex/investment state.
+        old_data_dir = os.environ.get("OWNEX_DATA_DIR")
+        os.environ["OWNEX_DATA_DIR"] = str(Path(tmpdir) / "ownex")
         yield
         os.environ["HOME"] = old_home
+        if old_data_dir is None:
+            os.environ.pop("OWNEX_DATA_DIR", None)
+        else:
+            os.environ["OWNEX_DATA_DIR"] = old_data_dir
+    _reset_all()
 
 
 @pytest.fixture

@@ -4,15 +4,23 @@ API Router for Devin Tool
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from api.middleware.session_auth import require_session
 from cores.ai.devin_tool import (
     DevinCommandType,
     DevinModel,
     get_devin_tool,
 )
 
-router = APIRouter(prefix="/devin", tags=["devin"])
+# Root-mounted (no /api prefix) → AuthMiddleware does not apply; these
+# endpoints build and run shell commands, so all routes require a valid
+# session token.
+router = APIRouter(
+    prefix="/devin",
+    tags=["devin"],
+    dependencies=[Depends(require_session)],
+)
 
 
 @router.get("/status")

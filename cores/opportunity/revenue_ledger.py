@@ -15,6 +15,12 @@ from datetime import UTC, datetime
 
 from core.execution_queue.models import ExecState, ExecutionQueueStore
 from cores.availability import compute_availability_score, evaluate_availability, is_available
+from cores.opportunity.payment_evidence import (
+    VERIFIED_EVIDENCE_KEYS,
+    PaymentLifecycleState,
+    has_verified_evidence,
+    verify_payment_evidence,
+)
 
 # ── Revenue States (extended from ExecState) ────────────────────────────────
 
@@ -59,7 +65,24 @@ TERMINAL_REVENUE: set[str] = {"net", "rejected"}  # depends on policy
 
 # Buckets are cumulative claims about money. Only ``paid`` requires
 # external evidence; everything else is an estimate or a promise.
+#
+# V5.2: ``VERIFIED_EVIDENCE_KEYS`` and ``has_verified_evidence`` moved to
+# ``cores.opportunity.payment_evidence`` (canonical home, shared with the
+# method-specific verifiers). Re-exported here for backward compatibility.
 AMOUNT_BUCKETS = ("advertised", "expected", "approved", "pending", "paid")
+
+# Canonical payment lifecycle states (V5.2) — see
+# ``cores.opportunity.payment_evidence.PaymentLifecycleState`` and
+# docs/v5.2/PAYMENT_EVIDENCE.md. Bucket → lifecycle mapping:
+#   advertised → advertised · expected/approved → awarded ·
+#   pending → pending · paid (verified only) → paid_verified
+BUCKET_TO_LIFECYCLE = {
+    "advertised": PaymentLifecycleState.ADVERTISED.value,
+    "expected": PaymentLifecycleState.AWARDED.value,
+    "approved": PaymentLifecycleState.AWARDED.value,
+    "pending": PaymentLifecycleState.PENDING.value,
+    "paid": PaymentLifecycleState.PAID_VERIFIED.value,
+}
 
 
 class RevenueLedger:
@@ -86,7 +109,16 @@ class RevenueLedger:
         self._revenue_states[item_id] = revenue_state
 
     def add(self, item_id: str, payload: dict | None = None) -> dict:
-        """Add new item to queue and initialize revenue tracking."""
+        """Add new item to queue and initialize revenue tracking.
+
+        Idempotent: re-adding an existing item_id returns the existing item
+        unchanged — it must NOT wipe accumulated ``finance`` history (a paid
+        entry erased by a replayed ``add`` would silently undercount
+        verified income and corrupt auditability).
+        """
+        existing = self._store.get(item_id)
+        if existing is not None:
+            return existing
         # Add to execution queue
         exec_item = self._store.add(item_id, payload)
 
@@ -172,22 +204,52 @@ class RevenueLedger:
     ) -> dict:
         """Record a money claim for an item.
 
-        ``paid`` REQUIRES non-empty evidence (receipt URL, tx ref, platform
-        payout ID, …). Any other bucket is an estimate/promise and is stored
-        as such — it never counts as income.
+        ``paid`` requires verifiable external evidence AND must pass the
+        method-specific verifier in ``cores.opportunity.payment_evidence``
+        (keyed by ``payout_method``; undeclared method → legacy structural
+        check). Only a ``VERIFIED`` verdict persists the ``paid`` bucket
+        (``payment_state = "paid_verified"`` — the single income-
+        recognition point). A failed verdict records the claim in the
+        ``pending`` bucket (``payment_state = "pending"``) with the
+        verification reasons — it NEVER counts as income — and the result
+        carries ``"error"`` so event-emitting callers (API, live_pipeline)
+        stay silent.
         """
         if bucket not in AMOUNT_BUCKETS:
             return {"error": f"invalid bucket: {bucket}", "allowed": list(AMOUNT_BUCKETS)}
-        if bucket == "paid" and not evidence:
-            return {"error": "paid requires external evidence", "bucket": bucket}
         if amount < 0:
             return {"error": "amount must be >= 0"}
+
+        verification = None
+        stored_bucket = bucket
+        if bucket == "paid":
+            if not has_verified_evidence(evidence):
+                return {
+                    "error": "paid requires verifiable external evidence "
+                    f"(one of: {sorted(VERIFIED_EVIDENCE_KEYS)})",
+                    "bucket": bucket,
+                }
+            verification = verify_payment_evidence(
+                payout_method, evidence, amount=float(amount), currency=currency
+            )
+            if verification.verified:
+                payment_state = PaymentLifecycleState.PAID_VERIFIED.value
+            else:
+                # Claimed payment without passing verification → pending
+                # estimate, never verified income.
+                stored_bucket = "pending"
+                payment_state = PaymentLifecycleState.PENDING.value
+        else:
+            payment_state = BUCKET_TO_LIFECYCLE[bucket]
+
         item = self._store.get(item_id)
         if item is None:
             item = self._store.add(item_id, {"source": "manual"})
         finance = item["payload"].setdefault("finance", {"entries": [], "latest": {}})
         entry = {
-            "bucket": bucket,
+            "bucket": stored_bucket,
+            "requested_bucket": bucket,
+            "payment_state": payment_state,
             "amount": float(amount),
             "currency": currency,
             "fees": float(fees),
@@ -195,37 +257,99 @@ class RevenueLedger:
             "payout_method": payout_method,
             "paid_at": paid_at,
             "evidence": evidence,
+            "verification": verification.to_dict() if verification else None,
             "recorded_at": datetime.now(UTC).isoformat(),
         }
         finance["entries"].append(entry)
-        finance["latest"][bucket] = entry
+        finance["latest"][stored_bucket] = entry
         self._store.update_payload(item_id, finance=finance)
-        return {"item_id": item_id, "entry": entry}
+        result = {"item_id": item_id, "entry": entry}
+        if bucket == "paid" and verification is not None and not verification.verified:
+            result["error"] = (
+                f"paid evidence failed verification ({verification.verdict.value} "
+                f"for method '{verification.method}'): {'; '.join(verification.reasons)} "
+                "— recorded as pending, not income"
+            )
+            result["recorded_as"] = "pending"
+            result["verification"] = verification.to_dict()
+        return result
 
     def get_financial_summary(self) -> dict:
-        """Totals per bucket. ``paid`` is the only verified-income number."""
+        """Totals per bucket. ``paid`` is the only verified-income number.
+
+        Defense in depth: a ``paid`` latest-entry WITHOUT evidence is not
+        verified income — ``record_amount`` already refuses to write one,
+        but payloads can also be injected via ``update_payload`` or a
+        hand-edited store file. ``paid_refs`` exposes per-item paid
+        references so the orchestrator can dedupe trail-vs-ledger
+        double counting of the same payout.
+        """
         totals: dict[str, dict[str, float]] = {b: {} for b in AMOUNT_BUCKETS}
         counts: dict[str, int] = {b: 0 for b in AMOUNT_BUCKETS}
+        paid_refs: list[dict] = []
         for item_id in self._store._items:
             finance = (self._store._items[item_id].get("payload") or {}).get("finance") or {}
             for bucket, entry in (finance.get("latest") or {}).items():
                 if bucket not in AMOUNT_BUCKETS:
                     continue
+                if bucket == "paid" and not (
+                    has_verified_evidence(entry.get("evidence"))
+                    or entry.get("payment_state") == PaymentLifecycleState.PAID_VERIFIED.value
+                ):
+                    # Paid claims without verifiable evidence are not
+                    # verified income — record_amount refuses to write them,
+                    # but payloads can also be injected via update_payload
+                    # or a hand-edited store file. V5.2: entries that passed
+                    # a method-specific verifier carry payment_state
+                    # "paid_verified" (e.g. a platform payout_ref that is not
+                    # in VERIFIED_EVIDENCE_KEYS).
+                    continue
                 cur = entry.get("currency", "USD")
                 totals[bucket][cur] = totals[bucket].get(cur, 0.0) + float(entry.get("amount", 0.0))
                 counts[bucket] += 1
+                if bucket == "paid":
+                    paid_refs.append(
+                        {
+                            "item_id": item_id,
+                            "amount": float(entry.get("amount", 0.0)),
+                            "currency": cur,
+                        }
+                    )
         paid_by_currency = totals["paid"]
         return {
             "verified_income": paid_by_currency,  # only bucket backed by evidence
             "verified_income_total_usd": paid_by_currency.get("USD", 0.0),
             "by_bucket": totals,
             "counts": counts,
+            "paid_refs": paid_refs,
             "note": "advertised/expected/approved/pending are estimates, not income",
         }
 
 
-# Singleton instance
-revenue_ledger = RevenueLedger()
+# Singleton instance — LAZY. ``ExecutionQueueStore`` resolves its path from
+# OWNEX_DATA_DIR at construction time; constructing eagerly at import froze
+# the store to whatever env existed during collection (api.main pins
+# ~/.ownex), letting writes escape test isolation and hit real user files.
+# The proxy defers construction to first use, when the env is final.
+class _LazyRevenueLedger:
+    _instance: RevenueLedger | None = None
+
+    def _get(self) -> RevenueLedger:
+        if self._instance is None:
+            self._instance = RevenueLedger()
+        return self._instance
+
+    def __getattr__(self, name: str):
+        return getattr(self._get(), name)
+
+    def __setattr__(self, name: str, value) -> None:
+        if name == "_instance":
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._get(), name, value)
+
+
+revenue_ledger = _LazyRevenueLedger()
 
 
 # Convenience functions
@@ -262,6 +386,9 @@ def get_financial_summary() -> dict:
 # Export all public symbols
 __all__ = [
     "AMOUNT_BUCKETS",
+    "BUCKET_TO_LIFECYCLE",
+    "VERIFIED_EVIDENCE_KEYS",
+    "has_verified_evidence",
     "REVENUE_STATES",
     "EXEC_TO_REVENUE",
     "REVENUE_TO_EXEC",

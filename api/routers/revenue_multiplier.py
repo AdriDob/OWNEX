@@ -11,6 +11,25 @@ logger = logging.getLogger("orion.revenue.api")
 router = APIRouter(prefix="/api/revenue-multiplier", tags=["revenue_multiplier"])
 
 
+def _live_mode_gate(requested_mode: Any) -> None:
+    """Fail-closed: switching to live mode requires LIVE_TRADING_AUTHORIZED.
+
+    The audited permission ladder (``cores.connections.permissions``) is the
+    only path to real on-chain execution — credentials or a session token
+    alone must never enable it.
+    """
+    if str(requested_mode or "").strip().lower() != "live":
+        return
+    from cores.connections import permissions
+
+    try:
+        permissions.require("revenue_crypto", permissions.Capability.LIVE_ORDER)
+    except permissions.PermissionDeniedError as exc:
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
 @router.get("/status")
 async def revenue_status():
     """Get current orchestrator status."""
@@ -35,6 +54,7 @@ async def activate_max_revenue(data: dict[str, Any] | None = None):
             get_revenue_multiplier,
         )
 
+        _live_mode_gate((data or {}).get("mode"))
         if data and "mode" in data:
             mode = ExecutionMode(data["mode"])
             cfg = RevenueMultiplierConfig(mode=mode)
@@ -155,6 +175,7 @@ async def update_config(data: dict[str, Any]):
 
         rm = get_revenue_multiplier()
         if "mode" in data:
+            _live_mode_gate(data.get("mode"))
             rm._config.mode = ExecutionMode(data["mode"])
         if "auto_report_enabled" in data:
             rm._config.auto_report_enabled = bool(data["auto_report_enabled"])

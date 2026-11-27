@@ -452,31 +452,24 @@ import json
 import time
 from datetime import datetime
 
+
 def get_vscode_processes():
     """Get VS Code-related process resource usage."""
-    result = subprocess.run(
-        ["ps", "aux"],
-        capture_output=True, text=True
-    )
+    result = subprocess.run(["ps", "aux"], capture_output=True, text=True)
     processes = []
     for line in result.stdout.split("\n"):
         if any(keyword in line.lower() for keyword in ["code-server", "pylance", "extension", "node"]):
             parts = line.split()
             if len(parts) > 10:
-                processes.append({
-                    "command": parts[10:],
-                    "cpu": parts[2],
-                    "mem": parts[3],
-                    "rss": parts[5],
-                    "pid": parts[1]
-                })
+                processes.append({"command": parts[10:], "cpu": parts[2], "mem": parts[3], "rss": parts[5], "pid": parts[1]})
     return processes
+
 
 def main():
     print(f"=== VS Code Freeze Diagnostic ===")
     print(f"Timestamp: {datetime.now().isoformat()}")
     print()
-    
+
     processes = get_vscode_processes()
     if processes:
         print("VS Code related processes:")
@@ -484,34 +477,33 @@ def main():
             print(f"  PID {p['pid']}: {p['command']} — CPU: {p['cpu']}%, MEM: {p['mem']}%, RSS: {p['rss']} MB")
     else:
         print("No VS Code-related processes found with current filters.")
-    
+
     # Check VS Code version and extensions
     try:
-        result = subprocess.run(
-            ["code-server", "--versions"],
-            capture_output=True, text=True
-        )
+        result = subprocess.run(["code-server", "--versions"], capture_output=True, text=True)
         print(f"\ncode-server versions output: {result.stdout[:500]}")
     except:
         pass
-    
+
     # Check project size
     import os
+
     total_size = 0
     for dirpath, dirnames, filenames in os.walk("/home/adriel/projects/Rastro"):
         for f in filenames:
             fp = os.path.join(dirpath, f)
             if os.path.exists(fp):
                 total_size += os.path.getsize(fp)
-    
+
     print(f"\nProject approximated size: {total_size / (1024**3):.1f} GB")
     print(f"Files: ~137,910 (known count)")
-    
+
     # Target thresholds
     print("\n--- Thresholds ---")
     print("Target: Extension Host CPU < 30%")
     print("Target: Pylance CPU < 30%")
     print("Target: VS Code responsive during agent tasks")
+
 
 if __name__ == "__main__":
     main()

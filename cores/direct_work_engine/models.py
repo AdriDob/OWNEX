@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import Any
 
 
 class OpportunityCategory(StrEnum):
@@ -105,11 +106,52 @@ class WorkPlatform(StrEnum):
     MINDRIFT = "mindrift"
     DATA_ANNOTATION_PLATFORM = "data_annotation_platform"
     LINKEDIN = "linkedin"
+    GET_ON_BOARD = "getonbrd"
     REMOTASKS = "remotasks"
     OPYRE_MICROTASK = "opyre_microtask"
     FREELANCER_MICROTASK = "freelancer_microtask"
     COMPANY_WEBSITE = "company_website"
     OTHER = "other"
+
+
+class OpportunityKind(StrEnum):
+    """What the opportunity IS — independent of how you get paid or hired.
+
+    JOB: employment (salary/hourly/contract) — apply via READY_TO_APPLY,
+         never enters bounty delivery flows.
+    TASK: discrete paid unit (microtask, annotation, evaluation).
+    BOUNTY: funded issue/PR with acceptance criteria.
+    COMPETITION: prize/challenge/hackathon judged on results.
+    OTHER: unclassified — never inferred as anything else.
+    """
+
+    JOB = "job"
+    TASK = "task"
+    BOUNTY = "bounty"
+    COMPETITION = "competition"
+    OTHER = "other"
+
+
+class CompensationType(StrEnum):
+    """How the money is shaped. A monthly salary is never a one-time reward."""
+
+    SALARY_MONTHLY = "SALARY_MONTHLY"
+    HOURLY_COMPENSATION = "HOURLY_COMPENSATION"
+    TASK_REWARD = "TASK_REWARD"
+    BOUNTY_REWARD = "BOUNTY_REWARD"
+    PROJECT_BUDGET = "PROJECT_BUDGET"
+    RECURRING_REVENUE = "RECURRING_REVENUE"
+    UNKNOWN = "UNKNOWN"
+
+
+class EligibilityStatus(StrEnum):
+    """Evidence-based eligibility. UNKNOWN must never be promoted to
+    FULLY_ELIGIBLE automatically — only verified facts allow that."""
+
+    FULLY_ELIGIBLE = "FULLY_ELIGIBLE"
+    CONDITIONAL = "CONDITIONAL"
+    UNKNOWN = "UNKNOWN"
+    INELIGIBLE = "INELIGIBLE"
 
 
 class EmploymentType(StrEnum):
@@ -274,9 +316,15 @@ class Opportunity:
     url: str = ""
     description: str = ""
 
+    # Provenance: where this record came from and the raw payload needed to
+    # re-derive or audit it. source = feed/adapter name ("getonbrd", ...).
+    source: str = ""
+    source_ref: str = ""
+    metadata: dict[str, Any] = field(default_factory=dict)
+
     company: str = ""
     country: str = ""
-    remote: bool = True
+    remote: bool | None = None  # None = la fuente no informó; nunca asumir
 
     payment: float = 0.0
     currency: str = "USD"
@@ -319,16 +367,39 @@ class Opportunity:
     time_to_first_work_hours: float | None = None
     rate_source: str = "unknown"  # platform | ownex_history | unknown
 
+    compensation_type: CompensationType = CompensationType.UNKNOWN
+    eligibility_status: EligibilityStatus = EligibilityStatus.UNKNOWN
+    # What the opportunity IS (JOB/TASK/BOUNTY/COMPETITION/OTHER).
+    # OTHER means unclassified — derive via derive_kind() when needed.
+    kind: OpportunityKind = OpportunityKind.OTHER
+
     # Zero Barrier Score (populated by scorer)
     zero_barrier_score: ZeroBarrierScore | None = None
 
     def __post_init__(self) -> None:
+        if isinstance(self.compensation_type, str) and not isinstance(self.compensation_type, CompensationType):
+            try:
+                self.compensation_type = CompensationType(self.compensation_type)
+            except ValueError:
+                self.compensation_type = CompensationType.UNKNOWN
+        if isinstance(self.eligibility_status, str) and not isinstance(self.eligibility_status, EligibilityStatus):
+            try:
+                self.eligibility_status = EligibilityStatus(self.eligibility_status)
+            except ValueError:
+                self.eligibility_status = EligibilityStatus.UNKNOWN
+        if isinstance(self.kind, str) and not isinstance(self.kind, OpportunityKind):
+            try:
+                self.kind = OpportunityKind(self.kind)
+            except ValueError:
+                self.kind = OpportunityKind.OTHER
         if self.category == OpportunityCategory.GAME_DEVELOPMENT:
             if self.specialization is None:
                 raise ValueError("Game Development requires a programming specialization")
             if self.specialization not in GAME_DEVELOPMENT_SPECIALIZATIONS:
                 raise ValueError(f"{getattr(self.specialization, 'value', self.specialization)} is not a programming-only Game Development specialization")
-        if self.international_payment is None:
+        # Solo inferir cuando el método de pago es conocido. OTHER/UNKNOWN
+        # rail → None (desconocido), nunca False fabricado.
+        if self.international_payment is None and self.payment_method != PaymentMethod.OTHER:
             self.international_payment = self.payment_method in INTERNATIONAL_PAYMENT_METHODS
 
     # ── Derived entry-model facts (single definition point) ──
@@ -353,6 +424,50 @@ class Opportunity:
     def is_zero_experience(self) -> bool:
         """No prior work history in the category needed to do this work."""
         return self.effective_experience_requirement in ZERO_EXPERIENCE_REQUIREMENTS
+
+    def derive_kind(self) -> OpportunityKind:
+        """Canonical JOB/TASK/BOUNTY/COMPETITION/OTHER from employment + compensation.
+
+        Explicit ``kind`` wins; OTHER falls back to derivation. Never promotes
+        uncertainty: unrecognized shapes stay OTHER.
+        """
+        if self.kind != OpportunityKind.OTHER:
+            return self.kind
+        et = self.employment_type
+        ct = self.compensation_type
+        if et in (EmploymentType.BOUNTY,) or ct == CompensationType.BOUNTY_REWARD:
+            return OpportunityKind.BOUNTY
+        if et in (EmploymentType.CHALLENGE, EmploymentType.PRIZE) or self.category == OpportunityCategory.COMPETITIONS:
+            return OpportunityKind.COMPETITION
+        if et == EmploymentType.MICROTASK or ct == CompensationType.TASK_REWARD:
+            return OpportunityKind.TASK
+        # Money shape is positive evidence of employment: salary/hourly/
+        # recurring comp means apply-flow work regardless of et label.
+        if ct in (CompensationType.SALARY_MONTHLY, CompensationType.HOURLY_COMPENSATION, CompensationType.RECURRING_REVENUE):
+            return OpportunityKind.JOB
+        if et in (
+            EmploymentType.FULL_TIME,
+            EmploymentType.PART_TIME,
+            EmploymentType.CONTRACT,
+            EmploymentType.FREELANCE,
+            EmploymentType.RETAINER,
+            EmploymentType.ROLLING,
+            EmploymentType.PROJECT,
+            EmploymentType.OPEN_CALL,
+        ):
+            if ct == CompensationType.PROJECT_BUDGET:
+                return OpportunityKind.JOB
+            if ct == CompensationType.UNKNOWN:
+                # Ambiguous: contract-shaped label but reward-sized money and
+                # no compensation evidence → unclassified, never guessed JOB.
+                return OpportunityKind.OTHER if self.payment > 0 else OpportunityKind.JOB
+            return OpportunityKind.JOB
+        return OpportunityKind.OTHER
+
+    @property
+    def is_job(self) -> bool:
+        """True when this is employment-shaped work (apply flow, not delivery)."""
+        return self.derive_kind() == OpportunityKind.JOB
 
     @property
     def is_zero_barrier(self) -> bool:

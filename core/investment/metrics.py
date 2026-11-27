@@ -37,7 +37,37 @@ def _declared_provenance(metadata: dict[str, Any]):
 
 
 def _data_dir() -> Path:
-    return Path.home() / ".orion" / "investment"
+    from core.investment._paths import data_dir
+
+    return data_dir()
+
+
+def _trades_path() -> Path:
+    """Effective trade-history file (verified reconstruction when present)."""
+    from core.investment._paths import trades_path
+
+    return trades_path()
+
+
+def _trades_data_trust() -> dict[str, str]:
+    """Honest provenance label for figures derived from the trade history."""
+    from core.investment._paths import trades_data_trust
+
+    return trades_data_trust()
+
+
+def _stores_provenance() -> dict[str, dict[str, str]]:
+    """Trust labels for every persisted store feeding the metrics."""
+    from core.investment._paths import stores_provenance
+
+    return stores_provenance()
+
+
+def _snapshots_path() -> Path:
+    """Effective snapshot-history file (verified reconstruction when present)."""
+    from core.investment._paths import daily_snapshots_path
+
+    return daily_snapshots_path()
 
 
 class InvestmentMetrics:
@@ -316,6 +346,10 @@ class InvestmentMetrics:
                 for sid, m in all_metrics.items()
             },
             "snapshots_count": len(self._daily_snapshots),
+            # Honest provenance: recovered paper data is never real performance.
+            **_trades_data_trust(),
+            # Trust label for EVERY consumed store — UNTRUSTED is never real.
+            "stores_provenance": _stores_provenance(),
         }
 
     def pnl_chart_data(self, days: int = 30) -> list[dict[str, Any]]:
@@ -329,7 +363,7 @@ class InvestmentMetrics:
 
     def _persist_trade(self, trade: dict[str, Any]) -> None:
         try:
-            path = _data_dir() / "trades.jsonl"
+            path = _trades_path()
             with open(path, "a") as f:
                 f.write(json.dumps(trade, default=str) + "\n")
         except Exception as e:
@@ -337,14 +371,14 @@ class InvestmentMetrics:
 
     def _persist_snapshot(self, snapshot: dict[str, Any]) -> None:
         try:
-            path = _data_dir() / "daily_snapshots.jsonl"
+            path = _snapshots_path()
             with open(path, "a") as f:
                 f.write(json.dumps(snapshot, default=str) + "\n")
         except Exception as e:
             logger.warning("Failed to persist snapshot: %s", e)
 
     def _load_history(self) -> None:
-        trades_path = _data_dir() / "trades.jsonl"
+        trades_path = _trades_path()
         if trades_path.exists():
             try:
                 for line in trades_path.read_text().strip().split("\n"):
@@ -353,7 +387,7 @@ class InvestmentMetrics:
             except Exception as e:
                 logger.warning("Failed to load trade history: %s", e)
 
-        snap_path = _data_dir() / "daily_snapshots.jsonl"
+        snap_path = _snapshots_path()
         if snap_path.exists():
             try:
                 for line in snap_path.read_text().strip().split("\n"):

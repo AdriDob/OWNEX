@@ -191,15 +191,12 @@ Construir independencia financiera mediante software, automatización, bug bount
 ## PROYECTOS ESTRATÉGICOS ACTUALES
 
 1. **Rastro** (dashboard/plataforma de bug bounty) — casi terminado. **Máxima prioridad.** Objetivo: centro operativo de investigación, automatización, inteligencia y gestión de hallazgos.
-2. **Money Printer Turbo** — evaluar arquitectura, automatizaciones y posibles adaptaciones.
 3. **Agente IA para bug bounty** integrado con Rastro — análisis de endpoints, priorización, hipótesis, reportes.
 4. **Bot de inversiones.**
 5. **Bot de trading y acciones.**
 6. **Motor de descubrimiento y análisis de APIs.**
-7. **Plataforma de clipping con IA.**
-8. **Bot de apuestas deportivas.**
-9. **Tienda de ropa de dropshipping.**
-10. **Proyecto independiente de criptomonedas** — distinto del bot de trading. Modelos escalables: arbitraje legal, análisis on-chain, detección de oportunidades, automatización DeFi, infraestructura cripto, herramientas para usuarios, agregación de datos, monitoreo de wallets, alertas inteligentes, investigación de ecosistemas emergentes.
+
+**Nota**: Projects 2 (Money Printer Turbo) y 7 (Plataforma de clipping con IA) han sido removidos del sistema por decisión directa.
 
 ## REGLA ESPECIAL
 

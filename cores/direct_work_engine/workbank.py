@@ -132,7 +132,21 @@ class WorkItem:
     reward: float
     barrier_score: float
     employment_type: str
-    status: str = "preparing"  # preparing | ready_to_deliver | needs_access | delivered
+    kind: str = "other"  # job | task | bounty | competition | other (canonical)
+    # Compensation & eligibility semantics preserved from Opportunity so a
+    # persisted job keeps its salary range and evidence state (not just reward).
+    compensation_type: str = "UNKNOWN"
+    eligibility_status: str = "UNKNOWN"
+    salary_min: float | None = None
+    salary_max: float | None = None
+    currency: str = "USD"
+    source: str = ""
+    # Geography & provenance tri-state — None = la fuente no informó.
+    # Nunca inferir: un país/remote/origen desconocido queda desconocido.
+    country: str | None = None
+    remote: bool | None = None
+    source_ref: str | None = None
+    status: str = "preparing"  # preparing | ready_to_apply | ready_to_deliver | needs_access | delivered
     access_status: str = "public"
     access_requirement: str = ""
     deliverables: list[str] = field(default_factory=list)
@@ -159,9 +173,10 @@ class WorkBank:
     """Persistent accumulator of prepared, delivery-ready jobs."""
 
     def __init__(self, store_path: str | Path | None = None) -> None:
-        self._store_path = store_path or _default_store_path()
+        self._store_path = Path(store_path) if store_path else _default_store_path()
         self._items: dict[str, WorkItem] = {}
         self._published_pipeline_ids: set[str] = set()
+        self.last_error: str | None = None
         self._load()
 
     # ── Cycle: discover → filter zero-barrier → prepare → store ──
@@ -251,6 +266,19 @@ class WorkBank:
             except Exception as exc:
                 logger.debug("Could not recommend payout method for %s: %s", platform_key, exc)
 
+            # Canonical kind: jobs route to READY_TO_APPLY, never to bounty
+            # delivery flows. derive_kind() keeps OTHER when unclassified.
+            kind = "other"
+            if hasattr(opp, "derive_kind"):
+                derived = opp.derive_kind()
+                kind = derived.value if hasattr(derived, "value") else str(derived)
+
+            # Preserve compensation/eligibility/provenance semantics through
+            # persistence — a monthly salary must survive as salary, not reward.
+            opp_meta = getattr(opp, "metadata", None) or {}
+            comp_type = getattr(opp, "compensation_type", "UNKNOWN")
+            elig = getattr(opp, "eligibility_status", "UNKNOWN")
+
             item = WorkItem(
                 id=opp.id,
                 title=opp.title,
@@ -259,6 +287,16 @@ class WorkBank:
                 reward=opp.payment,
                 barrier_score=round(barrier, 1),
                 employment_type=opp.employment_type.value if hasattr(opp.employment_type, "value") else str(opp.employment_type),
+                kind=kind,
+                compensation_type=comp_type.value if hasattr(comp_type, "value") else str(comp_type),
+                eligibility_status=elig.value if hasattr(elig, "value") else str(elig),
+                salary_min=opp_meta.get("salary_min"),
+                salary_max=opp_meta.get("salary_max"),
+                currency=getattr(opp, "currency", "USD") or "USD",
+                source=getattr(opp, "source", "") or "",
+                country=getattr(opp, "country", None) or None,
+                remote=getattr(opp, "remote", None),
+                source_ref=getattr(opp, "source_ref", None) or None,
                 access_status=access_status,
                 access_requirement=requirement,
                 deliverables=self._prepare_deliverables(opp),
@@ -268,7 +306,11 @@ class WorkBank:
                 payout_method_rationale=payout_method_rationale,
             )
 
-            if access_status == "public" and item.deliverables:
+            if kind == "job":
+                # Employment: application flow, NOT deliverable submission.
+                # ready_to_deliver stays False — jobs never enter bounty delivery.
+                item.status = "ready_to_apply"
+            elif access_status == "public" and item.deliverables:
                 item.status = "ready_to_deliver"
                 item.ready_to_deliver = True
             else:
@@ -317,13 +359,27 @@ class WorkBank:
         except Exception:  # pragma: no cover — espejo defensivo
             pass
 
-        return self._summary(
+        # Paquetes de ejecución (V6.1): todo ítem ready_to_deliver obtiene un
+        # ExecutionPackage persistido e idempotente. Best-effort: un fallo del
+        # empaquetado jamás rompe el ciclo del banco.
+        packages_summary: dict = {}
+        try:
+            from cores.direct_work_engine.execution_package import build_all_ready
+
+            packages_summary = build_all_ready(bank=self)
+        except Exception as exc:  # pragma: no cover
+            logger.warning("daily_cycle: execution packages fallaron: %s", exc)
+            packages_summary = {"error": str(exc)}
+
+        summary = self._summary(
             new_items=new_count,
             scanned=scanned_total,
             eligible=len(eligible),
             rejected=rejected,
             success_floor_rejected=floor_rejected,
         )
+        summary["execution_packages"] = packages_summary
+        return summary
 
     # ── Queries ──
     def best_ready(self, limit: int = 1000) -> list[WorkItem]:
@@ -353,6 +409,10 @@ class WorkBank:
 
     def needs_access(self) -> list[WorkItem]:
         return [i for i in self._items.values() if i.status == "needs_access"]
+
+    def ready_to_apply(self) -> list[WorkItem]:
+        """Employment-kind items awaiting application — never delivery flow."""
+        return [i for i in self._items.values() if i.status == "ready_to_apply"]
 
     def mark_delivered(self, item_id: str) -> bool:
         item = self._items.get(item_id)
@@ -419,6 +479,7 @@ class WorkBank:
     def to_dict(self) -> dict:
         return {
             "store_path": str(self._store_path),
+            "persistence_error": self.last_error,
             **self._summary(),
             "items": [i.to_dict() for i in sorted(self._items.values(), key=lambda i: i.reward, reverse=True)],
         }
@@ -435,6 +496,16 @@ class WorkBank:
                     "reward",
                     "barrier_score",
                     "employment_type",
+                    "kind",
+                    "compensation_type",
+                    "eligibility_status",
+                    "salary_min",
+                    "salary_max",
+                    "currency",
+                    "source",
+                    "country",
+                    "remote",
+                    "source_ref",
                     "status",
                     "access_status",
                     "access_requirement",
@@ -449,14 +520,18 @@ class WorkBank:
                 for raw in data.get("items", []):
                     filtered = {k: v for k, v in raw.items() if k in valid_fields}
                     self._items[raw["id"]] = WorkItem(**filtered)
+            self.last_error = None
         except Exception as exc:  # pragma: no cover
+            self.last_error = f"load: {exc}"
             logger.warning("Could not load workbank store: %s", exc)
 
     def _save(self) -> None:
         try:
             self._store_path.parent.mkdir(parents=True, exist_ok=True)
             self._store_path.write_text(json.dumps({"items": [i.to_dict() for i in self._items.values()]}, indent=2))
+            self.last_error = None
         except Exception as exc:  # pragma: no cover
+            self.last_error = f"save: {exc}"
             logger.warning("Could not save workbank store: %s", exc)
 
 

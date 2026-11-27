@@ -73,11 +73,9 @@ def create_target(body: TargetCreate):
         bus = get_event_bus()
         bus.publish(
             "target:created",
-            {
-                "id": result.get("id"),
-                "name": result.get("name", body.name),
-                "domain": result.get("domain", body.domain),
-            },
+            id=result.get("id"),
+            name=result.get("name", body.name),
+            domain=result.get("domain", body.domain),
         )
     except Exception:
         pass

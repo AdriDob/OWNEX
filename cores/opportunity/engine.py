@@ -28,7 +28,9 @@ class OpportunityCategory(StrEnum):
     BUG_BOUNTY = "bug_bounty"
     # 2) Dev Bounty / Desarrollo por recompensa
     DEV_BOUNTY = "dev_bounty"
-    # 3) Freelance técnico sin proceso laboral tradicional
+    # 3) Agent Markets / Tareas remuneradas en mercados de agentes
+    AGENT_MARKET = "agent_market"
+    # 4) Freelance técnico sin proceso laboral tradicional
     FREELANCE_TECH = "freelance_tech"
     # 4) Data Annotation / AI Training
     DATA_ANNOTATION = "data_annotation"

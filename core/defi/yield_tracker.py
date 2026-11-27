@@ -119,7 +119,10 @@ class DefiYieldTracker:
 
             if self._event_bus is not None:
                 try:
-                    self._event_bus.publish("financial:crypto_defi_yield", event)
+                    self._event_bus.publish(
+                        event["event_type"],
+                        **{k: v for k, v in event.items() if k != "event_type"},
+                    )
                 except Exception as exc:
                     logger.warning("[DEFI] Event publish error: %s", exc)
 

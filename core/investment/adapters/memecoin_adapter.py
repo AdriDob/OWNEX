@@ -93,7 +93,14 @@ class MemecoinAdapter:
                     timeout=30,
                 )
                 if resp.status_code == 200:
-                    return {"status": "executed", "txid": resp.json().get("txid", ""), "amount_sol": amount_sol}
+                    # Jupiter /v6/swap returns an UNSIGNED swapTransaction —
+                    # nothing is signed or broadcast here. Report honestly.
+                    return {
+                        "status": "swap_built_unsigned",
+                        "txid": "",
+                        "amount_sol": amount_sol,
+                        "note": "unsigned swap transaction built; signing/broadcast not implemented",
+                    }
                 return {"status": "failed", "error": resp.text}
         except Exception as exc:
             return {"status": "error", "error": str(exc)}
@@ -115,8 +122,11 @@ class MemecoinAdapter:
                     timeout=30,
                 )
                 return {
-                    "status": "executed" if resp.status_code == 200 else "failed",
-                    "txid": resp.json().get("txid", "") if resp.status_code == 200 else "",
+                    "status": "swap_built_unsigned" if resp.status_code == 200 else "failed",
+                    "txid": "",
+                    "note": "unsigned swap transaction built; signing/broadcast not implemented"
+                    if resp.status_code == 200
+                    else resp.text,
                 }
         except Exception as exc:
             return {"status": "error", "error": str(exc)}

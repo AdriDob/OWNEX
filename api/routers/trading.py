@@ -33,7 +33,11 @@ _engine: CopyTradingEngine | None = None
 def _get_engine() -> CopyTradingEngine:
     global _engine
     if _engine is None:
-        _engine = CopyTradingEngine(store=TradingStore(), config=TradingConfig(), executor=create_executor(TradingConfig()))
+        _engine = CopyTradingEngine(
+            store=TradingStore(),
+            config=TradingConfig.from_env(),
+            executor=create_executor(TradingConfig.from_env()),
+        )
     return _engine
 
 

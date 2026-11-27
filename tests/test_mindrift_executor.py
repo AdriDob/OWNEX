@@ -109,9 +109,7 @@ class TestMindriftClaimTopLevel:
     def test_claim_with_specific_task_id(self):
         from core.security.credential_broker import AccessLevel, get_credential_broker
 
-        get_credential_broker().assign_project_credentials(
-            "mindrift", ["mindrift"], {"mindrift": "test-token"}, access_level=AccessLevel.EXECUTION
-        )
+        get_credential_broker().assign_project_credentials("mindrift", ["mindrift"], {"mindrift": "test-token"}, access_level=AccessLevel.EXECUTION)
         with patch("httpx.AsyncClient") as mock_http:
             mock_http.return_value = _MockClient()
             mock_http.return_value.post.return_value = _mock_response(201, {"task_id": "t1"})
@@ -121,9 +119,7 @@ class TestMindriftClaimTopLevel:
     def test_claim_finds_first_available(self):
         from core.security.credential_broker import AccessLevel, get_credential_broker
 
-        get_credential_broker().assign_project_credentials(
-            "mindrift", ["mindrift"], {"mindrift": "test-token"}, access_level=AccessLevel.EXECUTION
-        )
+        get_credential_broker().assign_project_credentials("mindrift", ["mindrift"], {"mindrift": "test-token"}, access_level=AccessLevel.EXECUTION)
         with patch("httpx.AsyncClient") as mock_http:
             mock_http.return_value = _MockClient()
             mock_http.return_value.get.return_value = _mock_response(200, [{"id": "t1"}, {"id": "t2"}])

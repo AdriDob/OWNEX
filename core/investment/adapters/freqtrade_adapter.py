@@ -11,6 +11,8 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from core.investment._paths import adapter_dir
+
 logger = logging.getLogger("orion.investment.freqtrade")
 
 
@@ -27,7 +29,8 @@ class FreqtradeAdapter:
 
     def __init__(self, config: dict[str, Any] | None = None) -> None:
         self._config = config or {}
-        self._freqtrade_dir = Path(self._config.get("freqtrade_dir", "freqtrade_user"))
+        configured_dir = self._config.get("freqtrade_dir")
+        self._freqtrade_dir = Path(configured_dir) if configured_dir else adapter_dir("freqtrade_user")
         self._config_file = self._freqtrade_dir / "config.json"
         self._strategies_dir = self._freqtrade_dir / "strategies"
         self._data_dir = self._freqtrade_dir / "data"
@@ -320,7 +323,14 @@ class FreqtradeAdapter:
             return {"error": str(e)}
 
     async def start_bot(self, strategy: str, dry_run: bool = True) -> dict[str, Any]:
-        """Start the trading bot."""
+        """Start the trading bot. Live mode (dry_run=False) requires LIVE_ORDER."""
+        if not dry_run:
+            from cores.connections import permissions
+
+            try:
+                permissions.require("freqtrade", permissions.Capability.LIVE_ORDER)
+            except permissions.PermissionDeniedError as exc:
+                return {"success": False, "error": f"order blocked: {exc}"}
         try:
             import subprocess
 

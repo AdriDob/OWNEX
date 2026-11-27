@@ -25,7 +25,7 @@ from cores.brokers.cex_client import (
 )
 from cores.brokers.iol_client import IOLAuthError, sync_iol_account
 from cores.brokers.ppi_client import PPIAuthError, sync_ppi_account
-from cores.connections import financial_normalizer, importer, permissions
+from cores.connections import financial_normalizer, grants, importer, permissions
 from cores.connections.catalog import (
     AI_TOOLS,
     API_SYNC_PROVIDERS,
@@ -658,6 +658,48 @@ def revoke_provider_permissions(provider: str, data: dict[str, Any] | None = Non
     _require_permission_provider(provider)
     reason = str((data or {}).get("reason", "revocado por el usuario"))
     return permissions.revoke(provider, reason=reason)
+
+
+@router.post("/accounts/{provider}/live-grant")
+def issue_live_grant(provider: str, data: dict[str, Any]) -> dict[str, Any]:
+    """Issue a signed, single-use, TTL-bound LIVE_ORDER grant for one concrete
+    operation intent (account/symbol/side/quantity/max_notional + expiry + nonce).
+
+    This is the deliberate human act that arms real-order capability: requires
+    ``confirm: true`` and a non-empty ``reason``. The provider must already be
+    at ``LIVE_TRADING_AUTHORIZED``. Never returns key material — only the
+    public claims (scope, intent fields, expiry, nonce).
+    """
+    _require_permission_provider(provider)
+    if permissions.get_mode(provider) is not permissions.PermissionMode.LIVE_TRADING_AUTHORIZED:
+        raise HTTPException(
+            status_code=409,
+            detail="live-grant solo aplica a providers en LIVE_TRADING_AUTHORIZED",
+        )
+    try:
+        return grants.issue_grant(
+            provider,
+            confirm=bool(data.get("confirm", False)),
+            reason=str(data.get("reason", "")),
+            account=data.get("account"),
+            symbol=data.get("symbol"),
+            side=data.get("side"),
+            quantity=data.get("quantity"),
+            max_notional=data.get("max_notional"),
+            ttl_seconds=data.get("ttl_seconds"),
+        )
+    except permissions.PermissionDeniedError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/accounts/{provider}/live-grant/revoke")
+def revoke_live_grant(provider: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Retire the provider's outstanding LIVE_ORDER grant (mode unchanged)."""
+    _require_permission_provider(provider)
+    grants.retire_grant(provider, reason=str((data or {}).get("reason", "revocado por el usuario")))
+    return permissions.get_record(provider)
 
 
 def _require_permission_provider(provider: str) -> None:

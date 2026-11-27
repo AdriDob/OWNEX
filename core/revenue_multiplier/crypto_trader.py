@@ -150,6 +150,19 @@ class CryptoTradingOrchestrator:
         return {"success": result.success, "executor_result": result, "signal": signal}
 
     def _live_execute(self, signal: TradeSignal) -> dict[str, Any]:
+        # Fail-closed: live on-chain execution requires the audited human-grant
+        # ladder (LIVE_TRADING_AUTHORIZED via acknowledge_risk). Credentials
+        # alone must never enable real orders.
+        from cores.connections import permissions
+
+        try:
+            permissions.require_live_order(
+                "revenue_crypto",
+                {"symbol": signal.pair, "side": signal.side, "quantity": float(signal.quantity)},
+            )
+        except permissions.PermissionDeniedError as exc:
+            logger.error("[LIVE] Trade blocked by permissions: %s", exc)
+            return {"success": False, "error": str(exc), "signal": signal}
         logger.warning("[LIVE] Executing BUY %.4f %s @ %.6f", signal.quantity, signal.pair, signal.entry_price)
         from cores.trading import Order, OrderSide, OrderType, TradingConfig, TradingMode
         from cores.trading.dex import JupiterClient, SolanaWallet

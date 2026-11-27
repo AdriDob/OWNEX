@@ -7,9 +7,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
+from api.middleware.session_auth import require_session, validate_ws_token
 from cores.remote_control.bridge import (
     create_omega_session,
     get_remote_bridge,
@@ -17,7 +18,14 @@ from cores.remote_control.bridge import (
     omega_chat,
 )
 
-router = APIRouter(prefix="/remote", tags=["remote-control"])
+# Root-mounted (no /api prefix) → AuthMiddleware does not apply; every
+# endpoint here can execute commands on this machine, so all routes require
+# a valid session token.
+router = APIRouter(
+    prefix="/remote",
+    tags=["remote-control"],
+    dependencies=[Depends(require_session)],
+)
 
 
 class CreateSessionRequest(BaseModel):
@@ -132,6 +140,10 @@ manager = ConnectionManager()
 @router.websocket("/ws/{session_id}")
 async def websocket_chat(websocket: WebSocket, session_id: str):
     """WebSocket endpoint for real-time Omega ↔ Alpha chat."""
+
+    if not await validate_ws_token(websocket):
+        await websocket.close(code=4001, reason="Authentication required")
+        return
 
     bridge = get_remote_bridge()
     session = bridge.get_session(session_id)

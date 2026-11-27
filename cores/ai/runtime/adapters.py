@@ -29,7 +29,7 @@ class OllamaAdapter(AIProviderProtocol):
 
     def __init__(self, host: str | None = None, model: str | None = None):
         self._host = (host or os.getenv("OLLAMA_HOST", "http://localhost:11434")).rstrip("/")
-        self._model = model or os.getenv("OLLAMA_MODEL", "qwen3-coder:8b")
+        self._model = model or os.getenv("OLLAMA_MODEL", "qwen2.5:3b-instruct")
         self._available: bool | None = None
         self._start_time = time.monotonic()
 
@@ -43,10 +43,16 @@ class OllamaAdapter(AIProviderProtocol):
 
     @property
     def supported_models(self) -> list[str]:
-        return [self._model, "qwen3-coder:8b", "llama3.1:8b", "codellama:7b", "mistral:7b"]
+        return [self._model, "qwen2.5:3b-instruct", "llama3.1:8b", "codellama:7b", "mistral:7b"]
 
     def get_model_capabilities(self, model_id: str) -> ModelCapabilities | None:
         caps = {
+            "qwen2.5:3b-instruct": ModelCapabilities(
+                model_id=model_id,
+                supports={Capability.CHAT, Capability.CODE, Capability.REASONING},
+                max_context_tokens=32768,
+                max_output_tokens=4096,
+            ),
             "qwen3-coder:8b": ModelCapabilities(
                 model_id=model_id,
                 supports={Capability.CHAT, Capability.CODE, Capability.REASONING, Capability.TOOL_CALLING},

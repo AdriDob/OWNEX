@@ -45,7 +45,7 @@ async function loadActions() {
   loading.value = true
   try {
     const res = await fetchPendingActions()
-    actions.value = res.actions || []
+    actions.value = Array.isArray(res) ? res : []
   } catch {
     actions.value = []
   } finally {

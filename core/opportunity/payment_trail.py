@@ -17,17 +17,36 @@ Además, define la puerta de elegibilidad explícita:
   - PAYOUT_ELIGIBLE: la cuenta cumple los requisitos para cobrar.
   - PAID: el pago está comprobado.
   - BLOCKED: requiere intervención humana o recursos externos.
+
+Persistencia (endurecida):
+  - Store JSON en ``$OWNEX_DATA_DIR/payment_trails.json``; si la variable
+    no está definida, ``<repo>/data/payment_trails.json`` — la misma
+    convención que ``live_pipeline.LiveStore``. Tests DEBEN exportar
+    ``OWNEX_DATA_DIR`` a un directorio temporal; sin ella escribirían en
+    el store real del repo.
+  - Escritura atómica (tmp + os.replace). Toda mutación de un trail
+    registrado persiste o revierte la memoria y propaga
+    ``TrailPersistenceError`` — nunca hay éxito en memoria sin disco.
 """
 
 from __future__ import annotations
 
+import copy
+import json
 import logging
+import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger("ownex.opportunity.payment_trail")
+
+
+class TrailPersistenceError(RuntimeError):
+    """La transición no pudo persistirse: el estado en memoria se revirtió
+    al anterior y la operación debe reportarse como fallida."""
 
 
 class PaymentState(StrEnum):
@@ -123,17 +142,39 @@ class OpportunityTrail:
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
-    def mark(self, status: PaymentState, evidence: dict[str, Any] | None = None) -> None:
-        """Cambiar estado con evidencia explícita."""
-        if status == PaymentState.PAID and not (self.payment_verified and self.payment_hash and self.payment_verified_at):
-            raise ValueError("PAID requiere hash de pago y verificación registrada")
-        if status == PaymentState.WITHDRAWN and not (self.withdrawal_confirmed and self.withdrawal_hash and self.withdrawal_confirmed_at):
-            raise ValueError("WITHDRAWN requiere hash de retiro y confirmación registrada")
+    @property
+    def lifecycle_state(self) -> str:
+        """Canonical V5.2 payment lifecycle state.
+
+        Single source of truth: ``cores.opportunity.payment_evidence.
+        PaymentLifecycleState``. This trail's PAID/WITHDRAWN already
+        require hash + verification (``_check_paid_withdrawn_requirements``),
+        so they map to ``paid_verified``/``withdrawn_verified`` — no
+        parallel status field needed. See docs/v5.2/PAYMENT_EVIDENCE.md.
+        """
+        from cores.opportunity.payment_evidence import trail_lifecycle_state
+
+        return trail_lifecycle_state(self.status, self.payment_verified)
+
+    def _mark_core(self, status: PaymentState, evidence: dict[str, Any] | None = None) -> None:
+        """Mutación de estado SIN persistencia — usar solo dentro de
+        ``_apply_with_persist`` para que la operación completa sea atómica."""
         self.updated_at = datetime.now(UTC)
         self.status = status
         if evidence:
             self.evidence.update(evidence)
             self.evidence["updated_at"] = self.updated_at.isoformat()
+
+    def _check_paid_withdrawn_requirements(self, status: PaymentState) -> None:
+        if status == PaymentState.PAID and not (self.payment_verified and self.payment_hash and self.payment_verified_at):
+            raise ValueError("PAID requiere hash de pago y verificación registrada")
+        if status == PaymentState.WITHDRAWN and not (self.withdrawal_confirmed and self.withdrawal_hash and self.withdrawal_confirmed_at):
+            raise ValueError("WITHDRAWN requiere hash de retiro y confirmación registrada")
+
+    def mark(self, status: PaymentState, evidence: dict[str, Any] | None = None) -> None:
+        """Cambiar estado con evidencia explícita."""
+        self._check_paid_withdrawn_requirements(status)
+        _apply_with_persist(self, lambda: self._mark_core(status, evidence))
 
     def record_payment(self, amount: float, payment_hash: str, evidence: dict[str, Any] | None = None) -> None:
         """
@@ -149,13 +190,16 @@ class OpportunityTrail:
         if not payment_hash:
             raise ValueError("Se requiere un hash de pago para verificarlo")
 
-        self.reward_confirmed = amount
-        self.payment_hash = payment_hash
-        self.evidence["reward_confirmed"] = amount
-        self.evidence["payment_hash"] = payment_hash
-        if evidence:
-            self.evidence.update(evidence)
-        self.mark(PaymentState.VERIFICATION, self.evidence)
+        def _apply() -> None:
+            self.reward_confirmed = amount
+            self.payment_hash = payment_hash
+            self.evidence["reward_confirmed"] = amount
+            self.evidence["payment_hash"] = payment_hash
+            if evidence:
+                self.evidence.update(evidence)
+            self._mark_core(PaymentState.VERIFICATION, self.evidence)
+
+        _apply_with_persist(self, _apply)
 
     def verify_payment_on_chain(self, payment_hash: str, verified: bool) -> None:
         """
@@ -168,15 +212,16 @@ class OpportunityTrail:
         if not payment_hash.strip() or payment_hash.strip() != self.payment_hash:
             raise ValueError("El hash verificado debe coincidir con el hash de pago registrado")
 
-        self.payment_verified = verified
-        self.payment_verified_at = datetime.now(UTC)
-        self.evidence["on_chain_verified"] = verified
-        self.evidence["verified_at"] = self.payment_verified_at.isoformat()
+        def _apply() -> None:
+            self.payment_verified = verified
+            self.payment_verified_at = datetime.now(UTC)
+            self.evidence["on_chain_verified"] = verified
+            self.evidence["verified_at"] = self.payment_verified_at.isoformat()
+            target = PaymentState.PAID if verified else PaymentState.FAILED
+            self._check_paid_withdrawn_requirements(target)
+            self._mark_core(target, self.evidence)
 
-        if verified:
-            self.mark(PaymentState.PAID, self.evidence)
-        else:
-            self.mark(PaymentState.FAILED, self.evidence)
+        _apply_with_persist(self, _apply)
 
     def record_withdrawal(self, wallet_tx_hash: str, confirmed: bool) -> None:
         """
@@ -189,32 +234,43 @@ class OpportunityTrail:
         wallet_tx_hash = wallet_tx_hash.strip()
         if not wallet_tx_hash:
             raise ValueError("Se requiere un hash de retiro")
-        self.withdrawal_hash = wallet_tx_hash
-        self.evidence["wallet_tx_hash"] = wallet_tx_hash
 
-        if confirmed:
-            self.withdrawal_confirmed = True
-            self.withdrawal_confirmed_at = datetime.now(UTC)
-            self.evidence["withdrawal_confirmed"] = True
-            self.mark(PaymentState.WITHDRAWN, self.evidence)
-        else:
-            self.mark(PaymentState.PAID, self.evidence)
+        def _apply() -> None:
+            self.withdrawal_hash = wallet_tx_hash
+            self.evidence["wallet_tx_hash"] = wallet_tx_hash
+            if confirmed:
+                self.withdrawal_confirmed = True
+                self.withdrawal_confirmed_at = datetime.now(UTC)
+                self.evidence["withdrawal_confirmed"] = True
+            target = PaymentState.WITHDRAWN if confirmed else PaymentState.PAID
+            self._check_paid_withdrawn_requirements(target)
+            self._mark_core(target, self.evidence)
+
+        _apply_with_persist(self, _apply)
 
     def set_eligibility(self, state: EligibilityState, notes: str = "") -> None:
         """Establecer la elegibilidad explícita de pago."""
-        self.eligibility = state
-        if notes:
-            self.verification_notes = notes
-        self.updated_at = datetime.now(UTC)
+
+        def _apply() -> None:
+            self.eligibility = state
+            if notes:
+                self.verification_notes = notes
+            self.updated_at = datetime.now(UTC)
+
+        _apply_with_persist(self, _apply)
 
     def approve(self, by: str, note: str = "") -> None:
         """Registrar aprobación humana."""
-        self.human_approved = True
-        self.human_approved_by = by
-        self.human_approved_at = datetime.now(UTC)
-        if note:
-            self.verification_notes = note
-        self.updated_at = datetime.now(UTC)
+
+        def _apply() -> None:
+            self.human_approved = True
+            self.human_approved_by = by
+            self.human_approved_at = datetime.now(UTC)
+            if note:
+                self.verification_notes = note
+            self.updated_at = datetime.now(UTC)
+
+        _apply_with_persist(self, _apply)
 
 
 class PaymentTransitionRule:
@@ -340,23 +396,191 @@ def serialize(trail: OpportunityTrail) -> dict[str, Any]:
     }
 
 
-# ── Store en memoria (sin persistencia externa hasta que se implemente DB) ────────
+# ── Store persistente (JSON en OWNEX_DATA_DIR o <repo>/data) ──────────────────
 
 _trail_store: dict[str, OpportunityTrail] = {}
+_store_loaded = False
+
+
+def _trail_path() -> Path:
+    base = os.environ.get("OWNEX_DATA_DIR")
+    root = Path(base) if base else Path(__file__).resolve().parents[2] / "data"
+    return root / "payment_trails.json"
+
+
+def _dt(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value
+    return datetime.fromisoformat(str(value))
+
+
+def _trail_from_dict(data: dict[str, Any]) -> OpportunityTrail:
+    kwargs = dict(data)
+    kwargs["status"] = PaymentState(kwargs["status"]) if kwargs.get("status") else None
+    kwargs["eligibility"] = EligibilityState(kwargs.get("eligibility") or EligibilityState.UNKNOWN.value)
+    kwargs["roi_eligibility"] = EligibilityState(kwargs.get("roi_eligibility") or EligibilityState.UNKNOWN.value)
+    for key in (
+        "human_approved_at",
+        "payment_verified_at",
+        "withdrawal_confirmed_at",
+        "created_at",
+        "updated_at",
+    ):
+        kwargs[key] = _dt(kwargs.get(key))
+    if kwargs.get("created_at") is None:
+        kwargs["created_at"] = datetime.now(UTC)
+    if kwargs.get("updated_at") is None:
+        kwargs["updated_at"] = datetime.now(UTC)
+    return OpportunityTrail(**kwargs)
+
+
+def _ensure_loaded() -> None:
+    global _store_loaded
+    if _store_loaded:
+        return
+    _store_loaded = True
+    try:
+        data = json.loads(_trail_path().read_text())
+    except Exception:
+        return
+    for raw in data.get("items", []):
+        try:
+            trail = _trail_from_dict(raw)
+            _trail_store[trail.opportunity_id] = trail
+        except Exception:
+            continue
+
+
+def _persist() -> None:
+    """Escritura atómica: archivo temporal + os.replace en el mismo directorio.
+
+    Lanza la excepción original ante cualquier fallo — nunca reporta éxito
+    sin persistencia confirmada.
+    """
+    import contextlib
+    import tempfile
+
+    path = _trail_path()
+    payload = {
+        "items": [
+            serialize(t)
+            | {
+                "requirements_checklist": t.requirements_checklist,
+                "verification_notes": t.verification_notes,
+            }
+            for t in _trail_store.values()
+        ]
+    }
+    tmp_name = ""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
+        with os.fdopen(fd, "w") as fh:
+            json.dump(payload, fh, indent=2, default=str)
+        os.replace(tmp_name, path)
+    except Exception as exc:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise TrailPersistenceError(f"no se pudo persistir payment_trails en {path}: {exc}") from exc
+
+
+def _emit_economic_events(trail: OpportunityTrail) -> None:
+    """Publicar eventos económicos tras una transición YA persistida.
+
+    Reglas duras:
+    - ``PAYMENT_CONFIRMED`` solo con pago verificado (``payment_verified``
+      + hash + timestamp, impuesto por ``_check_paid_withdrawn_requirements``).
+    - ``CAPITAL_AVAILABLE`` solo vía ``orchestrator.publish_capital_event``,
+      que reconcilia ledger + trails y nunca cuenta anunciados/pendientes.
+    - Dedupe por idempotency key: re-confirmaciones no duplican eventos.
+    - Solo trails registrados en el store — los objetos ad-hoc en memoria
+      (simulados) nunca emiten.
+    - Un fallo del event store NUNCA revierte ni rompe la transición.
+    """
+    _ensure_loaded()
+    if trail.opportunity_id not in _trail_store:
+        return
+    try:
+        from cores.economy import events as eco_events
+        from cores.economy import orchestrator as eco_orchestrator
+    except Exception as exc:
+        logger.warning("economic events unavailable: %s", exc)
+        return
+    try:
+        payment_done = trail.status in (PaymentState.PAID, PaymentState.WITHDRAWN) and trail.payment_verified
+        if payment_done:
+            idem = f"trail_paid:{trail.opportunity_id}:{trail.payment_hash or trail.payment_verified_at}"
+            eco_events.emit_payment_confirmed(
+                trail.opportunity_id,
+                float(trail.reward_confirmed or 0.0),
+                (trail.currency or "USD").upper(),
+                evidence={
+                    "payment_hash": trail.payment_hash,
+                    "payment_verified_at": trail.payment_verified_at.isoformat() if trail.payment_verified_at else None,
+                    "platform": trail.platform,
+                    "withdrawal_confirmed": bool(trail.withdrawal_confirmed),
+                },
+                idempotency_key=idem,
+            )
+        if trail.status in (PaymentState.PAID, PaymentState.WITHDRAWN):
+            eco_orchestrator.publish_capital_event()
+    except Exception as exc:
+        logger.warning("economic event emission failed for %s: %s", trail.opportunity_id, exc)
+
+
+def _apply_with_persist(trail: OpportunityTrail, fn) -> None:
+    """Aplica ``fn`` y persiste atómicamente.
+
+    Trails no registrados (tests ad-hoc) mutan solo en memoria — no hay
+    contrato de persistencia que cumplir. Para trails registrados: si la
+    escritura falla, el estado en memoria se revierte al snapshot previo y
+    se propaga ``TrailPersistenceError``.
+    """
+    if trail.opportunity_id not in _trail_store:
+        fn()
+        return
+    snapshot = copy.deepcopy(trail)
+    try:
+        fn()
+        _persist()
+    except Exception:
+        trail.__dict__.clear()
+        trail.__dict__.update(snapshot.__dict__)
+        raise
+    _emit_economic_events(trail)
 
 
 def get_trail(opportunity_id: str) -> OpportunityTrail | None:
     """Obtener el registro de la oportunidad por id."""
+    _ensure_loaded()
     return _trail_store.get(opportunity_id)
 
 
 def register_trail(opportunity_id: str, trail: OpportunityTrail) -> None:
-    """Registrar una nueva traza de pago."""
+    """Registrar una nueva traza de pago (idempotente por opportunity_id).
+
+    Si la persistencia falla, el store en memoria conserva el estado
+    anterior y se propaga ``TrailPersistenceError``.
+    """
+    _ensure_loaded()
+    previous = _trail_store.get(opportunity_id)
+    had_previous = opportunity_id in _trail_store
     _trail_store[opportunity_id] = trail
+    try:
+        _persist()
+    except Exception:
+        if had_previous:
+            _trail_store[opportunity_id] = previous
+        else:
+            del _trail_store[opportunity_id]
+        raise
 
 
 def get_all_trails() -> list[OpportunityTrail]:
     """Obtener todas las trazas registradas."""
+    _ensure_loaded()
     return list(_trail_store.values())
 
 

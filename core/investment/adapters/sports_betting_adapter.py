@@ -83,6 +83,16 @@ class SportsBettingAdapter:
             return []
 
     async def place_bet(self, market_id: str, selection_id: int, side: str, size: float, odds: float) -> dict[str, Any]:
+        # Fail-closed: real bet placement requires LIVE_ORDER on sports_betting.
+        from cores.connections import permissions
+
+        try:
+            permissions.require_live_order(
+                "sports_betting",
+                {"symbol": f"{market_id}:{selection_id}", "side": side, "quantity": size, "max_notional": size * odds},
+            )
+        except permissions.PermissionDeniedError as exc:
+            return {"status": "BLOCKED", "error": f"order blocked: {exc}"}
         try:
             import httpx
 

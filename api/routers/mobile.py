@@ -4,9 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-router = APIRouter(prefix="/mobile", tags=["mobile"])
+from api.middleware.session_auth import require_session
+
+# Root-mounted (no /api prefix) → AuthMiddleware does not apply; gate every
+# endpoint explicitly (see docs/v6.1/PHASE_2/SECURITY_REGRESSION_REPORT.md).
+router = APIRouter(
+    prefix="/mobile",
+    tags=["mobile"],
+    dependencies=[Depends(require_session)],
+)
 
 
 @router.post("/copilot/chat")
@@ -186,11 +194,9 @@ async def mobile_notify(body: dict[str, Any]):
     event_bus = get_event_bus()
     event_bus.publish(
         "notification:mobile",
-        {
-            "title": body.get("title", "CATEYE"),
-            "message": body.get("message", ""),
-            "url": body.get("url", "/"),
-            "type": body.get("type", "info"),
-        },
+        title=body.get("title", "CATEYE"),
+        message=body.get("message", ""),
+        url=body.get("url", "/"),
+        type=body.get("type", "info"),
     )
     return {"queued": True}

@@ -1,0 +1,6 @@
+import{O as r,d as u,b as t,c as s,e as c,p as n,q as m,t as a,f as i,M as x,K as f,l as h,s as p}from"./index-C901J5v6.js";/**
+ * @license @lucide/vue v1.28.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */const y=[["path",{d:"M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z",key:"1a0edw"}],["path",{d:"M12 22V12",key:"d0xqtd"}],["polyline",{points:"3.29 7 12 12 20.71 7",key:"ousv84"}],["path",{d:"m7.5 4.27 9 5.15",key:"1c824w"}]],k=r("package",y),b={class:"flex flex-col items-center justify-center py-16 px-4 text-center"},g={class:"w-16 h-16 rounded-full glass flex items-center justify-center mb-4"},w={class:"text-lg font-semibold text-foreground mb-1"},_={key:0,class:"text-sm text-muted max-w-md mb-4 leading-relaxed"},V=u({__name:"EmptyState",props:{title:{},description:{},actionLabel:{},actionRoute:{},icon:{default:k}},setup(e){const o=e,l=p();function d(){o.actionRoute&&l.push(o.actionRoute)}return(v,B)=>(t(),s("div",b,[c("div",g,[(t(),n(m(e.icon),{class:"w-8 h-8 text-muted"}))]),c("h3",w,a(e.title),1),e.description?(t(),s("p",_,a(e.description),1)):i("",!0),e.actionLabel?(t(),n(x,{key:1,size:"sm",onClick:d},{default:f(()=>[h(a(e.actionLabel),1)]),_:1})):i("",!0)]))}});export{V as _};

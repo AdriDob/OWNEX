@@ -104,9 +104,17 @@ class ExecutionQueueStore:
     """Cola persistente por item_id con transiciones validadas."""
 
     def __init__(self, store_path: str | Path | None = None) -> None:
-        self._path = Path(store_path or _default_store_path())
+        # ``_path`` is a property: stores constructed without an explicit path
+        # re-resolve OWNEX_DATA_DIR on every access, so singletons created
+        # before the env var was finalized (test fixtures, late config) can
+        # never write to a stale/real location.
+        self._explicit_path = Path(store_path) if store_path else None
         self._items: dict[str, dict] = {}
         self._load()
+
+    @property
+    def _path(self) -> Path:
+        return self._explicit_path or _default_store_path()
 
     def _load(self) -> None:
         try:

@@ -61,15 +61,17 @@ def _unfinished_work() -> dict[str, Any]:
         bank = get_workbank()
         ready = bank.best_ready(limit=5)
         needs_access = bank.needs_access()
+        to_apply = bank.ready_to_apply() if hasattr(bank, "ready_to_apply") else []
         progress = bank.progress() if hasattr(bank, "progress") else {}
         return {
             "ready_to_deliver": [{"title": i.title, "platform": i.platform, "reward": i.reward} for i in ready],
-            "needs_access": [{"title": i.title, "platform": i.platform, "requirement": i.requirement} for i in needs_access[:5]],
+            "ready_to_apply": [{"title": i.title, "platform": i.platform, "kind": getattr(i, "kind", "other")} for i in to_apply[:5]],
+            "needs_access": [{"title": i.title, "platform": i.platform, "requirement": i.access_requirement} for i in needs_access[:5]],
             "targets": progress,
         }
     except Exception as exc:  # noqa: BLE001
         logger.warning("Work bank unavailable: %s", exc)
-        return {"ready_to_deliver": [], "needs_access": [], "targets": {}}
+        return {"ready_to_deliver": [], "ready_to_apply": [], "needs_access": [], "targets": {}}
 
 
 def _opportunities() -> dict[str, Any]:
@@ -160,7 +162,7 @@ def good_morning() -> dict[str, Any]:
     status = _safe(stability_status) or {}
     system = status.get("system", {})
     memory = _safe(_memory_stats) or {"healthy": False, "entries": 0, "namespaces": {}, "namespace_count": 0}
-    work = _safe(_unfinished_work) or {"ready_to_deliver": [], "needs_access": [], "targets": {}}
+    work = _safe(_unfinished_work) or {"ready_to_deliver": [], "ready_to_apply": [], "needs_access": [], "targets": {}}
     opps = _safe(_opportunities) or {"scanned_sources": 0, "best_sources": []}
     improvements = _safe(_improvements) or []
     approvals = _safe(_pending_approvals) or []
@@ -168,12 +170,12 @@ def good_morning() -> dict[str, Any]:
 
     system_status = system.get("status", "unknown")
     system_score = system.get("score", 0)
-    important_tasks = work["ready_to_deliver"] + work["needs_access"]
+    important_tasks = work["ready_to_deliver"] + work.get("ready_to_apply", []) + work["needs_access"]
     summary_lines = [
         f"System: {'Ready' if system_status == 'ok' else system_status.upper()} (score {system_score}/100).",
         f"Memory: {memory['entries']} entries across {memory['namespace_count']} namespaces." if memory["healthy"] else "Memory: check failed.",
         f"Opportunities: {opps['scanned_sources']} sources scanned, {len(opps['best_sources'])} DISCOVER for today.",
-        f"Unfinished work: {len(work['ready_to_deliver'])} ready to deliver, {len(work['needs_access'])} need access.",
+        f"Unfinished work: {len(work['ready_to_deliver'])} ready to deliver, {len(work.get('ready_to_apply', []))} ready to apply, {len(work['needs_access'])} need access.",
         f"Improvements suggested: {len(improvements)}.",
         f"Pending approvals: {len(approvals)}.",
     ]

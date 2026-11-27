@@ -64,12 +64,10 @@ def create_finding(body: FindingCreate):
             bus = get_event_bus()
             bus.publish(
                 "finding:created",
-                {
-                    "id": result.get("id"),
-                    "title": body.title,
-                    "severity": body.severity or "medium",
-                    "target_id": body.target_id,
-                },
+                id=result.get("id"),
+                title=body.title,
+                severity=body.severity or "medium",
+                target_id=body.target_id,
             )
         except Exception:
             logger.exception("Failed to publish finding:created event")
@@ -151,14 +149,12 @@ def update_finding_status(finding_id: int, body: StatusUpdate):
                 bus = get_event_bus()
                 bus.publish(
                     "finding:status_changed",
-                    {
-                        "id": finding_id,
-                        "title": f.title,
-                        "severity": f.severity,
-                        "old_status": old_status,
-                        "new_status": body.status,
-                        "target_id": f.target_id,
-                    },
+                    id=finding_id,
+                    title=f.title,
+                    severity=f.severity,
+                    old_status=old_status,
+                    new_status=body.status,
+                    target_id=f.target_id,
                 )
             except Exception:
                 logger.exception("Failed to publish finding:status_changed event")
@@ -187,14 +183,12 @@ def update_finding(finding_id: int, body: FindingUpdate):
                     bus = get_event_bus()
                     bus.publish(
                         "finding:status_changed",
-                        {
-                            "id": finding_id,
-                            "title": f.title,
-                            "severity": f.severity,
-                            "old_status": old_status,
-                            "new_status": body.status,
-                            "target_id": f.target_id,
-                        },
+                        id=finding_id,
+                        title=f.title,
+                        severity=f.severity,
+                        old_status=old_status,
+                        new_status=body.status,
+                        target_id=f.target_id,
                     )
                 except Exception:
                     logger.exception("Failed to publish finding:status_changed event")

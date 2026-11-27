@@ -1,0 +1,696 @@
+diff --git a/api/routers/daily_mode.py b/api/routers/daily_mode.py
+index d4fb191b2..f404eeee4 100644
+--- a/api/routers/daily_mode.py
++++ b/api/routers/daily_mode.py
+@@ -61,15 +61,17 @@ def _unfinished_work() -> dict[str, Any]:
+         bank = get_workbank()
+         ready = bank.best_ready(limit=5)
+         needs_access = bank.needs_access()
++        to_apply = bank.ready_to_apply() if hasattr(bank, "ready_to_apply") else []
+         progress = bank.progress() if hasattr(bank, "progress") else {}
+         return {
+             "ready_to_deliver": [{"title": i.title, "platform": i.platform, "reward": i.reward} for i in ready],
+-            "needs_access": [{"title": i.title, "platform": i.platform, "requirement": i.requirement} for i in needs_access[:5]],
++            "ready_to_apply": [{"title": i.title, "platform": i.platform, "kind": getattr(i, "kind", "other")} for i in to_apply[:5]],
++            "needs_access": [{"title": i.title, "platform": i.platform, "requirement": i.access_requirement} for i in needs_access[:5]],
+             "targets": progress,
+         }
+     except Exception as exc:  # noqa: BLE001
+         logger.warning("Work bank unavailable: %s", exc)
+-        return {"ready_to_deliver": [], "needs_access": [], "targets": {}}
++        return {"ready_to_deliver": [], "ready_to_apply": [], "needs_access": [], "targets": {}}
+ 
+ 
+ def _opportunities() -> dict[str, Any]:
+@@ -160,7 +162,7 @@ def good_morning() -> dict[str, Any]:
+     status = _safe(stability_status) or {}
+     system = status.get("system", {})
+     memory = _safe(_memory_stats) or {"healthy": False, "entries": 0, "namespaces": {}, "namespace_count": 0}
+-    work = _safe(_unfinished_work) or {"ready_to_deliver": [], "needs_access": [], "targets": {}}
++    work = _safe(_unfinished_work) or {"ready_to_deliver": [], "ready_to_apply": [], "needs_access": [], "targets": {}}
+     opps = _safe(_opportunities) or {"scanned_sources": 0, "best_sources": []}
+     improvements = _safe(_improvements) or []
+     approvals = _safe(_pending_approvals) or []
+@@ -168,12 +170,12 @@ def good_morning() -> dict[str, Any]:
+ 
+     system_status = system.get("status", "unknown")
+     system_score = system.get("score", 0)
+-    important_tasks = work["ready_to_deliver"] + work["needs_access"]
++    important_tasks = work["ready_to_deliver"] + work.get("ready_to_apply", []) + work["needs_access"]
+     summary_lines = [
+         f"System: {'Ready' if system_status == 'ok' else system_status.upper()} (score {system_score}/100).",
+         f"Memory: {memory['entries']} entries across {memory['namespace_count']} namespaces." if memory["healthy"] else "Memory: check failed.",
+         f"Opportunities: {opps['scanned_sources']} sources scanned, {len(opps['best_sources'])} DISCOVER for today.",
+-        f"Unfinished work: {len(work['ready_to_deliver'])} ready to deliver, {len(work['needs_access'])} need access.",
++        f"Unfinished work: {len(work['ready_to_deliver'])} ready to deliver, {len(work.get('ready_to_apply', []))} ready to apply, {len(work['needs_access'])} need access.",
+         f"Improvements suggested: {len(improvements)}.",
+         f"Pending approvals: {len(approvals)}.",
+     ]
+diff --git a/cores/direct_work_engine/filters.py b/cores/direct_work_engine/filters.py
+index bd077fd9d..f5e3f0e18 100644
+--- a/cores/direct_work_engine/filters.py
++++ b/cores/direct_work_engine/filters.py
+@@ -10,7 +10,7 @@ useless ones.
+ 
+ from __future__ import annotations
+ 
+-from cores.direct_work_engine.models import Opportunity, PaymentMethod
++from cores.direct_work_engine.models import Opportunity, OpportunityKind, PaymentMethod
+ 
+ # A "reward" below this amount is not real money (vanity / fake bounty).
+ _MIN_CREDIBLE_REWARD_USD: float = 2.0
+@@ -26,20 +26,42 @@ class StrictFilter:
+         """Return the list of rejection reasons for an opportunity (empty = approved)."""
+         reasons: list[str] = []
+ 
++        # JOB-kind opportunities are paid via salary/hourly — `payment` is
++        # legitimately 0 (the amount lives in metadata/hourly_rate_usd), so
++        # reward-shaped checks below do not apply to them. But a JOB without
++        # ANY compensation evidence is still unclear_payment.
++        is_job = False
++        derive = getattr(opp, "derive_kind", None)
++        if derive is not None:
++            try:
++                is_job = derive() == OpportunityKind.JOB
++            except Exception:
++                is_job = False
++
++        job_has_pay_evidence = False
++        if is_job:
++            md = getattr(opp, "metadata", None) or {}
++            job_has_pay_evidence = opp.payment > 0 or bool(md.get("salary_min") or md.get("salary_max")) or bool(getattr(opp, "hourly_rate_usd", None))
++
+         # Unclear / fake payment
+-        if opp.payment < 0:
+-            reasons.append("unclear_payment: reward value is negative")
+-        elif opp.payment == 0:
+-            reasons.append("unclear_payment: no reward published")
+-        elif opp.payment < _MIN_CREDIBLE_REWARD_USD:
+-            reasons.append(f"unclear_payment: reward below credible minimum (${_MIN_CREDIBLE_REWARD_USD:.0f})")
++        if is_job and not job_has_pay_evidence:
++            reasons.append("unclear_payment: job without salary/hourly evidence")
++        elif not is_job:
++            if opp.payment < 0:
++                reasons.append("unclear_payment: reward value is negative")
++            elif opp.payment == 0:
++                reasons.append("unclear_payment: no reward published")
++            elif opp.payment < _MIN_CREDIBLE_REWARD_USD:
++                reasons.append(f"unclear_payment: reward below credible minimum (${_MIN_CREDIBLE_REWARD_USD:.0f})")
+ 
+         # Unpaid mandatory work: significant effort with no compensation.
+-        if opp.payment <= 0 and opp.estimated_time_hours >= 4:
++        if not is_job and opp.payment <= 0 and opp.estimated_time_hours >= 4:
+             reasons.append("unpaid_mandatory_work: 4+h expected with no reward")
+ 
+         # Impossible country restrictions: OWNEX targets remote, open-world work.
+-        if not opp.remote:
++        # remote=None (fuente no informó) no es un hard-reject: es missing info,
++        # capturada por eligibility_status — no un hecho verificado.
++        if opp.remote is False:
+             reasons.append("not_remote: country/location restriction blocks delivery")
+ 
+         # Suspicious payout channels: gift cards only is a scam/abuse signal.
+diff --git a/cores/direct_work_engine/models.py b/cores/direct_work_engine/models.py
+index abd1fe8c0..68a74944a 100644
+--- a/cores/direct_work_engine/models.py
++++ b/cores/direct_work_engine/models.py
+@@ -8,6 +8,7 @@ from __future__ import annotations
+ 
+ from dataclasses import dataclass, field
+ from enum import StrEnum
++from typing import Any
+ 
+ 
+ class OpportunityCategory(StrEnum):
+@@ -105,6 +106,7 @@ class WorkPlatform(StrEnum):
+     MINDRIFT = "mindrift"
+     DATA_ANNOTATION_PLATFORM = "data_annotation_platform"
+     LINKEDIN = "linkedin"
++    GET_ON_BOARD = "getonbrd"
+     REMOTASKS = "remotasks"
+     OPYRE_MICROTASK = "opyre_microtask"
+     FREELANCER_MICROTASK = "freelancer_microtask"
+@@ -112,6 +114,46 @@ class WorkPlatform(StrEnum):
+     OTHER = "other"
+ 
+ 
++class OpportunityKind(StrEnum):
++    """What the opportunity IS — independent of how you get paid or hired.
++
++    JOB: employment (salary/hourly/contract) — apply via READY_TO_APPLY,
++         never enters bounty delivery flows.
++    TASK: discrete paid unit (microtask, annotation, evaluation).
++    BOUNTY: funded issue/PR with acceptance criteria.
++    COMPETITION: prize/challenge/hackathon judged on results.
++    OTHER: unclassified — never inferred as anything else.
++    """
++
++    JOB = "job"
++    TASK = "task"
++    BOUNTY = "bounty"
++    COMPETITION = "competition"
++    OTHER = "other"
++
++
++class CompensationType(StrEnum):
++    """How the money is shaped. A monthly salary is never a one-time reward."""
++
++    SALARY_MONTHLY = "SALARY_MONTHLY"
++    HOURLY_COMPENSATION = "HOURLY_COMPENSATION"
++    TASK_REWARD = "TASK_REWARD"
++    BOUNTY_REWARD = "BOUNTY_REWARD"
++    PROJECT_BUDGET = "PROJECT_BUDGET"
++    RECURRING_REVENUE = "RECURRING_REVENUE"
++    UNKNOWN = "UNKNOWN"
++
++
++class EligibilityStatus(StrEnum):
++    """Evidence-based eligibility. UNKNOWN must never be promoted to
++    FULLY_ELIGIBLE automatically — only verified facts allow that."""
++
++    FULLY_ELIGIBLE = "FULLY_ELIGIBLE"
++    CONDITIONAL = "CONDITIONAL"
++    UNKNOWN = "UNKNOWN"
++    INELIGIBLE = "INELIGIBLE"
++
++
+ class EmploymentType(StrEnum):
+     FULL_TIME = "full_time"
+     PART_TIME = "part_time"
+@@ -274,9 +316,15 @@ class Opportunity:
+     url: str = ""
+     description: str = ""
+ 
++    # Provenance: where this record came from and the raw payload needed to
++    # re-derive or audit it. source = feed/adapter name ("getonbrd", ...).
++    source: str = ""
++    source_ref: str = ""
++    metadata: dict[str, Any] = field(default_factory=dict)
++
+     company: str = ""
+     country: str = ""
+-    remote: bool = True
++    remote: bool | None = None  # None = la fuente no informó; nunca asumir
+ 
+     payment: float = 0.0
+     currency: str = "USD"
+@@ -319,16 +367,39 @@ class Opportunity:
+     time_to_first_work_hours: float | None = None
+     rate_source: str = "unknown"  # platform | ownex_history | unknown
+ 
++    compensation_type: CompensationType = CompensationType.UNKNOWN
++    eligibility_status: EligibilityStatus = EligibilityStatus.UNKNOWN
++    # What the opportunity IS (JOB/TASK/BOUNTY/COMPETITION/OTHER).
++    # OTHER means unclassified — derive via derive_kind() when needed.
++    kind: OpportunityKind = OpportunityKind.OTHER
++
+     # Zero Barrier Score (populated by scorer)
+     zero_barrier_score: ZeroBarrierScore | None = None
+ 
+     def __post_init__(self) -> None:
++        if isinstance(self.compensation_type, str) and not isinstance(self.compensation_type, CompensationType):
++            try:
++                self.compensation_type = CompensationType(self.compensation_type)
++            except ValueError:
++                self.compensation_type = CompensationType.UNKNOWN
++        if isinstance(self.eligibility_status, str) and not isinstance(self.eligibility_status, EligibilityStatus):
++            try:
++                self.eligibility_status = EligibilityStatus(self.eligibility_status)
++            except ValueError:
++                self.eligibility_status = EligibilityStatus.UNKNOWN
++        if isinstance(self.kind, str) and not isinstance(self.kind, OpportunityKind):
++            try:
++                self.kind = OpportunityKind(self.kind)
++            except ValueError:
++                self.kind = OpportunityKind.OTHER
+         if self.category == OpportunityCategory.GAME_DEVELOPMENT:
+             if self.specialization is None:
+                 raise ValueError("Game Development requires a programming specialization")
+             if self.specialization not in GAME_DEVELOPMENT_SPECIALIZATIONS:
+                 raise ValueError(f"{getattr(self.specialization, 'value', self.specialization)} is not a programming-only Game Development specialization")
+-        if self.international_payment is None:
++        # Solo inferir cuando el método de pago es conocido. OTHER/UNKNOWN
++        # rail → None (desconocido), nunca False fabricado.
++        if self.international_payment is None and self.payment_method != PaymentMethod.OTHER:
+             self.international_payment = self.payment_method in INTERNATIONAL_PAYMENT_METHODS
+ 
+     # ── Derived entry-model facts (single definition point) ──
+@@ -354,6 +425,50 @@ class Opportunity:
+         """No prior work history in the category needed to do this work."""
+         return self.effective_experience_requirement in ZERO_EXPERIENCE_REQUIREMENTS
+ 
++    def derive_kind(self) -> OpportunityKind:
++        """Canonical JOB/TASK/BOUNTY/COMPETITION/OTHER from employment + compensation.
++
++        Explicit ``kind`` wins; OTHER falls back to derivation. Never promotes
++        uncertainty: unrecognized shapes stay OTHER.
++        """
++        if self.kind != OpportunityKind.OTHER:
++            return self.kind
++        et = self.employment_type
++        ct = self.compensation_type
++        if et in (EmploymentType.BOUNTY,) or ct == CompensationType.BOUNTY_REWARD:
++            return OpportunityKind.BOUNTY
++        if et in (EmploymentType.CHALLENGE, EmploymentType.PRIZE) or self.category == OpportunityCategory.COMPETITIONS:
++            return OpportunityKind.COMPETITION
++        if et == EmploymentType.MICROTASK or ct == CompensationType.TASK_REWARD:
++            return OpportunityKind.TASK
++        # Money shape is positive evidence of employment: salary/hourly/
++        # recurring comp means apply-flow work regardless of et label.
++        if ct in (CompensationType.SALARY_MONTHLY, CompensationType.HOURLY_COMPENSATION, CompensationType.RECURRING_REVENUE):
++            return OpportunityKind.JOB
++        if et in (
++            EmploymentType.FULL_TIME,
++            EmploymentType.PART_TIME,
++            EmploymentType.CONTRACT,
++            EmploymentType.FREELANCE,
++            EmploymentType.RETAINER,
++            EmploymentType.ROLLING,
++            EmploymentType.PROJECT,
++            EmploymentType.OPEN_CALL,
++        ):
++            if ct == CompensationType.PROJECT_BUDGET:
++                return OpportunityKind.JOB
++            if ct == CompensationType.UNKNOWN:
++                # Ambiguous: contract-shaped label but reward-sized money and
++                # no compensation evidence → unclassified, never guessed JOB.
++                return OpportunityKind.OTHER if self.payment > 0 else OpportunityKind.JOB
++            return OpportunityKind.JOB
++        return OpportunityKind.OTHER
++
++    @property
++    def is_job(self) -> bool:
++        """True when this is employment-shaped work (apply flow, not delivery)."""
++        return self.derive_kind() == OpportunityKind.JOB
++
+     @property
+     def is_zero_barrier(self) -> bool:
+         """Nothing at all stands between you and paid work right now.
+diff --git a/cores/direct_work_engine/scoring.py b/cores/direct_work_engine/scoring.py
+index 0ea05893a..812c3dd4a 100644
+--- a/cores/direct_work_engine/scoring.py
++++ b/cores/direct_work_engine/scoring.py
+@@ -226,19 +226,24 @@ class ZeroBarrierScorer:
+         return opp.reputation * 100.0
+ 
+     def _score_remote_work(self, opp: Opportunity) -> float:
+-        """Score based on remote work policy."""
+-        if opp.remote:
++        """Score based on remote work policy. None (unreported) is neutral,
++        never rewarded as remote nor punished as on-site."""
++        if opp.remote is True:
+             return 100.0
++        if opp.remote is None:
++            return 50.0
+         return 0.0
+ 
+     def _score_argentina_accessible(self, opp: Opportunity) -> float:
+         """Score based on Argentina accessibility."""
+         # Platform-level checks would go here
+         # For now, use remote + international payment as proxy
+-        if opp.remote and opp.international_payment:
++        if opp.remote is True and opp.international_payment:
+             return 90.0
+-        elif opp.remote:
++        elif opp.remote is True:
+             return 60.0
++        elif opp.remote is None:
++            return 40.0  # accessibility unknown — not verified, not excluded
+         return 10.0
+ 
+     def _score_beginner_friendly(self, opp: Opportunity) -> float:
+diff --git a/cores/direct_work_engine/workbank.py b/cores/direct_work_engine/workbank.py
+index cceb7d38f..9f79fac02 100644
+--- a/cores/direct_work_engine/workbank.py
++++ b/cores/direct_work_engine/workbank.py
+@@ -132,7 +132,21 @@ class WorkItem:
+     reward: float
+     barrier_score: float
+     employment_type: str
+-    status: str = "preparing"  # preparing | ready_to_deliver | needs_access | delivered
++    kind: str = "other"  # job | task | bounty | competition | other (canonical)
++    # Compensation & eligibility semantics preserved from Opportunity so a
++    # persisted job keeps its salary range and evidence state (not just reward).
++    compensation_type: str = "UNKNOWN"
++    eligibility_status: str = "UNKNOWN"
++    salary_min: float | None = None
++    salary_max: float | None = None
++    currency: str = "USD"
++    source: str = ""
++    # Geography & provenance tri-state — None = la fuente no informó.
++    # Nunca inferir: un país/remote/origen desconocido queda desconocido.
++    country: str | None = None
++    remote: bool | None = None
++    source_ref: str | None = None
++    status: str = "preparing"  # preparing | ready_to_apply | ready_to_deliver | needs_access | delivered
+     access_status: str = "public"
+     access_requirement: str = ""
+     deliverables: list[str] = field(default_factory=list)
+@@ -159,7 +173,7 @@ class WorkBank:
+     """Persistent accumulator of prepared, delivery-ready jobs."""
+ 
+     def __init__(self, store_path: str | Path | None = None) -> None:
+-        self._store_path = store_path or _default_store_path()
++        self._store_path = Path(store_path) if store_path else _default_store_path()
+         self._items: dict[str, WorkItem] = {}
+         self._published_pipeline_ids: set[str] = set()
+         self._load()
+@@ -251,6 +265,19 @@ class WorkBank:
+             except Exception as exc:
+                 logger.debug("Could not recommend payout method for %s: %s", platform_key, exc)
+ 
++            # Canonical kind: jobs route to READY_TO_APPLY, never to bounty
++            # delivery flows. derive_kind() keeps OTHER when unclassified.
++            kind = "other"
++            if hasattr(opp, "derive_kind"):
++                derived = opp.derive_kind()
++                kind = derived.value if hasattr(derived, "value") else str(derived)
++
++            # Preserve compensation/eligibility/provenance semantics through
++            # persistence — a monthly salary must survive as salary, not reward.
++            opp_meta = getattr(opp, "metadata", None) or {}
++            comp_type = getattr(opp, "compensation_type", "UNKNOWN")
++            elig = getattr(opp, "eligibility_status", "UNKNOWN")
++
+             item = WorkItem(
+                 id=opp.id,
+                 title=opp.title,
+@@ -259,6 +286,16 @@ class WorkBank:
+                 reward=opp.payment,
+                 barrier_score=round(barrier, 1),
+                 employment_type=opp.employment_type.value if hasattr(opp.employment_type, "value") else str(opp.employment_type),
++                kind=kind,
++                compensation_type=comp_type.value if hasattr(comp_type, "value") else str(comp_type),
++                eligibility_status=elig.value if hasattr(elig, "value") else str(elig),
++                salary_min=opp_meta.get("salary_min"),
++                salary_max=opp_meta.get("salary_max"),
++                currency=getattr(opp, "currency", "USD") or "USD",
++                source=getattr(opp, "source", "") or "",
++                country=getattr(opp, "country", None) or None,
++                remote=getattr(opp, "remote", None),
++                source_ref=getattr(opp, "source_ref", None) or None,
+                 access_status=access_status,
+                 access_requirement=requirement,
+                 deliverables=self._prepare_deliverables(opp),
+@@ -268,7 +305,11 @@ class WorkBank:
+                 payout_method_rationale=payout_method_rationale,
+             )
+ 
+-            if access_status == "public" and item.deliverables:
++            if kind == "job":
++                # Employment: application flow, NOT deliverable submission.
++                # ready_to_deliver stays False — jobs never enter bounty delivery.
++                item.status = "ready_to_apply"
++            elif access_status == "public" and item.deliverables:
+                 item.status = "ready_to_deliver"
+                 item.ready_to_deliver = True
+             else:
+@@ -354,6 +395,10 @@ class WorkBank:
+     def needs_access(self) -> list[WorkItem]:
+         return [i for i in self._items.values() if i.status == "needs_access"]
+ 
++    def ready_to_apply(self) -> list[WorkItem]:
++        """Employment-kind items awaiting application — never delivery flow."""
++        return [i for i in self._items.values() if i.status == "ready_to_apply"]
++
+     def mark_delivered(self, item_id: str) -> bool:
+         item = self._items.get(item_id)
+         if not item:
+@@ -435,6 +480,16 @@ class WorkBank:
+                     "reward",
+                     "barrier_score",
+                     "employment_type",
++                    "kind",
++                    "compensation_type",
++                    "eligibility_status",
++                    "salary_min",
++                    "salary_max",
++                    "currency",
++                    "source",
++                    "country",
++                    "remote",
++                    "source_ref",
+                     "status",
+                     "access_status",
+                     "access_requirement",
+diff --git a/cores/opportunity/job_feeds.py b/cores/opportunity/job_feeds.py
+index fc6215ced..7c6daf724 100644
+--- a/cores/opportunity/job_feeds.py
++++ b/cores/opportunity/job_feeds.py
+@@ -23,6 +23,7 @@ from typing import Any
+ 
+ import httpx
+ 
++from cores.direct_work_engine.models import Opportunity  # noqa: F401  (annotation, future import)
+ from cores.opportunity.remote_job_matcher import JobPreferences, rank_jobs
+ 
+ logger = logging.getLogger(__name__)
+@@ -307,6 +308,239 @@ def fetch_getonbrd(query: str = "", limit: int = 50) -> list[dict[str, Any]]:
+         return []
+ 
+ 
++def candidate_to_opportunity(job: dict[str, Any]) -> Opportunity | None:
++    """Convert a Get on Board job dict to a canonical Opportunity model.
++
++    Rules:
++    - Validate entrada
++    - Normalizar campos
++    - Conservar URL y procedencia
++    - Conservar moneda y rango salarial
++    - Distinguir remuneración mensual de recompensas
++    - Mantener campos desconocidos como UNKNOWN
++    - Ser idempotente
++    - Evitar duplicados
++    - No escribir ingresos en Ledger
++    - No marcar pagos como verificados
++    - Mantener catalog_only como nivel de adaptación de la
++      fuente si sigue siendo el nivel correcto según sus capacidades
++    - No elevarlo por haber demostrado una conversión manual
++    """
++    from cores.direct_work_engine.models import (
++        CompensationType,
++        DifficultyLevel,
++        EligibilityStatus,
++        EmploymentType,
++        EntryMechanism,
++        ExperienceLevel,
++        Opportunity,
++        OpportunityCategory,
++        PaymentMethod,
++        WorkPlatform,
++    )
++
++    # Validate entrada
++    if not job or not isinstance(job, dict):
++        return None
++
++    a = job.get("attributes") or {}
++    title = a.get("title")
++    if not title:
++        return None
++
++    # Normalizar campos - usar valores por defecto canónicos
++    company = ""
++    url = (job.get("links") or {}).get("public_url") or ""
++    description = a.get("description_headline") or a.get("description") or ""
++
++    # País y geografía — todos los tokens, no solo el primero
++    geo_tokens = {str(c).lower() for c in (a.get("countries") or [])}
++    remote_zone = a.get("remote_zone")
++    if isinstance(remote_zone, str):
++        geo_tokens.update(t.strip() for t in remote_zone.lower().split(","))
++    elif isinstance(remote_zone, list):
++        geo_tokens.update(str(t).lower() for t in remote_zone)
++    geo_ok = bool(geo_tokens & _GOB_OK_GEO)
++    argentina_ok = True if geo_ok else (False if geo_tokens else None)
++    remote_raw = a.get("remote")
++    remote = remote_raw if isinstance(remote_raw, bool) else None  # tri-state: None = no informado
++
++    # Compensación: distinguir salario mensual de recompensa única.
++    # IMPORTANTE: GoB min_salary/max_salary son rangos salariales — NUNCA se
++    # copian a `payment` (que representa recompensa por unidad de trabajo).
++    # El rango completo se conserva en metadata.salary_min/max + currency.
++    salary_min = a.get("min_salary")
++    salary_max = a.get("max_salary")
++
++    employment_type_raw = str(a.get("employment_type") or "").lower()
++    if employment_type_raw in ("bounty", "bug_bounty"):
++        compensation_type = CompensationType.BOUNTY_REWARD
++    elif salary_min is not None and salary_max is not None and salary_min > 0:
++        # Rangos altos → salario; bajos → probablemente recompensa horaria/tarea.
++        # La heurística se documenta en metadata para auditoría.
++        if salary_max >= 1000:
++            compensation_type = CompensationType.SALARY_MONTHLY
++        elif salary_max >= 200:
++            compensation_type = CompensationType.HOURLY_COMPENSATION
++        else:
++            compensation_type = CompensationType.BOUNTY_REWARD
++    elif salary_min is not None and salary_min > 0:
++        compensation_type = CompensationType.HOURLY_COMPENSATION if salary_min >= 200 else CompensationType.BOUNTY_REWARD
++    else:
++        compensation_type = CompensationType.UNKNOWN
++
++    currency = str(a.get("currency") or "USD")
++
++    # Construir Opportunity con campos canónicos
++    # Determinar employment_type heurísticamente
++    employment_type = EmploymentType.CONTRACT  # default
++    if a.get("employment_type"):
++        et = a["employment_type"].lower()
++        if et in ("full_time", "clt", "permanent"):
++            employment_type = EmploymentType.FULL_TIME
++        elif et in ("part_time", "half_time"):
++            employment_type = EmploymentType.PART_TIME
++        elif et in ("contract", "contracting"):
++            employment_type = EmploymentType.CONTRACT
++        elif et in ("freelance", "freelancer"):
++            employment_type = EmploymentType.FREELANCE
++        elif et in ("bounty", "bug_bounty"):
++            employment_type = EmploymentType.BOUNTY
++        elif et in ("challenge", "prize"):
++            employment_type = EmploymentType.CHALLENGE
++        elif et == "prize":
++            employment_type = EmploymentType.PRIZE
++
++    # experience_required: NONE por default, no inferir
++    experience_required = ExperienceLevel.NONE
++
++    # interview_required: False por defecto (getonbrd no informa)
++    interview_required = False
++
++    # language_required: del campo lang, vacío si desconocido
++    lang = str(a.get("lang") or "")
++    language_required = lang if lang else ""
++
++    # hourly_rate_usd: derivar de salary_min/salary_max si son pequeños
++    hourly_rate_usd = None
++    if salary_min is not None and salary_max is not None and salary_min > 0 and salary_max > 0 and salary_max < 500:
++        # Si el rango es bajo (<500), podría ser hourly
++        hourly_rate_usd = (salary_min + salary_max) / 2
++
++    # Elegibilidad: determinar basándose en campos críticos
++    # Reglas: requisitos obligatorios desconocidos impiden FULLY_ELIGIBLE
++    from cores.direct_work_engine.models import ExperienceRequirement
++
++    # Geografía: argentina_ok deriva de TODOS los geo_tokens (no del primer país).
++    country_ok = argentina_ok
++    country = ", ".join(sorted(geo_tokens))[:120] if geo_tokens else ""
++
++    # Determinar elegibilidad — UNKNOWN nunca se promueve a FULLY_ELIGIBLE.
++    # interview_required=False aquí significa "la fuente no lo informa",
++    # no "verificado que no hay entrevista"; por eso el tope es CONDITIONAL.
++    # Hard blockers solo con hechos verificados: geo explícitamente excluye,
++    # o remote explícitamente False. remote=None (no informado) NO es blocker.
++    if argentina_ok is False or remote_raw is False:
++        eligibility_status = EligibilityStatus.INELIGIBLE
++    elif argentina_ok is True and remote_raw is not False:
++        eligibility_status = EligibilityStatus.CONDITIONAL
++    else:
++        eligibility_status = EligibilityStatus.UNKNOWN
++
++    # Id estable e idempotente, en orden de precedencia:
++    # 1. id del item JSON:API  2. hash de URL canónica  3. hash de título.
++    import hashlib
++
++    opp_id = str(job.get("id") or "").strip()
++    if not opp_id:
++        url_key = url.strip().rstrip("/")
++        basis = url_key if url_key else title.strip()
++        opp_id = "gob-" + hashlib.sha256(basis.encode()).hexdigest()[:16]
++
++    # payment = recompensa por unidad de trabajo. Rangos salararios NO van acá.
++    reward_payment = 0.0
++    if (
++        compensation_type in (CompensationType.BOUNTY_REWARD, CompensationType.TASK_REWARD, CompensationType.PROJECT_BUDGET)
++        and salary_max is not None
++        and salary_max > 0
++    ):
++        reward_payment = float(salary_max)
++
++    opp = Opportunity(
++        id=opp_id,
++        title=title,
++        platform=WorkPlatform.GET_ON_BOARD,
++        category=OpportunityCategory.SOFTWARE_ENGINEERING,  # se refina abajo
++        url=url,
++        description=description,
++        source="getonbrd",
++        source_ref=url,
++        metadata={
++            "salary_min": salary_min,
++            "salary_max": salary_max,
++            "currency": currency,
++            "countries": sorted(geo_tokens),
++            "remote_zone": remote_zone,
++            "remote_modality": a.get("remote_modality"),
++            "employment_type_raw": employment_type_raw or None,
++            "applications_count": a.get("applications_count"),
++            "lang": lang or None,
++        },
++        company=company,
++        country=country if country_ok else "",
++        remote=remote,
++        payment=reward_payment,
++        currency=currency,
++        payment_method=PaymentMethod.OTHER,
++        international_payment=None,  # rail de pago desconocido — no se infiere
++        difficulty=DifficultyLevel.INTERMEDIATE,
++        language_required=language_required,
++        estimated_time_hours=0.0,
++        experience_required=experience_required,
++        portfolio_required=False,
++        interview_required=interview_required,
++        technical_test_required=False,
++        registration_required=False,
++        time_to_payout_days=None,
++        reputation=0.5,
++        risk=0.5,
++        payment_proven=False,  # Nunca marcado True desde getonbrd
++        stability=0.5,
++        compatibility=0.5,
++        accepts_beginner=True,
++        accepts_freelancers=True,
++        accepts_individuals=True,
++        accepts_ai_tools=True,
++        asynchronous=True,
++        specialization=None,
++        technology_tags=[],
++        employment_type=employment_type,
++        entry_mechanism=EntryMechanism.DIRECT,
++        experience_requirement=ExperienceRequirement.NONE,
++        hourly_rate_usd=hourly_rate_usd,
++        rate_source="getonbrd",
++        compensation_type=compensation_type,
++        eligibility_status=eligibility_status,
++    )
++
++    # Normalizar categoría basada en employment_type y compensation_type
++    if employment_type == EmploymentType.BOUNTY or compensation_type == CompensationType.BOUNTY_REWARD:
++        opp.category = OpportunityCategory.BUG_BOUNTY
++    elif (
++        employment_type in (EmploymentType.FULL_TIME, EmploymentType.CONTRACT, EmploymentType.PART_TIME)
++        and compensation_type == CompensationType.SALARY_MONTHLY
++    ):
++        opp.category = OpportunityCategory.SOFTWARE_ENGINEERING
++    elif compensation_type == CompensationType.PROJECT_BUDGET:
++        opp.category = OpportunityCategory.OPEN_SOURCE
++
++    # kind canónico: la heurística de derive_kind() decide; GoB es empleo
++    # salvo bounty/challenge explícitos.
++    opp.kind = opp.derive_kind()
++
++    return opp
++
++
+ def fetch_workingnomads(query: str = "", limit: int = 50) -> list[dict[str, Any]]:
+     """Working Nomads public jobs API — remote roles, geo in free-text `location`."""
+     try:
+diff --git a/docs/engineering/TECHNICAL_DEBT.md b/docs/engineering/TECHNICAL_DEBT.md
+index 35f291d79..015720f65 100644
+--- a/docs/engineering/TECHNICAL_DEBT.md
++++ b/docs/engineering/TECHNICAL_DEBT.md
+@@ -14,3 +14,4 @@ Canonical detailed registers: `.ai/TECHNICAL_DEBT.md` and `.ai/KNOWN_DEBT.md` (s
+ | TD-08 | `work/ownex-economy-active-earn/` + `.quarantine/` copies in repo | P3 | repo | agent confusion, repo bloat | move out of repo or document as frozen | OPEN |
+ | TD-09 | Job feeds mostly EN-first; Jobicy adds LATAM geo but no ES-native board verified | P3 | work discovery | matcher penalizes ES-only AR jobs | add Computrabajo/Bumeran manual import or verified API | OPEN (improved) |
+ | TD-10 | IOL/PPI/Binance never validated with real credentials | P1 | connections | "implemented" ≠ "works" | user provides creds → live sync test | BLOCKED |
++| TD-11 | `_snapshot_with_calendar` no clippea eventos que cruzan medianoche: solo cuenta `start.date() == today`, ignorando la porción del evento que sí cae hoy. `test_snapshot_uses_calendar_when_exists` falla determinísticamente en `[00:00,01:00) UTC` | P3 | availability | horas subestimadas en el borde del día; test rojo ~4% del tiempo | calcular intersección evento∩día (`max(start, inicio_día)` / `min(end, fin_día)`) | OPEN (preexistente, no Phase A) |

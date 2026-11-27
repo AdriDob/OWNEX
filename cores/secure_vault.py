@@ -314,12 +314,10 @@ class SecureVault:
         # Emit event
         self.event_bus.publish(
             "vault:audit",
-            {
-                "operation": operation.value,
-                "credential_id": credential_id,
-                "actor": actor,
-                "success": success,
-            },
+            operation=operation.value,
+            credential_id=credential_id,
+            actor=actor,
+            success=success,
         )
 
     def _save(self) -> None:

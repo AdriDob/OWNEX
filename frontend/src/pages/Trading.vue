@@ -8,11 +8,18 @@ import Button from '@/components/ui/Button.vue'
 import Badge from '@/components/ui/Badge.vue'
 import LoadingState from '@/components/ui/LoadingState.vue'
 import Input from '@/components/ui/Input.vue'
+import ProvenanceBadge from '@/components/ui/ProvenanceBadge.vue'
 
 const loading = ref(true)
 const backtesting = ref(false)
 const error = ref('')
 const status = ref<any>(null)
+// V5.2 provenance: /api/investment/status → provenance_level/trades;
+// /api/trading/copy/status → mode (real|dry_run|paper_trading).
+const provenanceLevel = ref<string | null>(null)
+const provenanceTrades = ref<number | null>(null)
+const copyStatus = ref<any>(null)
+const statusError = ref('')
 
 const symbol = ref('BTC-USD')
 const shortMa = ref(20)
@@ -21,15 +28,30 @@ const initialCapital = ref(10000)
 const backtestResult = ref<any>(null)
 const backtestError = ref('')
 
-onMounted(loadStatus)
+onMounted(() => { loadStatus(); loadCopyStatus() })
 
 async function loadStatus() {
   loading.value = true
+  statusError.value = ''
   try {
     const res = await api.get('/investment/status') as any
-    if (res.success) status.value = res.status
-  } catch { /* silent */ }
-  finally { loading.value = false }
+    if (res.success) {
+      status.value = res.status
+      provenanceLevel.value = res.provenance_level ?? null
+      provenanceTrades.value = res.provenance_trades ?? null
+    } else {
+      statusError.value = res.error || 'Estado de inversión no disponible'
+    }
+  } catch (e: any) {
+    statusError.value = e?.message || 'No se pudo cargar el estado de inversión'
+  } finally { loading.value = false }
+}
+
+async function loadCopyStatus() {
+  try {
+    const res = await api.get('/api/trading/copy/status') as any
+    if (res && typeof res === 'object') copyStatus.value = res
+  } catch { /* copy engine opcional — sin estado no se muestra badge */ }
 }
 
 async function runBacktest() {
@@ -76,6 +98,17 @@ function badgeVariant(value: number, goodIfAbove = 0) {
       Backtest de estrategias, capital desplegado y rendimiento.
     </p>
 
+    <!-- V5.2: procedencia de los números — nunca presentar paper/simulado como real -->
+    <div v-if="!loading" class="flex flex-wrap items-center justify-center gap-2 mb-6">
+      <ProvenanceBadge v-if="copyStatus?.mode" :token="copyStatus.mode" />
+      <ProvenanceBadge v-if="provenanceLevel" :token="provenanceLevel" />
+      <span v-if="provenanceTrades != null" class="font-mono text-[10px] text-muted-foreground">
+        {{ provenanceTrades }} trade{{ provenanceTrades === 1 ? '' : 's' }} registrado{{ provenanceTrades === 1 ? '' : 's' }}
+      </span>
+      <span v-if="copyStatus?.emergency_stop" class="font-mono text-[10px] text-destructive">EMERGENCY STOP</span>
+    </div>
+    <p v-if="statusError && !loading" class="text-center font-mono text-[10px] text-warning mb-4">{{ statusError }}</p>
+
     <!-- Status Metrics -->
     <template v-if="!loading && status">
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full max-w-4xl mb-8">
@@ -118,6 +151,7 @@ function badgeVariant(value: number, goodIfAbove = 0) {
         <div class="flex items-center gap-2 mb-4">
           <BarChart3 class="w-5 h-5 text-muted-foreground" />
           <h3 class="text-sm font-semibold text-foreground">Backtest — SMA Crossover</h3>
+          <ProvenanceBadge token="simulated" />
         </div>
 
         <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-4">

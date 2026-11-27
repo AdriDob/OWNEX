@@ -23,6 +23,7 @@ from typing import Any
 
 import httpx
 
+from cores.direct_work_engine.models import Opportunity  # noqa: F401  (annotation, future import)
 from cores.opportunity.remote_job_matcher import JobPreferences, rank_jobs
 
 logger = logging.getLogger(__name__)
@@ -305,6 +306,239 @@ def fetch_getonbrd(query: str = "", limit: int = 50) -> list[dict[str, Any]]:
     except Exception as exc:
         logger.warning("getonbrd fetch failed: %s", exc)
         return []
+
+
+def candidate_to_opportunity(job: dict[str, Any]) -> Opportunity | None:
+    """Convert a Get on Board job dict to a canonical Opportunity model.
+
+    Rules:
+    - Validate entrada
+    - Normalizar campos
+    - Conservar URL y procedencia
+    - Conservar moneda y rango salarial
+    - Distinguir remuneración mensual de recompensas
+    - Mantener campos desconocidos como UNKNOWN
+    - Ser idempotente
+    - Evitar duplicados
+    - No escribir ingresos en Ledger
+    - No marcar pagos como verificados
+    - Mantener catalog_only como nivel de adaptación de la
+      fuente si sigue siendo el nivel correcto según sus capacidades
+    - No elevarlo por haber demostrado una conversión manual
+    """
+    from cores.direct_work_engine.models import (
+        CompensationType,
+        DifficultyLevel,
+        EligibilityStatus,
+        EmploymentType,
+        EntryMechanism,
+        ExperienceLevel,
+        Opportunity,
+        OpportunityCategory,
+        PaymentMethod,
+        WorkPlatform,
+    )
+
+    # Validate entrada
+    if not job or not isinstance(job, dict):
+        return None
+
+    a = job.get("attributes") or {}
+    title = a.get("title")
+    if not title:
+        return None
+
+    # Normalizar campos - usar valores por defecto canónicos
+    company = ""
+    url = (job.get("links") or {}).get("public_url") or ""
+    description = a.get("description_headline") or a.get("description") or ""
+
+    # País y geografía — todos los tokens, no solo el primero
+    geo_tokens = {str(c).lower() for c in (a.get("countries") or [])}
+    remote_zone = a.get("remote_zone")
+    if isinstance(remote_zone, str):
+        geo_tokens.update(t.strip() for t in remote_zone.lower().split(","))
+    elif isinstance(remote_zone, list):
+        geo_tokens.update(str(t).lower() for t in remote_zone)
+    geo_ok = bool(geo_tokens & _GOB_OK_GEO)
+    argentina_ok = True if geo_ok else (False if geo_tokens else None)
+    remote_raw = a.get("remote")
+    remote = remote_raw if isinstance(remote_raw, bool) else None  # tri-state: None = no informado
+
+    # Compensación: distinguir salario mensual de recompensa única.
+    # IMPORTANTE: GoB min_salary/max_salary son rangos salariales — NUNCA se
+    # copian a `payment` (que representa recompensa por unidad de trabajo).
+    # El rango completo se conserva en metadata.salary_min/max + currency.
+    salary_min = a.get("min_salary")
+    salary_max = a.get("max_salary")
+
+    employment_type_raw = str(a.get("employment_type") or "").lower()
+    if employment_type_raw in ("bounty", "bug_bounty"):
+        compensation_type = CompensationType.BOUNTY_REWARD
+    elif salary_min is not None and salary_max is not None and salary_min > 0:
+        # Rangos altos → salario; bajos → probablemente recompensa horaria/tarea.
+        # La heurística se documenta en metadata para auditoría.
+        if salary_max >= 1000:
+            compensation_type = CompensationType.SALARY_MONTHLY
+        elif salary_max >= 200:
+            compensation_type = CompensationType.HOURLY_COMPENSATION
+        else:
+            compensation_type = CompensationType.BOUNTY_REWARD
+    elif salary_min is not None and salary_min > 0:
+        compensation_type = CompensationType.HOURLY_COMPENSATION if salary_min >= 200 else CompensationType.BOUNTY_REWARD
+    else:
+        compensation_type = CompensationType.UNKNOWN
+
+    currency = str(a.get("currency") or "USD")
+
+    # Construir Opportunity con campos canónicos
+    # Determinar employment_type heurísticamente
+    employment_type = EmploymentType.CONTRACT  # default
+    if a.get("employment_type"):
+        et = a["employment_type"].lower()
+        if et in ("full_time", "clt", "permanent"):
+            employment_type = EmploymentType.FULL_TIME
+        elif et in ("part_time", "half_time"):
+            employment_type = EmploymentType.PART_TIME
+        elif et in ("contract", "contracting"):
+            employment_type = EmploymentType.CONTRACT
+        elif et in ("freelance", "freelancer"):
+            employment_type = EmploymentType.FREELANCE
+        elif et in ("bounty", "bug_bounty"):
+            employment_type = EmploymentType.BOUNTY
+        elif et in ("challenge", "prize"):
+            employment_type = EmploymentType.CHALLENGE
+        elif et == "prize":
+            employment_type = EmploymentType.PRIZE
+
+    # experience_required: NONE por default, no inferir
+    experience_required = ExperienceLevel.NONE
+
+    # interview_required: False por defecto (getonbrd no informa)
+    interview_required = False
+
+    # language_required: del campo lang, vacío si desconocido
+    lang = str(a.get("lang") or "")
+    language_required = lang if lang else ""
+
+    # hourly_rate_usd: derivar de salary_min/salary_max si son pequeños
+    hourly_rate_usd = None
+    if salary_min is not None and salary_max is not None and salary_min > 0 and salary_max > 0 and salary_max < 500:
+        # Si el rango es bajo (<500), podría ser hourly
+        hourly_rate_usd = (salary_min + salary_max) / 2
+
+    # Elegibilidad: determinar basándose en campos críticos
+    # Reglas: requisitos obligatorios desconocidos impiden FULLY_ELIGIBLE
+    from cores.direct_work_engine.models import ExperienceRequirement
+
+    # Geografía: argentina_ok deriva de TODOS los geo_tokens (no del primer país).
+    country_ok = argentina_ok
+    country = ", ".join(sorted(geo_tokens))[:120] if geo_tokens else ""
+
+    # Determinar elegibilidad — UNKNOWN nunca se promueve a FULLY_ELIGIBLE.
+    # interview_required=False aquí significa "la fuente no lo informa",
+    # no "verificado que no hay entrevista"; por eso el tope es CONDITIONAL.
+    # Hard blockers solo con hechos verificados: geo explícitamente excluye,
+    # o remote explícitamente False. remote=None (no informado) NO es blocker.
+    if argentina_ok is False or remote_raw is False:
+        eligibility_status = EligibilityStatus.INELIGIBLE
+    elif argentina_ok is True and remote_raw is not False:
+        eligibility_status = EligibilityStatus.CONDITIONAL
+    else:
+        eligibility_status = EligibilityStatus.UNKNOWN
+
+    # Id estable e idempotente, en orden de precedencia:
+    # 1. id del item JSON:API  2. hash de URL canónica  3. hash de título.
+    import hashlib
+
+    opp_id = str(job.get("id") or "").strip()
+    if not opp_id:
+        url_key = url.strip().rstrip("/")
+        basis = url_key if url_key else title.strip()
+        opp_id = "gob-" + hashlib.sha256(basis.encode()).hexdigest()[:16]
+
+    # payment = recompensa por unidad de trabajo. Rangos salararios NO van acá.
+    reward_payment = 0.0
+    if (
+        compensation_type in (CompensationType.BOUNTY_REWARD, CompensationType.TASK_REWARD, CompensationType.PROJECT_BUDGET)
+        and salary_max is not None
+        and salary_max > 0
+    ):
+        reward_payment = float(salary_max)
+
+    opp = Opportunity(
+        id=opp_id,
+        title=title,
+        platform=WorkPlatform.GET_ON_BOARD,
+        category=OpportunityCategory.SOFTWARE_ENGINEERING,  # se refina abajo
+        url=url,
+        description=description,
+        source="getonbrd",
+        source_ref=url,
+        metadata={
+            "salary_min": salary_min,
+            "salary_max": salary_max,
+            "currency": currency,
+            "countries": sorted(geo_tokens),
+            "remote_zone": remote_zone,
+            "remote_modality": a.get("remote_modality"),
+            "employment_type_raw": employment_type_raw or None,
+            "applications_count": a.get("applications_count"),
+            "lang": lang or None,
+        },
+        company=company,
+        country=country if country_ok else "",
+        remote=remote,
+        payment=reward_payment,
+        currency=currency,
+        payment_method=PaymentMethod.OTHER,
+        international_payment=None,  # rail de pago desconocido — no se infiere
+        difficulty=DifficultyLevel.INTERMEDIATE,
+        language_required=language_required,
+        estimated_time_hours=0.0,
+        experience_required=experience_required,
+        portfolio_required=False,
+        interview_required=interview_required,
+        technical_test_required=False,
+        registration_required=False,
+        time_to_payout_days=None,
+        reputation=0.5,
+        risk=0.5,
+        payment_proven=False,  # Nunca marcado True desde getonbrd
+        stability=0.5,
+        compatibility=0.5,
+        accepts_beginner=True,
+        accepts_freelancers=True,
+        accepts_individuals=True,
+        accepts_ai_tools=True,
+        asynchronous=True,
+        specialization=None,
+        technology_tags=[],
+        employment_type=employment_type,
+        entry_mechanism=EntryMechanism.DIRECT,
+        experience_requirement=ExperienceRequirement.NONE,
+        hourly_rate_usd=hourly_rate_usd,
+        rate_source="getonbrd",
+        compensation_type=compensation_type,
+        eligibility_status=eligibility_status,
+    )
+
+    # Normalizar categoría basada en employment_type y compensation_type
+    if employment_type == EmploymentType.BOUNTY or compensation_type == CompensationType.BOUNTY_REWARD:
+        opp.category = OpportunityCategory.BUG_BOUNTY
+    elif (
+        employment_type in (EmploymentType.FULL_TIME, EmploymentType.CONTRACT, EmploymentType.PART_TIME)
+        and compensation_type == CompensationType.SALARY_MONTHLY
+    ):
+        opp.category = OpportunityCategory.SOFTWARE_ENGINEERING
+    elif compensation_type == CompensationType.PROJECT_BUDGET:
+        opp.category = OpportunityCategory.OPEN_SOURCE
+
+    # kind canónico: la heurística de derive_kind() decide; GoB es empleo
+    # salvo bounty/challenge explícitos.
+    opp.kind = opp.derive_kind()
+
+    return opp
 
 
 def fetch_workingnomads(query: str = "", limit: int = 50) -> list[dict[str, Any]]:

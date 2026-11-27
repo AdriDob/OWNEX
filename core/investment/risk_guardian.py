@@ -224,3 +224,23 @@ def get_risk_guardian() -> RiskGuardian:
     if _risk_guardian is None:
         _risk_guardian = RiskGuardian()
     return _risk_guardian
+
+
+def run_risk_guardian_check() -> dict[str, Any]:
+    """Scheduler entrypoint: run the real drawdown check, never raise.
+
+    Honest by construction: with no strategies it returns checked=0; if the
+    guardian blows up it returns the error instead of crashing the tick.
+    """
+    try:
+        return dict(get_risk_guardian().check_all_strategies())
+    except Exception as exc:
+        logger.warning("risk_guardian_check failed (tick survives): %s", exc)
+        return {
+            "checked": 0,
+            "paused": [],
+            "resumed": [],
+            "warnings": [],
+            "healthy": [],
+            "error": str(exc),
+        }

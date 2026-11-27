@@ -1,0 +1,1 @@
+import{d as n,b as o,c as t,g as r,k as c,aD as l,W as p}from"./index-C901J5v6.js";const _=n({__name:"CardContent",props:{class:{}},setup(s){const a=s;return(e,m)=>(o(),t("div",{class:r(c(l)("p-6 pt-0",a.class))},[p(e.$slots,"default")],2))}});export{_};

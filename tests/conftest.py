@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,26 @@ import pytest
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
+
+# ── HOME isolation (must run before ANY project module is imported) ──────
+# Many stores resolve ``~/.orion`` / ``~/.ownex`` via ``Path.home()`` or
+# ``os.path.expanduser`` — at call time OR frozen at import. Redirecting HOME
+# here, before test modules (and the modules they import) are loaded, makes
+# every one of those resolutions land in a throwaway dir instead of the
+# user's real home. ORION_*/HERMES_* env vars are redirected for the same
+# reason. The real home stays available as ORIGINAL_HOME for fixtures that
+# legitimately need it (e.g. go toolchain paths).
+_REAL_HOME = Path.home()
+_SESSION_HOME = Path(tempfile.mkdtemp(prefix="ownex_pytest_home_"))
+os.environ.setdefault("ORIGINAL_HOME", str(_REAL_HOME))
+os.environ["HOME"] = str(_SESSION_HOME)
+os.environ["ORION_HOME"] = str(_SESSION_HOME / ".orion")
+os.environ["ORION_DATA_DIR"] = str(_SESSION_HOME / ".orion" / "data")
+os.environ["ORION_LOGS"] = str(_SESSION_HOME / ".orion" / "logs")
+os.environ["HERMES_HOME"] = str(_SESSION_HOME / ".hermes")
+# Go toolchain binaries live under the REAL home — modules that resolve
+# GOPATH/~/go at import must still find them.
+os.environ.setdefault("GOPATH", str(_REAL_HOME / "go"))
 
 os.environ.setdefault("CATEYE_CSRF_DISABLED", "1")
 
@@ -67,6 +88,108 @@ def _set_license_key() -> None:
         os.environ["CATEYE_LICENSE_PUBLIC_KEY"] = b64encode(key.public_key().public_bytes_raw()).decode()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _isolated_ownex_data_dir(tmp_path_factory: pytest.TempPathFactory):
+    """Point OWNEX_DATA_DIR at a session temp dir for the whole suite.
+
+    api.main pins OWNEX_DATA_DIR=~/.ownex at import time, which makes every
+    store that resolves paths lazily (core.investment._paths, economy events,
+    payment trails, live pipeline, ...) share the user's REAL state during
+    tests. This fixture overrides it once per session; tests that need a
+    different dir keep using monkeypatch.setenv as before.
+
+    Modules that froze a path at import time are NOT covered — that is a
+    known residual risk tracked in docs/v5.1.
+    """
+    session_dir = tmp_path_factory.mktemp("ownex_session_data")
+    saved = {k: os.environ.get(k) for k in ("OWNEX_DATA_DIR", "CATEYE_DATA_DIR")}
+    os.environ["OWNEX_DATA_DIR"] = str(session_dir)
+    os.environ["CATEYE_DATA_DIR"] = str(session_dir)
+    # get_config() is a process-wide singleton that may already have been
+    # created during test collection (before this fixture ran). OWNEXConfig
+    # froze data_dir to the pre-fixture env, so every get_config().data_dir
+    # consumer (connections stores, etc.) would still hit real user state.
+    # Reset it now that OWNEX_DATA_DIR points at the session temp dir.
+    try:
+        from cores.env import config as _env_config
+
+        _env_config._CONFIG_INSTANCE = None
+    except Exception:
+        pass
+    yield session_dir
+    for key, value in saved.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _guard_real_stores_untouched():
+    """Fail the session if any test wrote to the user's real OWNEX stores.
+
+    Snapshots ~/.ownex and ~/.orion store files before the suite and asserts
+    they are byte-identical afterwards. This is the V5.1 FASE 4 isolation
+    proof: a green suite must not modify persistent user state.
+    """
+    import hashlib
+
+    # Real persistent roots. Huge/irrelevant subtrees are excluded by name;
+    # oversized files are fingerprinted by size+mtime instead of content hash
+    # so the guard stays cheap on multi-GB stores while still detecting
+    # create/modify/delete of every file.
+    # NOTE: repo ``data/`` is intentionally NOT watched — it is the dev
+    # server's live store (a running uvicorn process writes it continuously),
+    # so changes there cannot be attributed to the test suite. Isolation for
+    # that root relies on OWNEX_DATA_DIR being set before stores resolve it.
+    skip_dirs = {"targets", "backups", "database", "evidence_vault", "__pycache__"}
+    max_hash_bytes = 64 * 1024 * 1024
+    # _REAL_HOME was captured before HOME was redirected — the guard must
+    # watch the user's REAL stores, not the isolated session home.
+    real_home = Path(os.environ.get("ORIGINAL_HOME", str(Path.home())))
+    roots = [
+        real_home / ".ownex",
+        real_home / ".orion",
+        real_home / ".local" / "share" / "OWNEX",
+    ]
+
+    def _fingerprint(f: Path) -> str:
+        try:
+            size = f.stat().st_size
+        except OSError:
+            return "unreadable"
+        if size > max_hash_bytes:
+            st = f.stat()
+            return f"meta:{size}:{st.st_mtime_ns}"
+        return "sha256:" + hashlib.sha256(f.read_bytes()).hexdigest()
+
+    def _snapshot() -> dict[str, str]:
+        snap: dict[str, str] = {}
+        for root in roots:
+            if not root.exists():
+                continue
+            for f in sorted(root.rglob("*")):
+                if not f.is_file():
+                    continue
+                if skip_dirs & set(f.relative_to(root).parts[:-1]):
+                    continue
+                snap[str(f)] = _fingerprint(f)
+        return snap
+
+    before = _snapshot()
+    yield
+    after = _snapshot()
+    changed = sorted(
+        p for p in set(before) | set(after)
+        if before.get(p) != after.get(p)
+    )
+    if changed:
+        raise AssertionError(
+            "Test suite modified real user stores (~/.ownex, ~/.orion, "
+            "~/.local/share/OWNEX):\n" + "\n".join(changed[:50])
+        )
+
+
 # ── Path fixtures ─────────────────────────────────────────────────
 
 
@@ -77,7 +200,9 @@ def project_root() -> Path:
 
 @pytest.fixture(scope="session")
 def go_bin() -> Path:
-    return Path.home() / "go" / "bin"
+    # HOME is redirected for the suite — real toolchain lives under the
+    # original home.
+    return Path(os.environ.get("ORIGINAL_HOME", str(Path.home()))) / "go" / "bin"
 
 
 @pytest.fixture

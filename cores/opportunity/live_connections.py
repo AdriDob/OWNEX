@@ -245,6 +245,7 @@ def revoke_credential(env_var: str) -> dict[str, Any]:
     if env_var not in ALLOWED_ENV_VARS:
         return {"error": f"{env_var} is not a managed credential", "allowed": sorted(ALLOWED_ENV_VARS)}
     if ENV_FILE.exists():
+        ENV_BACKUP.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ENV_FILE, ENV_BACKUP)
     current = _read_env_file()
     if env_var not in current:

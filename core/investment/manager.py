@@ -20,11 +20,15 @@ logger = logging.getLogger("orion.investment.manager")
 
 
 def _data_dir() -> Path:
-    return Path.home() / ".orion" / "investment"
+    from core.investment._paths import data_dir
+
+    return data_dir()
 
 
 def _state_file() -> Path:
-    return _data_dir() / "manager_state.json"
+    from core.investment._paths import manager_state_path
+
+    return manager_state_path()
 
 
 class InvestmentManager:
@@ -370,7 +374,14 @@ class InvestmentManager:
             "active_strategies": list(self._active_strategies.keys()),
             "paused_strategies": sorted(self._paused_strategies),
             "summary": self._metrics.consolidated_metrics(),
+            # Trust labels for every persisted store behind these figures.
+            "stores_provenance": self._stores_provenance(),
         }
+
+    def _stores_provenance(self) -> dict[str, Any]:
+        from core.investment._paths import stores_provenance
+
+        return stores_provenance()
 
     def get_metrics(self) -> dict[str, Any]:
         """Get consolidated metrics."""

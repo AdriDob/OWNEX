@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from datetime import datetime
 from typing import Any
 
 from core.opportunity.engine import OpportunityType
@@ -337,7 +338,61 @@ def candidate_to_opportunity(
         employment_type=EmploymentType.BOUNTY,
         rate_source=rate_source,
     )
-    return opp
+
+    # --- Build the EnhancedOpportunity with 8-point filter ---
+    from core.opportunity.engine import EnhancedOpportunity, OpportunityFilter
+
+    # Map candidate profile fields to filter data
+    filter_data = OpportunityFilter(
+        reward_verified=(payment > 0),
+        reward_amount=payment,
+        reward_currency=currency,
+        budget_source="github",
+        opportunity_active=True,
+        still_available=True,
+        technical_requirements=profile.get("technical_requirements", ""),
+        difficulty_estimated=profile.get("difficulty_estimated", 0.5),
+        required_skills=profile.get("required_skills", []),
+        competition_level="medium",
+        acceptance_probability=0.5,
+        success_likelihood=0.5,
+        argentina_eligible=False,
+        acceptable_payout_methods=["usdc", "usdt", "airtm", "payoneer"],
+        payout_method_viable=payment > 0,
+        payout_methods=["usdc", "usdt", "airtm", "payoneer"] if payment > 0 else [],
+        minimum_payout_threshold=10.0,
+        estimated_time_hours=profile.get("estimated_time_hours", 2.0),
+        net_reward_after_time=payment / max(payment, 1.0) if payment > 0 else 0.0,
+        time_per_dollar=max(payment, 1.0) / max(payment, 0.1),
+        payment_evidence=profile.get("payment_evidence", "") or "",
+        payment_conditions=profile.get("payment_conditions", "") or "",
+        terms_url=profile.get("terms_url", "") or "",
+    )
+
+    enhanced = EnhancedOpportunity(
+        id=unique_id,
+        type=category_enum if hasattr(category_enum, "value") else OpportunityType.DEV_BOUNTY,
+        title=(candidate.name or "Discovery opportunity")[:500],
+        description=(description[:10000] or ""),
+        source=candidate.source_url or "",
+        url=(source_url[:500] if source_url else ""),
+        reward=payment,
+        difficulty=profile.get("difficulty", 0.5),
+        confidence=0.5,
+        estimated_hours=filter_data.estimated_time_hours,
+        skills_required=filter_data.required_skills,
+        platform=platform,
+        filter=filter_data,
+        metrics=None,
+        discovered_at=datetime.utcnow(),
+        decision="explanatory",
+        preparation_status="pending",
+        preparation_artifacts={},
+        missing_info=[],
+        metadata={},
+    )
+
+    return opp, enhanced
 
 
 # ---------------------------------------------------------------------------

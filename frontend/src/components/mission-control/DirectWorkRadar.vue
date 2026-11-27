@@ -303,6 +303,7 @@ onUnmounted(() => { if (refreshTimer) clearInterval(refreshTimer) })
         </div>
       </div>
 
+      <p v-if="bank?.persistence_error" class="dw-muted">Persistencia del Work Bank con error: {{ bank.persistence_error }}</p>
       <section v-if="bank?.items.length" class="dw-deliver">
         <span class="dw-deliver-label">Todos los trabajos · {{ bank.items.length }} registrados</span>
         <div class="flex flex-wrap gap-2">
@@ -316,6 +317,9 @@ onUnmounted(() => { if (refreshTimer) clearInterval(refreshTimer) })
             <span class="dw-title">{{ item.title }}</span>
             <span class="dw-sub">{{ item.platform }} · {{ item.category }} · {{ item.reward ? `${item.reward} anunciados (moneda no registrada)` : 'recompensa desconocida' }}</span>
             <span class="dw-sub">{{ item.status }} · acceso: {{ item.access_status }}<template v-if="item.access_requirement"> · {{ item.access_requirement }}</template></span>
+            <span v-if="item.kind || item.eligibility_status || item.remote !== undefined" class="dw-sub">
+              <template v-if="item.kind">{{ item.kind }}</template><template v-if="item.compensation_type"> · {{ item.compensation_type }}</template><template v-if="item.eligibility_status"> · elegibilidad: {{ item.eligibility_status }}</template><template v-if="item.remote === true"> · remoto</template><template v-else-if="item.remote === false"> · presencial</template><template v-if="item.country"> · {{ item.country }}</template><template v-if="item.salary_min != null || item.salary_max != null"> · salario {{ item.salary_min ?? '?' }}–{{ item.salary_max ?? '?' }} {{ item.currency ?? '' }}</template>
+            </span>
           </div>
           <button class="dw-btn" @click="openTask(item.id)">Abrir detalle ↗</button>
         </article>

@@ -21,6 +21,7 @@
 | Agent-market adapters (taskmarket/hansa/agentics) | 70 | IMPLEMENTED | discovery read-only live (api.taskmarket.dev 200); `TaskmarketExecutor` en execution queue con doble gate (driver `approved` + `TaskmarketActions` authorized+creds); twins muertos eliminados | Registro B6/B7/B10 = humano | Ejecutar primer pitch tras registro |
 | Project Engineering Factory | 15 | IMPLEMENTED | `prepare_execution` clona repos, `analyze_workspace` existe | Sin loop dev→PR→entrega | Primer ciclo completo con task real |
 | Multi-agent / workers | 10 | IMPLEMENTED | ExecutionQueueStore + states existen | Sin workers ejecutando | Planner→Implementer→Reviewer mínimo |
+| DeepSeek Harness Integration | 100 | VERIFIED | 10/10 tasks successful at $0.0 cost; BENCHMARK_RESULTS.md generated; zero-cost mode verified; acceptance criteria: 7+/10 success, ≥70% rate, $0.0 cost (commit `benchmark_t001-t010`) | — | Lane verified and ready for production use |
 | Delivery / submission | 15 | IMPLEMENTED | `TaskmarketExecutor` ruteado en execution_queue driver (`submit_pitch`/`submit_work`/`request_upload_url` gated); `record_approval`/`draft_payment_inquiry` existen | Sin submission real; sin credenciales B6 | Primer pitch Taskmarket tras registro B6 |
 | Security research (CATEYE core) | 50 | IMPLEMENTED | Pipeline hallazgos existe; 365 programas en LiveStore | Cuentas plataformas = humano | Elegir 1 programa + ciclo research |
 | Sanitization / prompt-injection | 60 | VERIFIED | `core/security/sanitization.py` en `_to_live` (`eb17cff1d`) | Cobertura parcial del surface | Extender a otros puntos de entrada agent |
@@ -68,11 +69,11 @@ no vacío cuenta como dinero cobrado.
 
 | Etapa del ciclo | Estado | Evidencia |
 |-----------------|--------|-----------|
-| Oportunidad real descubierta | DONE | 619 live opps en LiveStore |
+| Oportunidad real descubierta | DONE | 619 live opps; make.fun live API = fuente más fresca (50 comps, watch job 3h) |
 | Evaluada y priorizada | DONE | score_opportunity + rank_opportunities |
 | Workspace preparado | PARTIAL | `prepare_execution` clona repos (sin proyecto real aún) |
-| Desarrollada por agentes | NOT_STARTED | sin loop dev→PR ejecutado |
-| Entrega enviada | NOT_STARTED | — |
+| Desarrollada por agentes | DONE | token-radar-01: radar-3 model + dashboard + transcripts (commits e53f393..891b8ad, repo AdriDob/token-radar-01) |
+| Entrega enviada | DONE | make.fun submission 01a21acd-ac07-7550-a82d-9726711d03d4 (2026-11-27, checks passed, "Limber Locus", pool $1,325) |
 | Aceptada por requester | NOT_STARTED | — |
 | Pago recibido y verificado | NOT_STARTED | RevenueLedger: 0 `paid` con evidencia; 2 items `state=paid` sin evidencia (test pollution — flaggeados por progress.py, no cuentan) |
 | Retiro/off-ramp | NOT_STARTED | — |

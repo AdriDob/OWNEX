@@ -1,0 +1,98 @@
+{
+  "_meta": {
+    "label": "REAL_DATA_SNAPSHOT",
+    "fetched_at": "2026-11-24",
+    "note": "Real public data captured read-only during V5.3 development. api.github.com core REST was rate-limited at capture time, so issue fields come from the GitHub Search API (separate quota) plus the public issue HTML page; repo metadata from the public repo page and git ls-remote; IssueHunt funding block is embedded in the issue body itself (oss.issuehunt.io mirror). PR #2676 state verified OPEN via the public PR page. Nothing here is fabricated; refresh with a live fetch before any real submission.",
+    "opportunity": "future-architect/vuls issue #777 — IssueHunt $30 bounty 'Support CISCO CVRF repository'",
+    "evidence_urls": [
+      "https://github.com/future-architect/vuls/issues/777",
+      "https://oss.issuehunt.io/r/future-architect/vuls/issues/777",
+      "https://tools.cisco.com/security/center/contentxml/CiscoSecurityAdvisory/cisco-sa-20190212-nae-dos/cvrf/cisco-sa-20190212-nae-dos_cvrf.xml"
+    ]
+  },
+  "adapter_raw": {
+    "id": "gh_issuehunt_409547256",
+    "name": "Support CISCO CVRF repository",
+    "description": "<!-- Issuehunt Badges -->\n[<img alt=\"Issuehunt badges\" src=\"https://img.shields.io/badge/IssueHunt-%2430%20Funded-%2300A156.svg\" />](https://oss.issuehunt.io/r/future-architect/vuls/issues/777)\n<!-- /Issuehunt Badges -->\n\n\nhttps://tools.cisco.com/security/center/cvrfListing.x\n\n[cisco-sa-20190212-nae-dos_cvrf](https://tools.cisco.com/security/center/contentxml/CiscoSecurityAdvisory/cisco-sa-20190212-nae-dos/cvrf/cisco-sa-20190212-nae-dos_cvrf.xml) includes\n```\n    <CVE>CVE-2019-1688</CVE>\n    <ProductStatuses>\n      <Status Type=\"Known Affected\">\n        <ProductID>CVRFPID-255985</ProductID>\n      </Status>\n    </ProductStatuses>\n    <CVSSScoreSets>\n      <ScoreSetV3>\n        <BaseScoreV3>7.7</BaseScoreV3>\n        <VectorV3>CVSS:3.0/AV:L/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:H</VectorV3>\n...\n```\n\nNVD has not include the CVSS data yet. (UNDERGOING ANALYSIS)\n\n<img width=\"780\" alt=\"screen shot 2019-02-13 at 8 20 07\" src=\"https://user-images.githubusercontent.com/534611/52674975-92f2ca00-2f68-11e9-9",
+    "platform": "issuehunt",
+    "url": "https://github.com/future-architect/vuls/issues/777",
+    "reward": 30.0,
+    "effort_hours": 4.0,
+    "tags": [
+      "github",
+      "bounty"
+    ],
+    "cycle": "forge",
+    "source_type": "dev_bounty",
+    "source_name": "github_issuehunt",
+    "metadata": {
+      "original": {
+        "repo": [
+          "future-architect",
+          "vuls"
+        ],
+        "comments": 7,
+        "created_at": "2019-02-12T23:20:54Z"
+      }
+    },
+    "created_at": "2019-02-12T23:20:54Z"
+  },
+  "github_issue": {
+    "repo": "future-architect/vuls",
+    "number": 777,
+    "kind": "issues",
+    "title": "Support CISCO CVRF repository",
+    "body": "<!-- Issuehunt Badges -->\n[<img alt=\"Issuehunt badges\" src=\"https://img.shields.io/badge/IssueHunt-%2430%20Funded-%2300A156.svg\" />](https://oss.issuehunt.io/r/future-architect/vuls/issues/777)\n<!-- /Issuehunt Badges -->\n\n\nhttps://tools.cisco.com/security/center/cvrfListing.x\n\n[cisco-sa-20190212-nae-dos_cvrf](https://tools.cisco.com/security/center/contentxml/CiscoSecurityAdvisory/cisco-sa-20190212-nae-dos/cvrf/cisco-sa-20190212-nae-dos_cvrf.xml) includes\n```\n    <CVE>CVE-2019-1688</CVE>\n    <ProductStatuses>\n      <Status Type=\"Known Affected\">\n        <ProductID>CVRFPID-255985</ProductID>\n      </Status>\n    </ProductStatuses>\n    <CVSSScoreSets>\n      <ScoreSetV3>\n        <BaseScoreV3>7.7</BaseScoreV3>\n        <VectorV3>CVSS:3.0/AV:L/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:H</VectorV3>\n...\n```\n\nNVD has not include the CVSS data yet. (UNDERGOING ANALYSIS)\n\n<img width=\"780\" alt=\"screen shot 2019-02-13 at 8 20 07\" src=\"https://user-images.githubusercontent.com/534611/52674975-92f2ca00-2f68-11e9-99dc-6da9bd91b36c.png\">\n\n\n<!-- Issuehunt content -->\n\n---\n\n<details>\n<summary>\n<b>IssueHunt Summary</b>\n</summary>\n\n\n### Backers (Total: $30.00)\n\n- [<img src='https://avatars2.githubusercontent.com/u/14890632?v=4' alt='future-architect' width=24 height=24> future-architect](https://oss.issuehunt.io/u/future-architect) ($30.00)\n\n### Submitted pull Requests\n- [#2676 fix(models): include Cisco CVSS v3/v4 scores](https://oss.issuehunt.io/r/future-architect/vuls/pull/2676)\n---\n\n#### [Become a backer now!](https://oss.issuehunt.io/r/future-architect/vuls/issues/777)\n#### [Or submit a pull request to get the deposits!](https://oss.issuehunt.io/r/future-architect/vuls/issues/777)\n### Tips\n\n- Checkout the [Issuehunt explorer](https://oss.issuehunt.io/r/future-architect/vuls/) to discover more funded issues.\n- Need some help from other developers? [Add your repositories](https://oss.issuehunt.io/r/new) on IssueHunt to raise funds.\n</details>\n<!-- /Issuehunt content-->",
+    "state": "open",
+    "labels": [],
+    "html_url": "https://github.com/future-architect/vuls/issues/777",
+    "comments": 7,
+    "created_at": "2019-02-12T23:20:54Z",
+    "bounty_hint": 30.0
+  },
+  "github_repo": {
+    "repo": "future-architect/vuls",
+    "language": "Go",
+    "default_branch": "master",
+    "stars": 12366,
+    "forks": 1246,
+    "open_issues": null,
+    "archived": false,
+    "license": "GPL-3.0",
+    "head_commit": "184f72ed3dbd49279b21971810893e1cfed6bb7b",
+    "clone_url": "https://github.com/future-architect/vuls.git"
+  },
+  "issuehunt_funding": {
+    "platform_page": "https://oss.issuehunt.io/r/future-architect/vuls/issues/777",
+    "backers_total_usd": 30.0,
+    "backer": "future-architect (repo owner)",
+    "payout_rule": "IssueHunt pays the contributor after the fixing PR is merged; requires an IssueHunt account (HUMAN ACTION).",
+    "submitted_prs": [
+      {
+        "number": 2676,
+        "title": "fix(models): include Cisco CVSS v3/v4 scores",
+        "state": "open",
+        "note": "competing work on CVSS scores — related but does NOT implement CVRF repository parsing"
+      }
+    ]
+  },
+  "competing_prs": {
+    "checked": true,
+    "open_prs": 1,
+    "closed_prs": 1,
+    "competition": "medium",
+    "note": "PR #2676 open (CVSS scores); PR #2677 closed unmerged. Neither implements a CVRF repository parser."
+  },
+  "cvrf_sample": {
+    "url": "https://tools.cisco.com/security/center/contentxml/CiscoSecurityAdvisory/cisco-sa-20190212-nae-dos/cvrf/cisco-sa-20190212-nae-dos_cvrf.xml",
+    "file": "cvrf_pkg/cvrf/testdata/cisco-sa-20190212-nae-dos_cvrf.xml",
+    "bytes": 12103,
+    "verified_facts": {
+      "cve": "CVE-2019-1688",
+      "cvss_v3_base": 7.7,
+      "product_id": "CVRFPID-255985",
+      "product": "Cisco Network Assurance Engine",
+      "vendor_id": "CSCvo18229"
+    }
+  }
+}

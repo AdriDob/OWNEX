@@ -11,6 +11,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from core.investment._paths import adapter_dir
+
 logger = logging.getLogger("orion.investment.hummingbot")
 
 
@@ -27,7 +29,8 @@ class HummingbotAdapter:
 
     def __init__(self, config: dict[str, Any] | None = None) -> None:
         self._config = config or {}
-        self._hummingbot_dir = Path(self._config.get("hummingbot_dir", "hummingbot_user"))
+        configured_dir = self._config.get("hummingbot_dir")
+        self._hummingbot_dir = Path(configured_dir) if configured_dir else adapter_dir("hummingbot_user")
         self._conf_dir = self._hummingbot_dir / "conf"
         self._scripts_dir = self._hummingbot_dir / "scripts"
         self._logs_dir = self._hummingbot_dir / "logs"
@@ -190,7 +193,13 @@ api_secret: ""
 
     # Run strategies
     async def run_strategy(self, strategy_name: str) -> dict[str, Any]:
-        """Run a Hummingbot strategy."""
+        """Run a Hummingbot strategy. Requires LIVE_ORDER (real exchange creds)."""
+        from cores.connections import permissions
+
+        try:
+            permissions.require("hummingbot", permissions.Capability.LIVE_ORDER)
+        except permissions.PermissionDeniedError as exc:
+            return {"success": False, "error": f"order blocked: {exc}"}
         try:
             cmd = [
                 "hummingbot",

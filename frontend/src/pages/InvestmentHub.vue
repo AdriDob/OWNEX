@@ -8,6 +8,7 @@ import {
 } from '@lucide/vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import ProvenanceBadge from '@/components/ui/ProvenanceBadge.vue'
 import PermissionModePanel from '@/components/connection/PermissionModePanel.vue'
 import Badge from '@/components/ui/Badge.vue'
 import {
@@ -35,6 +36,11 @@ const loading = ref(true)
 const error = ref('')
 
 const status = ref<InvestmentStatus | null>(null)
+// V5.2: /api/investment/status devuelve provenance_level + provenance_trades —
+// el nivel más débil de evidencia detrás de las cifras (EXCHANGE>API>IMPORTED>
+// MANUAL>DERIVED>UNKNOWN). Se muestra siempre que el backend lo declare.
+const provenanceLevel = ref<string | null>(null)
+const provenanceTrades = ref<number | null>(null)
 const metrics = ref<ConsolidateMetrics | null>(null)
 const allocation = ref<any>(null)
 const exposure = ref<any>(null)
@@ -85,7 +91,11 @@ async function fetchData() {
       getInvestmentEvents(20),
       getInvestmentStrategies(),
     ])
-    if (s.success) status.value = s.status
+    if (s.success) {
+      status.value = s.status
+      provenanceLevel.value = s.provenance_level ?? null
+      provenanceTrades.value = s.provenance_trades ?? null
+    }
     if (m.success) { metrics.value = m.metrics; pnlChart.value = m.pnl_chart }
     if (a.success) allocation.value = a
     if (e.success) exposure.value = e.exposure
@@ -266,6 +276,10 @@ function formatUsd(v: number) {
         <div class="flex items-center gap-2">
           <Activity class="h-4 w-4 text-primary" />
           <span class="font-mono text-[10px] font-bold tracking-widest text-primary">INVESTMENT HUB</span>
+          <ProvenanceBadge v-if="provenanceLevel" :token="provenanceLevel" />
+          <span v-if="provenanceTrades != null" class="font-mono text-[9px] text-muted-foreground">
+            {{ provenanceTrades }} trades
+          </span>
           <span class="lamp" :class="isPaused ? 'lamp-amber' : totalPnl > 0 ? 'lamp-green' : 'lamp-red'" />
         </div>
         <h1 class="font-display text-xl sm:text-2xl font-bold text-foreground">Centro de Inversiones</h1>

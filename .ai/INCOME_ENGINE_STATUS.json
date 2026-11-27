@@ -1,0 +1,41 @@
+{
+  "timestamp": "2026-11-27",
+  "income_engine_status": "IMPLEMENTED",
+  "four_pillars": {
+    "dev_bounty": {
+      "category": "dev_bounty",
+      "canonical": "dev_bounty",
+      "evidence": "0 payouts verified"
+    },
+    "security_bounty": {
+      "category": "bug_bounty",
+      "canonical": "bug_bounty",
+      "evidence": "0 payouts verified"
+    },
+    "agent_markets": {
+      "category": "agent_market",
+      "canonical": "competitions",
+      "evidence": "108 ops reales traídas, 486 needs_access pending"
+    },
+    "ai_evaluation": {
+      "category": "ai_evaluation",
+      "canonical": "ai_evaluation",
+      "evidence": "0 payouts verified, Argentina directo verificado"
+    }
+  },
+  "exclusions": [
+    "freelance, upwork, fiverr, freelancer",
+    "empleos remotos, postulaciones, entrevistas",
+    "clickworker, prolific, usertesting, toloka, mturk",
+    "microtasks redundantes"
+  ],
+  "financial_provenance": "ADVERTISED -> FUNDED_VERIFIED -> CLAIMED -> IN_PROGRESS -> SUBMITTED -> ACCEPTED -> AWARDED -> PAID_VERIFIED -> WITHDRAWN_VERIFIED",
+  "verified_monthly_income": "USD 0",
+  "tests_passed": 36,
+  "changes_made": [
+    "cores/direct_work_engine/economics.py - CATEGORY_EARNING_PROFILE updated with 4 pillars",
+    "cores/opportunity/engine.py - AGENT_MARKET added to OpportunityCategory enum",
+    "cores/work_taxonomy.py - ENGINE_TO_CANONICAL and GLOBAL_SOURCE_TO_CANONICAL updated",
+    "cores/opportunity/global_sources.py - GlobalSourceCategory.agent_markets added"
+  ]
+}

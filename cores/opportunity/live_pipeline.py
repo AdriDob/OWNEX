@@ -23,6 +23,7 @@ import importlib
 import json
 import logging
 import os
+import re
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -107,6 +108,10 @@ CREDENTIAL_GATED_FETCHERS: dict[str, str] = {
 
 EXCLUDED_PLATFORMS = {"upwork"}
 
+# LiveStore categories that are bounty work by platform definition, even
+# when the sanitizer flattened employment_type to "contract".
+_BOUNTY_LIKE_CATEGORIES = {"dev_bounty", "oss_bounties", "bug_bounty", "security_research"}
+
 
 def _default_store_path() -> Path:
     base = os.environ.get("OWNEX_DATA_DIR")
@@ -134,6 +139,13 @@ class LiveOpportunity:
     # paid|rejected|expired — external states require evidence (see
     # EXTERNAL_TRANSITIONS); advertised reward is never income.
     status: str = "discovered"
+    # Canonical payment lifecycle (V5.2, see
+    # cores.opportunity.payment_evidence.PaymentLifecycleState):
+    # advertised → awarded → pending → paid_verified → withdrawn_verified
+    # (+ rejected/expired/failed). Only paid_verified/withdrawn_verified
+    # are verified money states; advertised/awarded NEVER emit
+    # PAYMENT_CONFIRMED nor count as income.
+    payment_state: str = "advertised"
     fetched_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     last_seen_at: str = ""
     evidence_url: str = ""
@@ -415,6 +427,393 @@ def live_opportunity_stats(store: LiveStore | None = None) -> dict[str, Any]:
     }
 
 
+# --- V4.2/V5: queue eligibility gate + competition-aware ranking ---
+#
+# Eligibility vocabulary for the autonomous queue (stricter than the DWE
+# ``EligibilityStatus`` — adds ``HUMAN_ONBOARDING_REQUIRED`` for sources
+# whose account/registration the system cannot create, per
+# ``task_classifier._ONBOARDING_GATED``). ``INELIGIBLE`` and
+# ``HUMAN_ONBOARDING_REQUIRED`` never reach the ranked queue: a high
+# autonomy/reward score must never make them executable.
+
+ELIGIBILITY_FULLY_ELIGIBLE = "FULLY_ELIGIBLE"
+ELIGIBILITY_CONDITIONAL = "CONDITIONAL"
+ELIGIBILITY_UNKNOWN = "UNKNOWN"
+ELIGIBILITY_INELIGIBLE = "INELIGIBLE"
+ELIGIBILITY_ONBOARDING = "HUMAN_ONBOARDING_REQUIRED"
+
+# Worst-wins merge order: lower rank = harder blocker.
+_ELIGIBILITY_RANK = {
+    ELIGIBILITY_INELIGIBLE: 0,
+    ELIGIBILITY_ONBOARDING: 0,
+    ELIGIBILITY_UNKNOWN: 1,
+    ELIGIBILITY_CONDITIONAL: 2,
+    ELIGIBILITY_FULLY_ELIGIBLE: 3,
+}
+
+# Ranking-only nudge: better-evidenced eligibility ranks slightly higher.
+# This is a heuristic ordering factor, never an eligibility upgrade.
+_ELIGIBILITY_SORT_FACTOR = {
+    ELIGIBILITY_FULLY_ELIGIBLE: 1.0,
+    ELIGIBILITY_CONDITIONAL: 0.85,
+    ELIGIBILITY_UNKNOWN: 0.7,
+}
+
+# Extra negative signal for winner-take-all bounties: merged/closed
+# competing PRs or an already-resolved issue halve the EV proxy on top of
+# the open-PR penalty.
+_CLOSED_SIGNAL_FACTOR = 0.5
+
+
+def _worse_eligibility(current: str, candidate: str) -> str:
+    return candidate if _ELIGIBILITY_RANK[candidate] < _ELIGIBILITY_RANK[current] else current
+
+
+def _report_eligibility_status(opp: LiveOpportunity) -> str:
+    """Stored/catalog eligibility report → queue vocabulary string."""
+    status = _eligibility_status_from_report((opp.raw or {}).get("eligibility"))
+    return str(getattr(status, "value", status) or ELIGIBILITY_UNKNOWN)
+
+
+def _catalog_eligibility(opp: LiveOpportunity, catalog: dict[str, Any] | None) -> tuple[str, list[str]]:
+    """Derive eligibility evidence from source-catalog fields.
+
+    Uses ``argentina_ok`` / ``payment_methods`` / ``PAYMENT_FALLBACKS``
+    plus barrier dimensions. ``argentina_ok=None`` stays UNKNOWN — catalog
+    defaults are never promoted to verified eligibility.
+    """
+    if not catalog:
+        return ELIGIBILITY_UNKNOWN, []
+    src = _match_source(opp, catalog)
+    if src is None:
+        return ELIGIBILITY_UNKNOWN, ["no_catalog_match"]
+
+    reasons: list[str] = []
+    worst = ELIGIBILITY_FULLY_ELIGIBLE
+    ar = getattr(src, "argentina_ok", None)
+    payment_methods = str(getattr(src, "payment_methods", "") or "")
+    try:
+        from cores.opportunity.sources_expansion import PAYMENT_FALLBACKS
+
+        has_fallback = bool(PAYMENT_FALLBACKS.get(str(getattr(src, "name", "")).strip().lower()))
+    except Exception:
+        has_fallback = False
+
+    if ar is False and not payment_methods and not has_fallback:
+        # Verified-restricted source with no reachable payout rail.
+        worst = _worse_eligibility(worst, ELIGIBILITY_INELIGIBLE)
+        reasons.append("no_argentina_payout_path")
+    elif ar is None and not payment_methods and not has_fallback:
+        # No Argentina evidence at all — stays UNKNOWN, never promoted.
+        worst = _worse_eligibility(worst, ELIGIBILITY_UNKNOWN)
+        reasons.append("argentina_compatibility_unknown")
+    else:
+        # A payout path is listed (argentina_ok, payment_methods or a
+        # documented fallback). Catalog evidence alone never proves
+        # FULLY_ELIGIBLE — ``queue_eligibility`` still requires a fully
+        # resolved stored report — but it does not downgrade either.
+        reasons.append("payout_path_catalog")
+
+    for dim, label in (
+        ("requires_interview", "requires_interview"),
+        ("requires_experience", "requires_experience"),
+        ("requires_portfolio", "requires_portfolio"),
+        ("requires_assessment", "requires_assessment"),
+        ("requires_account", "requires_account"),
+    ):
+        if getattr(src, dim, None) is True:
+            worst = _worse_eligibility(worst, ELIGIBILITY_CONDITIONAL)
+            reasons.append(label)
+
+    return worst, reasons
+
+
+def queue_eligibility(
+    opp: LiveOpportunity,
+    meta: dict[str, Any],
+    catalog: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Map a live opportunity onto the V5 queue-eligibility vocabulary.
+
+    Combines classifier metadata (``queue_category``, ``onboarding_required``),
+    the stored eligibility report (``raw["eligibility"]``), and source-catalog
+    fields. Worst evidence wins; UNKNOWN is never promoted.
+    """
+    qcat = str(meta.get("queue_category") or "UNKNOWN")
+    kind = str(meta.get("kind") or "unknown")
+    reasons: list[str] = []
+
+    if qcat == "INELIGIBLE" or kind == "out_of_scope" or meta.get("in_scope") is False:
+        return {"status": ELIGIBILITY_INELIGIBLE, "reasons": ["out_of_scope_or_ineligible"]}
+    if qcat == "HUMAN_ONBOARDING_REQUIRED" or meta.get("onboarding_required"):
+        return {
+            "status": ELIGIBILITY_ONBOARDING,
+            "reasons": ["platform_registration_or_invite_required"],
+        }
+
+    # Classifier-implied floor.
+    if qcat == "NEEDS_EXTERNAL_ACCESS":
+        worst = ELIGIBILITY_CONDITIONAL
+        reasons.append("needs_external_access")
+    elif qcat in ("UNKNOWN", "BLOCKED") or kind == "unknown":
+        worst = ELIGIBILITY_UNKNOWN
+        reasons.append("unclassified_or_blocked")
+    else:
+        worst = ELIGIBILITY_FULLY_ELIGIBLE
+
+    # Stored eligibility report (UNKNOWN never promotes). A CONDITIONAL
+    # report is the ceiling ``_eligibility_status_from_report`` can emit;
+    # when it is fully resolved AND requires no account, it is treated as
+    # FULLY_ELIGIBLE evidence for queue ranking (still gated below).
+    report = (opp.raw or {}).get("eligibility")
+    report_status = _report_eligibility_status(opp)
+    fully_evidence = bool(
+        isinstance(report, dict)
+        and report.get("evidence") not in (None, "", "no_catalog_match")
+        and report.get("argentina_compatible") == "yes"
+        and report.get("payment_method") in ("platform_supported", "fallback_available")
+        and report.get("requires_account") == "no"
+        and "no_argentina_path" not in (report.get("blockers") or [])
+    )
+    if report_status == ELIGIBILITY_CONDITIONAL and fully_evidence:
+        reasons.append("eligibility_report:resolved_no_account")
+    else:
+        worst = _worse_eligibility(worst, report_status)
+        if report_status != ELIGIBILITY_FULLY_ELIGIBLE:
+            reasons.append(f"eligibility_report:{report_status.lower()}")
+
+    # Source-catalog evidence (argentina_ok / payment_methods / fallbacks).
+    cat_status, cat_reasons = _catalog_eligibility(opp, catalog)
+    worst = _worse_eligibility(worst, cat_status)
+    reasons.extend(cat_reasons)
+
+    # FULLY_ELIGIBLE is only reachable when every evidence layer resolved
+    # cleanly: autonomous-ready kind, fully resolved report with no
+    # account requirement, Argentina-compatible payout path, and no
+    # catalog or classifier blocker.
+    if worst == ELIGIBILITY_FULLY_ELIGIBLE and not (qcat == "AUTONOMOUS_READY" and fully_evidence):
+        worst = ELIGIBILITY_CONDITIONAL
+        reasons.append("account_or_payment_verification_pending")
+
+    return {"status": worst, "reasons": reasons}
+
+
+def _competition_signals(opp: LiveOpportunity) -> dict[str, Any]:
+    """Extract competition signals from stored raw metadata.
+
+    Sources (first checked wins): ``raw["competition"]``,
+    ``raw["estimate"]["competition"]``, ``raw["execution"]["estimate"]
+    ["competition"]`` — the shape written by ``_fetch_competing_prs`` in
+    ``prepare_execution``. Top-level raw counters are a fallback.
+    """
+    raw = opp.raw or {}
+    comp: dict[str, Any] = {}
+    for container in (
+        raw.get("competition"),
+        (raw.get("estimate") or {}).get("competition"),
+        ((raw.get("execution") or {}).get("estimate") or {}).get("competition"),
+    ):
+        if isinstance(container, dict) and container.get("checked"):
+            comp = container
+            break
+    if not comp:
+        comp = raw.get("competition") if isinstance(raw.get("competition"), dict) else {}
+
+    def _num(key: str) -> int:
+        for src in (comp, raw):
+            v = src.get(key) if isinstance(src, dict) else None
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                return int(v)
+        return 0
+
+    issue_state = str(comp.get("issue_state") or comp.get("state") or raw.get("issue_state") or "").lower()
+    resolved = bool(
+        comp.get("resolved")
+        or comp.get("merged")
+        or issue_state in ("closed", "resolved", "merged", "completed")
+    )
+    return {
+        "checked": bool(comp.get("checked")),
+        "open_prs": _num("open_prs"),
+        "closed_prs": _num("closed_prs"),
+        "merged_prs": _num("merged_prs"),
+        "resolved": resolved,
+        "issue_state": issue_state or None,
+    }
+
+
+def _competition_multiplier(kind: str, signals: dict[str, Any]) -> tuple[float, dict[str, Any]]:
+    """EV-proxy penalty for winner-take-all bounty competition.
+
+    Progressive decay with ``open_prs`` (``1/(1+n)``); closed/merged PRs
+    and resolved issues are stronger negative signals (extra halving).
+    Audit contests are a shared prize-pool model — PR counts do not
+    apply and are never penalized here.
+    """
+    if kind == "audit_contest":
+        return 1.0, {"applied": False, "reason": "audit_contest_prize_pool_model"}
+    open_prs = int(signals.get("open_prs") or 0)
+    closed_prs = int(signals.get("closed_prs") or 0)
+    merged_prs = int(signals.get("merged_prs") or 0)
+    resolved = bool(signals.get("resolved"))
+    if open_prs <= 0 and closed_prs <= 0 and merged_prs <= 0 and not resolved:
+        return 1.0, {"applied": False}
+    mult = 1.0 / (1.0 + open_prs) if open_prs > 0 else 1.0
+    if closed_prs > 0 or merged_prs > 0 or resolved:
+        mult *= _CLOSED_SIGNAL_FACTOR
+    return max(0.05, round(mult, 4)), {
+        "applied": True,
+        "open_prs": open_prs,
+        "closed_prs": closed_prs,
+        "merged_prs": merged_prs,
+        "resolved": resolved,
+        "multiplier": max(0.05, round(mult, 4)),
+    }
+
+
+def _audit_contest_economics(opp: LiveOpportunity, kind: str) -> dict[str, Any] | None:
+    """Surface the audit-contest economics block for queue entries.
+
+    Prefers the block persisted by ``prepare_execution``
+    (``raw.execution.estimate.economics`` / ``raw.estimate.economics`` /
+    ``raw.economics``). When absent, emits a minimal honest block: the
+    advertised reward is the TOTAL prize pool — never an individual
+    reward — and EV stays ``EV_UNKNOWN`` without grounded probabilities.
+    """
+    if kind != "audit_contest":
+        return None
+    raw = opp.raw or {}
+    est = ((raw.get("execution") or {}).get("estimate") or raw.get("estimate") or {})
+    econ = est.get("economics") or raw.get("economics")
+    if isinstance(econ, dict) and econ:
+        return econ
+    pool = opp.reward if isinstance(opp.reward, (int, float)) and opp.reward > 0 else est.get("effective_reward_usd")
+    return {
+        "kind": "AUDIT_CONTEST",
+        "total_prize_pool_usd": pool,
+        "individual_reward_range_usd": None,
+        "entry_fee_usd": None,
+        "entry_fee_currency": None,
+        "estimated_execution_cost_usd": None,
+        "payout_cost_usd": None,
+        "eligibility": "UNKNOWN",
+        "competition_level": "UNKNOWN",
+        "effort_estimate": est.get("estimated_effort_hours"),
+        "autonomy_score": None,
+        "ev_status": "EV_UNKNOWN",
+        "note": "prize pool is shared across all valid findings; never treat as individual expected reward",
+    }
+
+
+def autonomous_task_queue(
+    limit: int = 50,
+    store: LiveStore | None = None,
+    include_plans: bool = True,
+) -> dict[str, Any]:
+    """Semi-automatic work queue: opportunities OWNEX can execute end-to-end.
+
+    Classifies every stored opportunity (``task_classifier``), keeps only
+    in-scope kinds with sufficient autonomy (OSS issue bounties and audit
+    contests — cloneable repo or downloadable scope, internal test
+    verification), and returns them ranked by autonomy_score then
+    advertised reward. Each entry carries a detailed execution plan; the
+    human only validates and submits. Out-of-scope kinds (sponsorships,
+    freelance, employment) and program listings are excluded from the
+    queue but counted in ``summary``.
+
+    V4.2/V5 additions (additive fields only):
+    - ``eligibility`` gate BEFORE ranking: each candidate is mapped to
+      FULLY_ELIGIBLE / CONDITIONAL / UNKNOWN / INELIGIBLE /
+      HUMAN_ONBOARDING_REQUIRED from classifier metadata + the stored
+      eligibility report + source-catalog fields. INELIGIBLE and
+      HUMAN_ONBOARDING_REQUIRED never enter the ranked queue.
+    - Competition-aware ranking: winner-take-all bounties with competing
+      open PRs (or closed/merged PRs / resolved issues in stored
+      metadata) get a progressive EV-proxy penalty. Audit contests are
+      exempt — their economics are a shared prize pool, not per-PR.
+    - ``economics`` is surfaced on audit_contest entries when available
+      (``total_prize_pool_usd`` is never an individual reward;
+      ``ev_status`` stays ``EV_UNKNOWN``).
+    """
+    from cores.opportunity.task_classifier import build_plan, classify, is_autonomous
+
+    store = store or LiveStore()
+    items = [
+        opp
+        for opp in store.all()
+        if opp.status in ("discovered", "eligibility_checked", "ready")
+    ]
+    catalog = _catalog_index()
+    classified: list[dict[str, Any]] = []
+    excluded_eligibility: dict[str, int] = {}
+    summary: dict[str, int] = {}
+    for opp in items:
+        meta = classify(opp)
+        kind = meta["kind"]
+        qcat = meta.get("queue_category", "UNKNOWN")
+        summary[qcat] = summary.get(qcat, 0) + 1
+        if not is_autonomous(meta):
+            continue
+        # Eligibility gate BEFORE ranking — a high score must never make
+        # an ineligible or onboarding-gated source executable.
+        elig = queue_eligibility(opp, meta, catalog)
+        if elig["status"] in (ELIGIBILITY_INELIGIBLE, ELIGIBILITY_ONBOARDING):
+            excluded_eligibility[elig["status"]] = excluded_eligibility.get(elig["status"], 0) + 1
+            continue
+        signals = _competition_signals(opp)
+        comp_mult, comp_detail = _competition_multiplier(kind, signals)
+        entry: dict[str, Any] = {
+            "key": opp.dedup_key(),
+            "title": opp.title,
+            "platform": opp.platform,
+            "url": opp.url,
+            "reward": opp.reward,
+            "currency": opp.currency,
+            "status": opp.status,
+            "kind": kind,
+            "reward_class": meta.get("reward_class"),
+            "reward_basis": meta["reward_basis"],
+            "autonomy_score": meta["autonomy_score"],
+            "queue_category": qcat,
+            "eligibility": elig["status"],
+            "eligibility_reasons": elig["reasons"],
+            "competition": comp_detail,
+        }
+        econ = _audit_contest_economics(opp, kind)
+        if econ is not None:
+            entry["economics"] = econ
+        if include_plans:
+            entry["plan"] = build_plan(opp, meta)
+        reward_ev = meta["autonomy_score"] * max(float(opp.reward or 0.0), 0.0)
+        entry["rank_score"] = round(
+            reward_ev
+            * _ELIGIBILITY_SORT_FACTOR.get(elig["status"], 0.7)
+            * comp_mult,
+            4,
+        )
+        classified.append(entry)
+
+    # EV-aware ranking (V3 §3.1/§9): autonomy_score × advertised reward is
+    # a crude expected-value proxy until calibrated acceptance
+    # probabilities exist. Reward=0 sinks to the bottom; the note field
+    # keeps the honesty contract (advertised ≠ verified income).
+    # V5: eligibility factor + competition penalty applied pre-ranking.
+    classified.sort(key=lambda e: e["rank_score"], reverse=True)
+    return {
+        "queue": classified[:limit],
+        "total_candidates": len(classified),
+        "summary_by_kind": summary,
+        "excluded_by_eligibility": excluded_eligibility,
+        "note": (
+            "reward is advertised, never confirmed income; reward_basis "
+            "program_max_payout means the figure is the program ceiling, "
+            "not a task amount; audit_contest economics.total_prize_pool_usd "
+            "is a shared pool, never an individual reward (ev_status "
+            "EV_UNKNOWN until grounded probabilities exist)"
+        ),
+    }
+
+
 # --- Bridge into the canonical Work Bank (DWE Opportunity) ---
 
 _PLATFORM_MAP = {
@@ -463,11 +862,43 @@ _EMPLOYMENT_MAP = {
 }
 
 
+_ELIGIBILITY_DIMS = (
+    "argentina_compatible",
+    "payment_method",
+    "requires_account",
+    "requires_interview",
+    "requires_experience",
+    "requires_portfolio",
+    "requires_assessment",
+)
+
+
+def _eligibility_status_from_report(report: dict[str, Any] | None):
+    """Map a catalog eligibility report to ``EligibilityStatus``.
+
+    Conservative by contract: catalog-level evidence can never produce
+    FULLY_ELIGIBLE (that requires account-level verification). Unknown
+    dimensions keep the status UNKNOWN; a hard blocker is INELIGIBLE;
+    fully resolved dimensions without blockers are CONDITIONAL.
+    """
+    from cores.direct_work_engine.models import EligibilityStatus
+
+    if not report or report.get("evidence") == "no_catalog_match":
+        return EligibilityStatus.UNKNOWN
+    if "no_argentina_path" in (report.get("blockers") or []):
+        return EligibilityStatus.INELIGIBLE
+    dims = [report.get(dim) for dim in _ELIGIBILITY_DIMS]
+    if any(dim in (None, "unknown") for dim in dims):
+        return EligibilityStatus.UNKNOWN
+    return EligibilityStatus.CONDITIONAL
+
+
 def to_dwe_opportunity(opp: LiveOpportunity):
     """Convert a fetch-confirmed live opportunity into the canonical DWE
     ``Opportunity`` so Work Bank's real ZeroBarrierScorer/StrictFilter decide
     readiness — no invented eligibility."""
     from cores.direct_work_engine.models import (
+        CompensationType,
         DifficultyLevel,
         EmploymentType,
         ExperienceLevel,
@@ -494,6 +925,19 @@ def to_dwe_opportunity(opp: LiveOpportunity):
         employment = EmploymentType(emp_key)
     except ValueError:
         employment = EmploymentType.CONTRACT
+
+    # The sanitizer flattens employment_type to "contract" for non-forge
+    # sources; bounty-platform categories are bounty work by definition.
+    # Reward>0 on a bounty shape is BOUNTY_REWARD compensation evidence;
+    # reward==0 stays UNKNOWN — never promoted to proven payment.
+    if cat_key in _BOUNTY_LIKE_CATEGORIES and emp_key == "contract":
+        emp_key = "bounty"
+        employment = EmploymentType.BOUNTY
+    comp_type = (
+        CompensationType.BOUNTY_REWARD
+        if opp.reward > 0 and emp_key == "bounty"
+        else CompensationType.UNKNOWN
+    )
 
     pay_method = (
         PaymentMethod.PLATFORM_CREDIT
@@ -522,8 +966,12 @@ def to_dwe_opportunity(opp: LiveOpportunity):
         estimated_time_hours=opp.effort_hours,
         experience_required=ExperienceLevel.NONE,
         employment_type=employment,
+        compensation_type=comp_type,
+        eligibility_status=_eligibility_status_from_report((opp.raw or {}).get("eligibility")),
         technology_tags=opp.tags,
-        payment_proven=opp.reward > 0,
+        # Advertised reward is never proven payment (Phase A truth rule):
+        # listings show a published amount, not a verified payout.
+        payment_proven=False,
         accepts_beginner=True,
         accepts_freelancers=True,
         accepts_individuals=True,
@@ -791,6 +1239,10 @@ async def scheduled_live_scan() -> dict[str, Any]:
         report["ethics_screen"] = screen_store()
         elig = run_eligibility_check()
         report["eligibility"] = elig
+        # Bridge the scan→work gap: scored live items must reach WorkBank
+        # automatically — promotion was manual-API-only and starved the
+        # pipeline (V6.1 audit: 0 ready_to_deliver items ever produced).
+        report["workbank_promotion"] = promote_live_to_workbank()
         return report
     except Exception as exc:  # pragma: no cover - scheduler safety
         logger.exception("scheduled_live_scan failed")
@@ -1001,6 +1453,143 @@ async def _fetch_github_repo(repo: str) -> dict[str, Any] | None:
         return {"error": str(exc), "repo": repo}
 
 
+_GITHUB_TIMELINE_RE = re.compile(r"github\.com/([^/]+/[^/]+)/issues/(\d+)", re.I)
+
+
+async def _fetch_competing_prs(url: str) -> dict[str, Any]:
+    """Count open PRs cross-referencing a GitHub issue (bounty competition).
+
+    Winner-take-all bounty platforms (IssueHunt, Algora) lose EV when
+    several PRs already compete — V4 requires checking before investing
+    agent execution time. Returns counts only; never raises.
+    """
+    m = _GITHUB_TIMELINE_RE.search(url or "")
+    if not m:
+        return {"checked": False}
+    repo, number = m.group(1), m.group(2)
+    try:
+        import httpx
+
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(
+                f"https://api.github.com/repos/{repo}/issues/{number}/timeline",
+                headers={
+                    "Accept": "application/vnd.github.mockingbird-preview+json",
+                    "User-Agent": "OWNEX-bounty-discovery/1.0",
+                },
+                params={"per_page": 100},
+            )
+        if resp.status_code != 200:
+            return {"checked": False, "error": f"HTTP {resp.status_code}"}
+        events = resp.json() if isinstance(resp.json(), list) else []
+        open_prs = closed_prs = 0
+        for e in events:
+            if e.get("event") != "cross-referenced":
+                continue
+            src = (e.get("source") or {}).get("issue") or {}
+            if not src.get("pull_request"):
+                continue
+            if src.get("state") == "open":
+                open_prs += 1
+            else:
+                closed_prs += 1
+        return {
+            "checked": True,
+            "open_prs": open_prs,
+            "closed_prs": closed_prs,
+            "competition": "high" if open_prs >= 3 else "medium" if open_prs >= 1 else "low",
+        }
+    except Exception as exc:
+        logger.warning("competing PR check failed for %s: %s", url, exc)
+        return {"checked": False, "error": str(exc)}
+
+
+_CONTEST_REPO_RE = re.compile(r"Repository:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", re.I)
+_CONTEST_COMMIT_RE = re.compile(r"Commit:\s*([0-9a-f]{40})", re.I)
+
+
+async def _fetch_contest_scope(url: str) -> dict[str, Any]:
+    """Extract repository + pinned commit from a contest page (Cantina etc.).
+
+    Returns ``{repo, commit, scope_text}`` or ``{error}``. Read-only GET;
+    never raises.
+    """
+    try:
+        import httpx
+
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+            resp = await client.get(url, headers={"User-Agent": "OWNEX-audit-prep/1.0"})
+        if resp.status_code != 200:
+            return {"error": f"HTTP {resp.status_code}"}
+        text = re.sub(r"<[^>]+>", " ", resp.text)
+        text = re.sub(r"\s+", " ", text)
+        repo_m = _CONTEST_REPO_RE.search(text)
+        commit_m = _CONTEST_COMMIT_RE.search(text)
+        if not repo_m or not commit_m:
+            return {"error": "scope fields not found on page"}
+        scope_m = re.search(r"Files / directories in scope:([^|]{0,300})", text, re.I)
+        # Entry fee (e.g. Cantina "$30 USDC one-time"): parsed, never paid.
+        fee_m = re.search(r"\$\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*(USDC|USD|USDT)", text, re.I)
+        return {
+            "repo": repo_m.group(1),
+            "commit": commit_m.group(1),
+            "scope_text": (scope_m.group(1).strip() if scope_m else ""),
+            "entry_fee_usd": float(fee_m.group(1).replace(",", "")) if fee_m else None,
+            "entry_fee_currency": fee_m.group(2).upper() if fee_m else None,
+            "page_url": url,
+        }
+    except Exception as exc:
+        logger.warning("contest scope fetch failed for %s: %s", url, exc)
+        return {"error": str(exc)}
+
+
+async def _clone_at_commit(repo: str, commit: str, dest: Path, timeout: int = 300) -> dict[str, Any]:
+    """Clone a public repo and checkout an exact commit (audit scope).
+
+    Never overwrites an existing non-empty dest. Verifies HEAD matches
+    the requested commit — evidence, not assumption.
+    """
+    import asyncio
+
+    if dest.exists() and any(dest.iterdir()):
+        return {"cloned": True, "path": str(dest), "note": "already present"}
+    dest.mkdir(parents=True, exist_ok=True)
+    clone_url = f"https://github.com/{repo}.git"
+    proc = await asyncio.create_subprocess_exec(
+        "git", "clone", clone_url, str(dest),
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+    except TimeoutError:
+        proc.kill()
+        return {"cloned": False, "error": f"clone timeout after {timeout}s"}
+    if proc.returncode != 0:
+        return {"cloned": False, "error": (stderr or b"").decode(errors="replace")[:300]}
+
+    proc = await asyncio.create_subprocess_exec(
+        "git", "-C", str(dest), "checkout", commit,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await asyncio.wait_for(proc.communicate(), timeout=60)
+    if proc.returncode != 0:
+        return {"cloned": False, "error": f"checkout failed: {(stderr or b'').decode(errors='replace')[:300]}"}
+
+    proc = await asyncio.create_subprocess_exec(
+        "git", "-C", str(dest), "rev-parse", "HEAD",
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+    )
+    out, _ = await proc.communicate()
+    head = (out or b"").decode().strip()
+    return {
+        "cloned": head == commit,
+        "path": str(dest),
+        "head": head,
+        "expected_commit": commit,
+        "error": None if head == commit else f"HEAD mismatch: {head}",
+    }
+
+
 async def _clone_repo(clone_url: str, dest: Path, timeout: int = 120) -> dict[str, Any]:
     """Shallow-clone a public repo into the workspace (read-only prep step).
 
@@ -1062,6 +1651,17 @@ async def prepare_execution(
         store.save()
         return {"error": "ethics_screen", "matched": reasons}
 
+    from cores.opportunity.task_classifier import classify as _classify_task
+
+    task_kind = _classify_task(opp)["kind"]
+    if task_kind == "out_of_scope":
+        return {
+            "error": "out_of_scope",
+            "key": opportunity_key,
+            "kind": task_kind,
+            "detail": "Sponsorships/freelance/employment are outside the Income Engine scope",
+        }
+
     ws_root = Path(workspaces_dir) if workspaces_dir else _default_workspaces_dir()
     ws_dir = ws_root / opportunity_key.replace(":", "_").replace("/", "_")
     ws_dir.mkdir(parents=True, exist_ok=True)
@@ -1078,12 +1678,54 @@ async def prepare_execution(
             evidence["github_repo"] = repo_info
     estimate = estimate_task(opp, issue)
 
+    # Bounty competition check — open PRs already targeting the same issue.
+    competing = await _fetch_competing_prs(opp.url)
+    if competing.get("checked"):
+        estimate["competition"] = competing
+        estimate["note"] += (
+            f"; {competing['open_prs']} open competing PR(s) — "
+            "winner-take-all platforms lose EV under high competition"
+        )
+
     # Assisted execution step 1: shallow-clone the target repo so the
     # executor/human works on real code, not just metadata.
     clone_result: dict[str, Any] | None = None
     if clone and repo_info and repo_info.get("clone_url") and not repo_info.get("archived"):
         clone_result = await _clone_repo(repo_info["clone_url"], ws_dir / "repo")
         evidence["clone"] = clone_result
+
+    # Audit contests: scope lives on the contest page, not a GitHub issue —
+    # fetch repository + pinned commit and clone at that exact commit.
+    contest_scope: dict[str, Any] | None = None
+    if task_kind == "audit_contest" and clone:
+        contest_scope = await _fetch_contest_scope(opp.url)
+        evidence["contest_scope"] = contest_scope
+        if contest_scope.get("repo") and contest_scope.get("commit"):
+            scope_clone = await _clone_at_commit(
+                contest_scope["repo"], contest_scope["commit"], ws_dir / "repo"
+            )
+            evidence["clone"] = scope_clone
+            clone_result = scope_clone
+        estimate["scope"] = contest_scope
+        # ETAPA 8 (V4.3): prize pool is NOT an individual reward. Without
+        # grounded win/acceptance probabilities EV stays UNKNOWN — the pool
+        # only ranks relative attractiveness, never expected payout.
+        pool = estimate.get("effective_reward_usd") or opp.reward
+        estimate["economics"] = {
+            "kind": "AUDIT_CONTEST",
+            "total_prize_pool_usd": pool,
+            "individual_reward_range_usd": None,
+            "entry_fee_usd": contest_scope.get("entry_fee_usd"),
+            "entry_fee_currency": contest_scope.get("entry_fee_currency"),
+            "estimated_execution_cost_usd": None,
+            "payout_cost_usd": None,
+            "eligibility": "HUMAN_ONBOARDING_REQUIRED" if contest_scope.get("entry_fee_usd") else "UNKNOWN",
+            "competition_level": "UNKNOWN",
+            "effort_estimate": estimate.get("estimated_effort_hours"),
+            "autonomy_score": None,
+            "ev_status": "EV_UNKNOWN",
+            "note": "prize pool is shared across all valid findings; never treat as individual expected reward",
+        }
 
     # Evidence pack — everything the executor/human needs, persisted.
     (ws_dir / "opportunity.json").write_text(__import__("json").dumps({**opp.to_dict(), "raw_keys": list(opp.raw.keys())}, indent=2, default=str))
@@ -1147,19 +1789,21 @@ async def prepare_execution(
         "",
     ]
     (ws_dir / "ISSUE.md").write_text("\n".join(lines))
+    # Detailed per-kind execution plan (task_classifier): OWNEX-owned steps
+    # vs human touchpoints — the semi-automatic cycle contract.
+    from cores.opportunity.task_classifier import build_plan, classify
+
+    task_meta = classify(opp)
+    detailed_plan = build_plan(opp, task_meta)
     (ws_dir / "PLAN.md").write_text(
         __import__("json").dumps(
             {
                 "estimate": estimate,
-                "steps": [
-                    "clone_or_access",
-                    "reproduce",
-                    "implement",
-                    "test",
-                    "prepare_delivery",
-                    "human_approval",
-                    "submit",
-                ],
+                "kind": task_meta["kind"],
+                "reward_basis": task_meta["reward_basis"],
+                "autonomy_score": task_meta["autonomy_score"],
+                "human_touchpoints": detailed_plan["human_touchpoints"],
+                "steps": detailed_plan["steps"],
             },
             indent=2,
         )
@@ -1172,6 +1816,9 @@ async def prepare_execution(
         "evidence": evidence,
         "estimate": estimate,
         "clone": clone_result,
+        "task_kind": task_meta["kind"],
+        "reward_basis": task_meta["reward_basis"],
+        "detailed_plan": detailed_plan,
         "approval_required": True,
         "approval": {"approved": False},
     }
@@ -1184,6 +1831,8 @@ async def prepare_execution(
         "clone": clone_result,
         "github_issue": issue,
         "github_repo": repo_info,
+        "task_kind": task_meta["kind"],
+        "detailed_plan": detailed_plan,
         "approval_required": True,
     }
 
@@ -1274,9 +1923,21 @@ EXTERNAL_TRANSITIONS: dict[str, set[str]] = {
     "in_progress": {"submitted", "rejected", "expired"},
     "submitted": {"accepted", "rejected", "expired"},
     "accepted": {"paid"},
+    "paid": {"withdrawn"},
     "ready": {"in_progress", "rejected", "expired"},
     "eligibility_checked": {"ready", "in_progress", "rejected", "expired"},
     "discovered": {"in_progress", "rejected", "expired"},
+}
+
+# External status → canonical payment lifecycle state (V5.2).
+# ``paid``/``withdrawn`` are resolved dynamically: they land on
+# ``paid_verified``/``withdrawn_verified`` only when the method-specific
+# evidence verifier passes, otherwise ``pending`` (paid claim unverified)
+# or stay ``paid_verified`` (withdrawal claim unverified).
+_EXTERNAL_STATIC_PAYMENT_STATE = {
+    "accepted": "awarded",
+    "rejected": "rejected",
+    "expired": "expired",
 }
 
 
@@ -1290,17 +1951,24 @@ def record_external_status(
 ) -> dict[str, Any]:
     """Record an externally-observed lifecycle transition.
 
-    ``submitted``/``accepted``/``paid``/``rejected`` (external) require
-    non-empty ``evidence`` — e.g. ``{"url": "...", "external_id": "..."}``
-    or ``{"api_response": {...}}``. A transition to ``paid`` additionally
-    requires evidence AND mirrors into the Revenue Ledger ``paid`` bucket
-    (which itself refuses evidence-free entries).
+    ``submitted``/``accepted``/``paid``/``withdrawn``/``rejected``
+    (external) require non-empty ``evidence`` — e.g.
+    ``{"url": "...", "external_id": "..."}`` or ``{"api_response": {...}}``.
+
+    V5.2 payment-state model: ``paid``/``withdrawn`` claims are routed
+    through the method-specific evidence verifiers in
+    ``cores.opportunity.payment_evidence`` (keyed by ``payout_method`` /
+    ``payment_method`` inside evidence). Only a ``VERIFIED`` verdict moves
+    ``payment_state`` to ``paid_verified``/``withdrawn_verified`` and only
+    then does the amount reach the Revenue Ledger ``paid`` bucket and emit
+    ``PAYMENT_CONFIRMED``. Anything else stays ``pending`` — an estimate,
+    never income.
     """
     store = store or LiveStore()
     opp = store._items.get(opportunity_key)
     if opp is None:
         return {"error": f"unknown opportunity: {opportunity_key}"}
-    if status not in {"submitted", "accepted", "rejected", "paid", "expired"}:
+    if status not in {"submitted", "accepted", "rejected", "paid", "withdrawn", "expired"}:
         return {"error": f"invalid external status: {status}"}
     if not evidence:
         return {"error": "external status requires evidence", "status": status}
@@ -1310,51 +1978,147 @@ def record_external_status(
             "error": f"invalid transition {opp.status} → {status}",
             "allowed": sorted(allowed),
         }
+
+    # Resolve the claimed amount + run method-specific verification BEFORE
+    # mutating state, so the recorded payment_state is honest.
+    amount_source = None
+    paid_amount = None
+    paid_currency = None
+    verification = None
+    verified = False
+    if status in ("paid", "withdrawn"):
+        paid_amount = amount
+        if paid_amount is None and isinstance(evidence.get("amount"), (int, float)):
+            paid_amount = float(evidence["amount"])
+        if paid_amount is not None:
+            amount_source = "explicit"
+        else:
+            paid_amount = opp.reward if isinstance(opp.reward, (int, float)) else 0.0
+            amount_source = "advertised_fallback"
+        paid_currency = currency or opp.currency or "USD"
+        try:
+            from cores.opportunity.payment_evidence import verify_payment_evidence
+
+            verification = verify_payment_evidence(
+                evidence.get("payout_method") or evidence.get("payment_method"),
+                evidence,
+                amount=float(paid_amount) if paid_amount else None,
+                currency=paid_currency,
+            )
+            verified = verification.verified
+        except Exception as exc:  # verifier failure must fail closed
+            logger.warning("payment evidence verification failed for %s: %s", opportunity_key, exc)
+            verified = False
+
+    # Canonical payment lifecycle mapping (V5.2). ``paid_verified`` — the
+    # income-recognition point — requires BOTH a verified payment event AND
+    # an explicit amount: an advertised-fallback amount stays ``pending``
+    # even when the payment itself verifies (V5.1 contract preserved).
+    income_confirmed = verified and amount_source == "explicit"
+    if status == "paid":
+        opp.payment_state = "paid_verified" if income_confirmed else "pending"
+    elif status == "withdrawn":
+        # Funds reaching the destination is treasury movement, not new
+        # income. Unverified withdrawal claim keeps paid_verified.
+        opp.payment_state = "withdrawn_verified" if verified else "paid_verified"
+    elif status in _EXTERNAL_STATIC_PAYMENT_STATE:
+        opp.payment_state = _EXTERNAL_STATIC_PAYMENT_STATE[status]
+    # "submitted" keeps the current payment_state (still advertised/awarded
+    # until the platform adjudicates).
+
     opp.status = status
     opp.raw.setdefault("external_events", []).append(
         {
             "status": status,
+            "payment_state": opp.payment_state,
             "evidence": evidence,
+            "verification": verification.to_dict() if verification else None,
             "recorded_at": datetime.now(UTC).isoformat(),
         }
     )
     store.save()
 
     ledger_note = None
-    amount_source = None
     if status == "paid":
         try:
             from cores.opportunity.revenue_ledger import RevenueLedger
 
-            # Paid amount: explicit param > evidence["amount"] > advertised
-            # reward. Advertised fallback is flagged — it is NOT confirmed
-            # income until the evidence itself states the amount.
-            paid_amount = amount
-            if paid_amount is None and isinstance(evidence.get("amount"), (int, float)):
-                paid_amount = float(evidence["amount"])
-            if paid_amount is not None:
-                amount_source = "explicit"
-            else:
-                paid_amount = opp.reward if isinstance(opp.reward, (int, float)) else 0.0
-                amount_source = "advertised_fallback"
-            paid_currency = currency or opp.currency or "USD"
+            # Paid bucket ONLY on the income-recognition point: verified
+            # evidence AND explicit amount. Advertised-fallback and
+            # unverified claims stay in ``pending`` (estimates, never
+            # income — V5.1 ``recorded_unverified_amount`` contract).
+            amount_bucket = "paid" if income_confirmed else "pending"
             res = RevenueLedger().record_amount(
                 f"live:{opportunity_key}",
-                "paid",
+                amount_bucket,
                 float(paid_amount),
                 currency=paid_currency,
                 evidence={**evidence, "amount_source": amount_source},
-                payout_method=evidence.get("payout_method"),
+                payout_method=evidence.get("payout_method") or evidence.get("payment_method"),
                 paid_at=evidence.get("paid_at"),
             )
-            ledger_note = "recorded" if "entry" in res else res.get("error")
+            ledger_note = (
+                "recorded" if "entry" in res and amount_bucket == "paid" and "error" not in res
+                else ("recorded_unverified_amount" if "entry" in res else res.get("error"))
+            )
         except Exception as exc:
             ledger_note = f"ledger_sync_failed: {exc}"
+
+    # Economic events (V4 §6 / V5.2): PAYMENT_CONFIRMED is emitted ONLY on
+    # transition INTO paid_verified — i.e. status "paid" with a VERIFIED
+    # verdict. advertised/awarded/pending claims never emit. CAPITAL_AVAILABLE
+    # is published only after the Revenue Ledger reconciled the paid bucket.
+    # Both are deduped by idempotency key and never move money. Failures are
+    # logged, never fatal to the recorded status.
+    events_note = None
+    if status == "paid":
+        if not income_confirmed:
+            events_note = (
+                "suppressed_unverified_amount"
+                if verified
+                else "suppressed_unverified_payment"
+            )
+        else:
+            try:
+                from cores.economy import events as eco_events
+                from cores.economy import orchestrator as eco_orchestrator
+
+                eco_events.emit_payment_confirmed(
+                    f"live:{opportunity_key}",
+                    float(paid_amount or 0.0),
+                    str(paid_currency or "USD"),
+                    evidence={
+                        **evidence,
+                        "amount_source": amount_source,
+                        "payment_state": opp.payment_state,
+                        "verification": verification.to_dict() if verification else None,
+                        "opportunity_key": opportunity_key,
+                    },
+                    idempotency_key=(
+                        f"live_paid:{opportunity_key}:{paid_amount}:{paid_currency}:"
+                        f"{evidence.get('tx') or evidence.get('receipt') or evidence.get('external_id') or ''}"
+                    ),
+                )
+                if ledger_note == "recorded":
+                    eco_orchestrator.publish_capital_event()
+                    events_note = "emitted"
+                else:
+                    events_note = "payment_confirmed_only_ledger_unreconciled"
+            except Exception as exc:
+                events_note = f"events_failed: {exc}"
+                logger.warning("economic event emission failed for %s: %s", opportunity_key, exc)
+    elif status == "withdrawn":
+        # WITHDRAWN_VERIFIED is treasury movement — income was already
+        # recognized at PAID_VERIFIED. No second PAYMENT_CONFIRMED.
+        events_note = "withdrawal_recorded_no_new_income"
     return {
         "key": opportunity_key,
         "status": status,
+        "payment_state": opp.payment_state,
+        "verified": verified if status in ("paid", "withdrawn") else None,
         "ledger": ledger_note,
         "amount_source": amount_source,
+        "events": events_note,
         "note": "external status recorded with evidence",
     }
 

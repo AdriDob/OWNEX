@@ -34,8 +34,12 @@ from typing import Any
 
 logger = logging.getLogger("orion.core.capabilities")
 
-# Default persistence path (overridable via env for tests)
-_DEFAULT_STORE = Path(os.environ.get("OWNEX_DATA_DIR", "data")) / "capabilities_registry.json"
+# Default persistence path (overridable via env for tests). Resolved lazily
+# at construction — freezing it at import escaped OWNEX_DATA_DIR isolation
+# whenever the module was imported before the env var was set.
+def _default_store() -> Path:
+    base = os.environ.get("OWNEX_DATA_DIR") or os.environ.get("CATEYE_DATA_DIR") or "data"
+    return Path(base) / "capabilities_registry.json"
 
 
 @dataclass
@@ -94,7 +98,7 @@ class CapabilityRegistry:
         self._entries: list[CapabilityEntry] = []
         self._index: dict[str, list[CapabilityEntry]] = {}
         self._lock = threading.Lock()
-        self._store_path = Path(store_path) if store_path else _DEFAULT_STORE
+        self._store_path = Path(store_path) if store_path else _default_store()
         self._dirty = False
         self._load()
 

@@ -20,6 +20,11 @@ class AlpacaAdapter:
         self._base_url = self._config.get("base_url", "https://paper-api.alpaca.markets")
         self._connected = False
 
+    def _is_live_endpoint(self) -> bool:
+        """Paper host is ``paper-api.alpaca.markets``; any other base_url is
+        treated as live (fail-closed) and requires a signed LIVE_ORDER grant."""
+        return "paper-api.alpaca.markets" not in self._base_url.lower()
+
     @property
     def name(self) -> str:
         return "alpaca"
@@ -180,6 +185,14 @@ class AlpacaAdapter:
         """
         if not self._connected:
             return {"status": "not_connected"}
+        if self._is_live_endpoint():
+            # Live endpoint (api.alpaca.markets or custom) — real money.
+            from cores.connections import permissions
+
+            try:
+                permissions.require_live_order("alpaca", {"symbol": symbol, "side": side, "quantity": qty})
+            except permissions.PermissionDeniedError as exc:
+                return {"status": "blocked", "error": str(exc)}
         try:
             import httpx
 
@@ -294,6 +307,19 @@ class IBKRAdapter:
         self._client_id = self._config.get("client_id", 1)
         self._connected = False
 
+    # TWS paper=7497 / live=7496; IB Gateway paper=4002 / live=4001.
+    _PAPER_PORTS = frozenset({7497, 4002})
+
+    def _is_live_port(self) -> bool:
+        """Paper unless config says ``paper: true`` or the port is a known
+        paper port; unknown/custom ports are treated as live (fail-closed)."""
+        if "paper" in self._config:
+            return not bool(self._config["paper"])
+        try:
+            return int(self._port) not in self._PAPER_PORTS
+        except (TypeError, ValueError):
+            return True
+
     @property
     def name(self) -> str:
         return "ibkr"
@@ -385,6 +411,13 @@ class IBKRAdapter:
         """Place a stock, option, or futures order via IBKR."""
         if not self._connected:
             return {"status": "not_connected"}
+        if self._is_live_port():
+            from cores.connections import permissions
+
+            try:
+                permissions.require_live_order("ibkr", {"symbol": symbol, "side": side, "quantity": qty})
+            except permissions.PermissionDeniedError as exc:
+                return {"status": "blocked", "error": str(exc)}
         try:
             from ib_insync import Contract, LimitOrder, MarketOrder
 

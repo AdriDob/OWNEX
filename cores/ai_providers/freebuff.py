@@ -100,6 +100,12 @@ class FreebuffTaskResult:
     tests_failed: int = 0
     rollback_available: bool = False
     risk_score: float = 0.0
+    autonomy_state: str = "blocked"
+    approval_required: bool = False
+    approval_task: str = ""
+    approval_workspace: str = ""
+    approval_provider: str = ""
+    approval_scope: dict = field(default_factory=dict)
 
 
 # ─── Provider Status ─────────────────────────────────────────────────
@@ -391,20 +397,52 @@ def execute_freebuff_task(request: FreebuffTaskRequest, config: FreebuffConfig) 
     # Check autonomy level
     autonomy = request.autonomy_level if request.autonomy_level is not None else config.autonomy_level
 
-    # Check risk level vs autonomy
+    # Autonomy level 0: Suggest only - don't execute
     if autonomy == 0:
         # Level 0: Suggest only - don't execute
         result.stderr = "BLOCKED: Autonomy level 0 - Freebuff suggestions only, no execution"
         result.risk_score = 1.0
         return result
 
-    # Level 1: Execute with confirmation
-    # Level 2: Execute low-risk tasks automatically
-    # Level 3: Execute + test + prepare commit
-    # Level 4: Full autonomous execution
+    # Autonomy level 1: WAIT FOR HUMAN APPROVAL
+    # This is the CRITICAL gate - no execution without explicit approval
+    if autonomy == 1:
+        result.stderr = None
+        result.risk_score = 0.0
+        result.autonomy_state = "waiting_human"
+        result.approval_required = True
+        result.approval_task = request.task
+        result.approval_workspace = request.workspace
+        result.approval_provider = "freebuff"
+        result.approval_scope = {
+            "files_affected": request.files_affected,
+            "risk_level": request.risk_level,
+            "network_allowed": request.network_allowed,
+            "secrets_present": request.secrets_present,
+        }
+        result.success = False
+        result.files_changed = 0
+        result.tests_passed = 0
+        result.tests_failed = 0
+        result.duration_ms = 0
+        result.diff = ""
+        result.rollback_available = False
+        return result
 
-    # For this integration, we'll use level 1 (confirmation) by default
-    # unless explicitly configured otherwise
+    # Level 2: Execute low-risk tasks automatically
+    if autonomy == 2 and request.risk_level == "LOW":
+        # Proceed to execution (will go through execute_freebuff_task checks)
+        pass
+
+    # Level 3: Execute + test + prepare commit
+    if autonomy == 3 and request.risk_level == "LOW":
+        # Proceed to execution with test preparation
+        pass
+
+    # Level 4: Full autonomous execution (subject to all safety checks)
+    if autonomy >= 4:
+        # Proceed to full execution
+        pass
 
     # ─── Git Safety Check ────────────────────────────────────────
 

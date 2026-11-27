@@ -43,6 +43,9 @@ import OneActionCard from '@/components/autopilot/OneActionCard.vue'
 import DailyDigest from '@/components/daily/DailyDigest.vue'
 import ErrorState from '@/components/shared/ErrorState.vue'
 import LoadingState from '@/components/ui/LoadingState.vue'
+import Card from '@/components/ui/Card.vue'
+import Badge from '@/components/ui/Badge.vue'
+import ProvenanceBadge from '@/components/ui/ProvenanceBadge.vue'
 import OwnexBadge from '@/components/ui/OwnexBadge.vue'
 import OwnexButton from '@/components/ui/OwnexButton.vue'
 import OwnexCard from '@/components/ui/OwnexCard.vue'
@@ -63,6 +66,10 @@ import {
   type IncomePlanState,
   type PlatformRankingItem,
   fetchDirectWorkWorkBank,
+  fetchLiveOpportunities,
+  fetchLiveOpportunityStats,
+  type LiveOpportunity,
+  type LiveOpportunityStats,
 } from '@/services/ownexData'
 
 /** FEATURE PARITY: snapshot de capital (SSOT patrimonio) + estado IA. */
@@ -72,6 +79,12 @@ const career = ref<any>(null)
 const zbStats = ref<any>(null)
 const timeline = ref<any>(null)
 const platformRanking = ref<PlatformRankingItem[]>([])
+
+/** V5.2 — Oportunidades live fetch-confirmadas (/api/discovery/live/*).
+ *  `reward` es monto ANUNCIADO por la fuente — nunca ingreso confirmado. */
+const liveOpps = ref<LiveOpportunity[]>([])
+const liveStats = ref<LiveOpportunityStats | null>(null)
+const liveOppsError = ref(false)
 
 /** Daily return digest — what changed since last visit. */
 interface SessionDigest {
@@ -533,6 +546,19 @@ async function load(): Promise<void> {
     /* silencioso */
   }
 
+  // V5.2: live opportunities (provenance: fetch-confirmed, reward = anunciado)
+  try {
+    const [opps, stats] = await Promise.allSettled([
+      fetchLiveOpportunities(6),
+      fetchLiveOpportunityStats(),
+    ])
+    if (opps.status === 'fulfilled') liveOpps.value = opps.value
+    else liveOppsError.value = true
+    if (stats.status === 'fulfilled') liveStats.value = stats.value
+  } catch {
+    liveOppsError.value = true
+  }
+
   loading.value = false
   computeDigest()
 }
@@ -708,7 +734,10 @@ onMounted(load)
 
       <!-- N1: potencial económico -->
       <Card class="space-y-3 p-5">
-        <p class="font-mono text-xs uppercase tracking-wider text-muted-foreground">💰 Ingreso potencial</p>
+        <div class="flex items-center gap-2">
+          <p class="font-mono text-xs uppercase tracking-wider text-muted-foreground">💰 Ingreso potencial</p>
+          <ProvenanceBadge token="estimated" />
+        </div>
         <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div v-for="(label, key) in horizons" :key="key" class="rounded-lg border border-border/20 bg-surface/20 p-4">
             <p class="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{{ label }}</p>
@@ -719,6 +748,46 @@ onMounted(load)
         </div>
         <p class="font-mono text-[10px] leading-relaxed text-muted-foreground/70">
           {{ income.income_command_center.basis.note }} · {{ income.income_command_center.basis.sources }}
+        </p>
+      </Card>
+
+      <!-- V5.2: oportunidades live fetch-confirmadas (reward = anunciado, no cobrado) -->
+      <Card v-if="liveOpps.length || liveOppsError" class="space-y-3 p-5">
+        <div class="flex flex-wrap items-center gap-2">
+          <p class="font-mono text-xs uppercase tracking-wider text-muted-foreground">🎯 Oportunidades live</p>
+          <ProvenanceBadge token="estimated" />
+          <span v-if="liveStats?.total != null" class="font-mono text-[9px] text-muted-foreground">
+            {{ liveStats.total }} registradas
+          </span>
+        </div>
+        <p v-if="liveOppsError" class="font-mono text-[10px] text-warning">
+          No se pudieron cargar las oportunidades live — el resto del plan sigue disponible.
+        </p>
+        <ul v-else class="space-y-2">
+          <li v-for="opp in liveOpps" :key="opp.id"
+            class="flex items-center justify-between gap-3 rounded-lg border border-border/20 bg-surface/20 px-3 py-2">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2">
+                <span class="truncate font-mono text-xs font-medium">{{ opp.title || opp.id }}</span>
+                <Badge variant="outline" class="shrink-0 font-mono text-[9px]">{{ opp.platform }}</Badge>
+                <Badge :variant="opp.status === 'paid' ? 'success' : opp.status === 'ready' ? 'info' : 'default'" class="shrink-0 font-mono text-[9px]">
+                  {{ opp.status }}
+                </Badge>
+              </div>
+              <p class="mt-0.5 truncate font-mono text-[9px] text-muted-foreground">
+                {{ opp.category || 'bounty' }}<template v-if="opp.effort_hours"> · ~{{ opp.effort_hours }}h</template>
+                <template v-if="opp.fetched_at"> · visto {{ new Date(opp.fetched_at).toLocaleDateString() }}</template>
+              </p>
+            </div>
+            <div class="shrink-0 text-right">
+              <p class="font-mono text-xs font-semibold tabular-nums">{{ usd(opp.reward) }}</p>
+              <p class="font-mono text-[8px] uppercase tracking-wider text-muted-foreground/70">anunciado</p>
+            </div>
+          </li>
+        </ul>
+        <p class="font-mono text-[9px] leading-relaxed text-muted-foreground/70">
+          Oportunidades confirmadas por fetch de fuentes live. El reward es el monto anunciado por la plataforma —
+          se convierte en realizado solo cuando el pago se confirma (ver "Cobrado" abajo).
         </p>
       </Card>
 
@@ -776,13 +845,19 @@ onMounted(load)
         <!-- ESPERADO ≠ REALIZED: el cobrado vive en /payment-tracker+/revenue -->
         <div v-if="realized" class="grid grid-cols-3 gap-3 rounded-lg border border-gold/25 bg-gold/5 p-3">
           <div>
-            <p class="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Cobrado (realizado)</p>
+            <div class="flex items-center gap-1.5">
+              <p class="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Cobrado (realizado)</p>
+              <ProvenanceBadge label="REAL" variant="success" size="xs" />
+            </div>
             <p class="font-mono text-base font-semibold tabular-nums" :class="realized.has_any ? 'text-success' : 'text-muted-foreground'">
               {{ usd(realized.total_earned) }}
             </p>
           </div>
           <div>
-            <p class="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Pendiente de pago</p>
+            <div class="flex items-center gap-1.5">
+              <p class="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Pendiente de pago</p>
+              <ProvenanceBadge token="pending" size="xs" />
+            </div>
             <p class="font-mono text-base font-semibold tabular-nums">{{ usd(realized.pending_amount) }}</p>
           </div>
           <div>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -14,7 +15,7 @@ class TestToolResolution:
     """Verify that recon tools resolve to the correct Go-installed binaries."""
 
     def test_go_bin_in_path(self):
-        go_bin = Path.home() / "go" / "bin"
+        go_bin = Path(os.environ.get("ORIGINAL_HOME", str(Path.home()))) / "go" / "bin"
         assert go_bin.is_dir(), f"Go bin directory not found: {go_bin}"
 
     def test_httpx_resolves_to_go_binary(self):
@@ -22,7 +23,7 @@ class TestToolResolution:
 
         resolved = _resolve_tool("httpx")
         assert resolved is not None, "httpx not found"
-        go_bin = Path.home() / "go" / "bin" / "httpx"
+        go_bin = Path(os.environ.get("ORIGINAL_HOME", str(Path.home()))) / "go" / "bin" / "httpx"
         assert Path(resolved) == go_bin, f"httpx resolved to {resolved}, expected {go_bin}"
 
     def test_katana_resolves_to_go_binary(self):
@@ -30,7 +31,7 @@ class TestToolResolution:
 
         resolved = _resolve_tool("katana")
         assert resolved is not None, "katana not found"
-        go_bin = Path.home() / "go" / "bin" / "katana"
+        go_bin = Path(os.environ.get("ORIGINAL_HOME", str(Path.home()))) / "go" / "bin" / "katana"
         assert Path(resolved) == go_bin
 
     def test_subfinder_resolves_to_go_binary(self):
@@ -38,7 +39,7 @@ class TestToolResolution:
 
         resolved = _resolve_tool("subfinder")
         assert resolved is not None, "subfinder not found"
-        go_bin = Path.home() / "go" / "bin" / "subfinder"
+        go_bin = Path(os.environ.get("ORIGINAL_HOME", str(Path.home()))) / "go" / "bin" / "subfinder"
         assert Path(resolved) == go_bin
 
     def test_check_tool_available(self):

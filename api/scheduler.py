@@ -475,49 +475,41 @@ class ScanScheduler:
                 for prog in diff.new_programs[:10]:
                     bus.publish(
                         "discovery:program:new",
-                        {
-                            "name": prog.name,
-                            "platform": prog.platform,
-                            "payout": prog.estimated_payout,
-                            "url": prog.program_url,
-                            "source": "discovery_scheduler",
-                        },
+                        name=prog.name,
+                        platform=prog.platform,
+                        payout=prog.estimated_payout,
+                        url=prog.program_url,
+                        source="discovery_scheduler",
                     )
 
             if diff.updated_programs:
                 for update in diff.updated_programs[:10]:
                     bus.publish(
                         "discovery:program:updated",
-                        {
-                            "program": update["program"],
-                            "changes": update["changes"],
-                            "source": "discovery_scheduler",
-                        },
+                        program=update["program"],
+                        changes=update["changes"],
+                        source="discovery_scheduler",
                     )
 
             if created:
                 try:
                     bus.publish(
                         "opportunity:found",
-                        {
-                            "count": len(created),
-                            "names": [c.name for c in created[:10]] if hasattr(created[0], "name") else [],
-                            "source": "discovery_scheduler",
-                        },
+                        count=len(created),
+                        names=[c.name for c in created[:10]] if hasattr(created[0], "name") else [],
+                        source="discovery_scheduler",
                     )
                 except Exception:
                     logger.exception("Failed to publish opportunity:found event")
 
             bus.publish(
                 "discovery:completed",
-                {
-                    "count": len(programs),
-                    "new": len(diff.new_programs),
-                    "updated": len(diff.updated_programs),
-                    "removed": len(diff.removed_programs),
-                    "created": len(created),
-                    "source": "discovery_scheduler",
-                },
+                count=len(programs),
+                new=len(diff.new_programs),
+                updated=len(diff.updated_programs),
+                removed=len(diff.removed_programs),
+                created=len(created),
+                source="discovery_scheduler",
             )
             self._last_run["discover"] = datetime.now(UTC).timestamp()
         finally:
@@ -968,11 +960,9 @@ class ScanScheduler:
                             bus = get_event_bus()
                             bus.publish(
                                 "report:generated",
-                                {
-                                    "finding_id": f.id,
-                                    "report_id": report.get("id"),
-                                    "status": "draft",
-                                },
+                                finding_id=f.id,
+                                report_id=report.get("id"),
+                                status="draft",
                             )
                             self._copilot_hook("report", "completed", pipeline_id=pipeline_id)  # Emitir evento
 

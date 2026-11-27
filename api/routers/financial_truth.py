@@ -91,6 +91,10 @@ def get_financial_summary() -> dict[str, Any]:
         "total": round(state.total_balance, 2),
         "sync_health": state.sync_health.value,
         "entry_count": state.entry_count,
+        "quarantined_entries": state.quarantined_entries,
+        "quarantined_amount": state.quarantined_amount,
+        "data_trust": state.data_trust,
+        "trust_reasons": state.trust_reasons,
     }
 
 
@@ -178,6 +182,17 @@ def record_adjustment(req: RecordManualAdjustment) -> dict[str, Any]:
         "amount": req.amount,
         "currency": req.currency,
         "description": req.description,
+    }
+
+
+def _trust_block(state) -> dict[str, Any]:
+    """Additive provenance/trust envelope for financial responses (V6.1)."""
+    return {
+        "level": state.data_trust,
+        "reasons": list(state.trust_reasons),
+        "quarantined_entries": state.quarantined_entries,
+        "quarantined_amount": state.quarantined_amount,
+        "entry_count": state.entry_count,
     }
 
 
@@ -278,7 +293,10 @@ def withdrawal_summary() -> dict[str, Any]:
 @router.get("/dashboard")
 def financial_dashboard() -> dict[str, Any]:
     """Unified financial dashboard — patrimonio, crypto, ingresos, alertas."""
-    return get_dashboard()
+    dash = get_dashboard()
+    state = get_truth_layer().get_state()
+    dash["data_trust"] = _trust_block(state)
+    return dash
 
 
 @router.get("/capital/snapshot")
@@ -302,7 +320,7 @@ def capital_snapshot() -> dict[str, Any]:
     # ── Base dashboard (bounty + crypto + takenos + atlas) ───────
     dash = get_dashboard()
     truth = get_truth_layer()
-    truth.get_state()
+    state = truth.get_state()
 
     # ── WorkBank income (direct work) ────────────────────────────
     work_income = {"entregado_usd": 0.0, "pendiente_usd": 0.0, "total_usd": 0.0}
@@ -372,6 +390,7 @@ def capital_snapshot() -> dict[str, Any]:
 
     return {
         "patrimonio_total": dash.get("patrimonio_total", 0.0),
+        "real_balance": round(dash.get("patrimonio_total", 0.0), 2),
         "breakdown": {
             "bounty_platforms": dash["breakdown"].get("plataformas_bounty", {}),
             "crypto": dash["breakdown"].get("crypto", {}),
@@ -381,6 +400,12 @@ def capital_snapshot() -> dict[str, Any]:
             "inversiones": investment,
         },
         "liquidez": dash.get("liquidez", {}),
+        # Canonical pending: truth-layer state only. dashboard.py:204 sums
+        # wallet.pending_balance + state.pending_balance over the SAME ledger
+        # rows — a known double-count owned by the dashboard lane (see
+        # docs/v6.1/PHASE_2/FINANCIAL_REMEDIATION_REPORT.md).
+        "canonical_pending_usd": round(state.pending_balance, 2),
+        "data_trust": _trust_block(state),
         "expected_cash": expected_cash,
         "payment_compat": payment_compat_summary,
         "ingresos_mes": dash.get("ingresos", {}),

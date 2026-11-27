@@ -24,6 +24,19 @@ from core.opportunity.payment_trail import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _isolated_trail_store(tmp_path, monkeypatch):
+    """Payment trails persisten en OWNEX_DATA_DIR — aislar del store real."""
+    import core.opportunity.payment_trail as pt
+
+    monkeypatch.setenv("OWNEX_DATA_DIR", str(tmp_path))
+    pt._trail_store.clear()
+    pt._store_loaded = False
+    yield
+    pt._trail_store.clear()
+    pt._store_loaded = False
+
+
 class TestPaymentTrailStates:
     """Verificar estados canónicos."""
 
@@ -223,6 +236,128 @@ class TestOpportunityTrail:
         assert result["gross_amount"] == 100.0
         assert result["net_amount"] == 80.0
         assert result["status"] is None
+
+
+class TestPaymentTrailPersistence:
+    """El store persiste en OWNEX_DATA_DIR y sobrevive a un "reinicio"."""
+
+    def test_registered_trail_survives_reload(self):
+        import core.opportunity.payment_trail as pt
+
+        trail = OpportunityTrail(
+            opportunity_id="p1",
+            name="Persist",
+            status=PaymentState.DISCOVERED,
+        )
+        pt.register_trail("p1", trail)
+        trail.mark(PaymentState.ELIGIBILITY_VERIFIED, {"evidence": "catalog:test"})
+
+        pt._trail_store.clear()
+        pt._store_loaded = False
+
+        loaded = pt.get_trail("p1")
+        assert loaded is not None
+        assert loaded.status == PaymentState.ELIGIBILITY_VERIFIED
+        assert loaded.evidence["evidence"] == "catalog:test"
+
+    def test_unregistered_trail_never_touches_disk(self, tmp_path):
+        trail = OpportunityTrail(opportunity_id="ghost", name="Ghost")
+        trail.mark(PaymentState.DISCOVERED)
+        assert not (tmp_path / "payment_trails.json").exists()
+
+    def test_file_written_under_ownex_data_dir(self, tmp_path):
+        import core.opportunity.payment_trail as pt
+
+        pt.register_trail("f1", OpportunityTrail(opportunity_id="f1", name="F"))
+        assert (tmp_path / "payment_trails.json").exists()
+
+    def test_corrupted_json_loads_empty_without_crash(self, tmp_path):
+        import core.opportunity.payment_trail as pt
+
+        (tmp_path / "payment_trails.json").write_text("{not json!!")
+        pt._store_loaded = False
+        assert pt.get_trail("anything") is None
+        assert pt.get_all_trails() == []
+
+    def _break_data_dir(self, tmp_path, monkeypatch):
+        """OWNEX_DATA_DIR apunta a un archivo, no a un directorio → _persist falla."""
+        blocker = tmp_path / "not_a_dir"
+        blocker.write_text("x")
+        monkeypatch.setenv("OWNEX_DATA_DIR", str(blocker))
+
+    def test_write_failure_rolls_back_memory_and_raises(self, tmp_path, monkeypatch):
+        import core.opportunity.payment_trail as pt
+
+        pt.register_trail("w1", OpportunityTrail(opportunity_id="w1", name="W", status=PaymentState.DISCOVERED))
+        trail = pt.get_trail("w1")
+        self._break_data_dir(tmp_path, monkeypatch)
+
+        with pytest.raises(pt.TrailPersistenceError):
+            trail.mark(PaymentState.ELIGIBILITY_VERIFIED)
+        assert trail.status == PaymentState.DISCOVERED
+
+    def test_compound_op_rolls_back_all_fields_on_write_failure(self, tmp_path, monkeypatch):
+        import core.opportunity.payment_trail as pt
+
+        pt.register_trail("w2", OpportunityTrail(opportunity_id="w2", name="W2", status=PaymentState.OWED))
+        trail = pt.get_trail("w2")
+        self._break_data_dir(tmp_path, monkeypatch)
+
+        with pytest.raises(pt.TrailPersistenceError):
+            trail.record_payment(amount=50.0, payment_hash="0xabc")
+        assert trail.status == PaymentState.OWED
+        assert trail.reward_confirmed == 0.0
+        assert trail.payment_hash is None
+
+    def test_paid_transition_persists_with_evidence(self):
+        import core.opportunity.payment_trail as pt
+
+        trail = OpportunityTrail(opportunity_id="paid1", name="Paid", status=PaymentState.OWED)
+        pt.register_trail("paid1", trail)
+        trail.record_payment(amount=75.0, payment_hash="0xfeed")
+        trail.verify_payment_on_chain(payment_hash="0xfeed", verified=True)
+
+        pt._trail_store.clear()
+        pt._store_loaded = False
+        loaded = pt.get_trail("paid1")
+        assert loaded.status == PaymentState.PAID
+        assert loaded.payment_verified is True
+        assert loaded.reward_confirmed == 75.0
+
+    def test_paid_without_evidence_rejected_before_any_write(self):
+        import core.opportunity.payment_trail as pt
+
+        pt.register_trail("noev", OpportunityTrail(opportunity_id="noev", name="N"))
+        trail = pt.get_trail("noev")
+        with pytest.raises(ValueError, match="PAID requiere"):
+            trail.mark(PaymentState.PAID)
+        assert trail.status is None
+
+    def test_register_same_id_is_idempotent_single_entry(self):
+        import core.opportunity.payment_trail as pt
+
+        pt.register_trail("dup", OpportunityTrail(opportunity_id="dup", name="First"))
+        pt.register_trail("dup", OpportunityTrail(opportunity_id="dup", name="Second"))
+        assert len(pt.get_all_trails()) == 1
+        assert pt.get_trail("dup").name == "Second"
+
+    def test_invalid_transition_leaves_file_untouched(self):
+        import core.opportunity.payment_trail as pt
+
+        pt.register_trail("inv", OpportunityTrail(opportunity_id="inv", name="I", status=PaymentState.DISCOVERED))
+        trail = pt.get_trail("inv")
+        with pytest.raises(AssertionError):
+            pt.transition(trail, PaymentState.PAID)
+        assert trail.status == PaymentState.DISCOVERED
+
+    def test_status_endpoint_does_not_write_demo_trail(self, tmp_path):
+        import asyncio
+
+        from api.routers.agent_bounties_dashboard import get_pilot_status
+
+        result = asyncio.run(get_pilot_status())
+        assert result["status"] == PaymentState.PENDING
+        assert not (tmp_path / "payment_trails.json").exists()
 
 
 class TestPaymentTrailSerialization:

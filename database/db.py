@@ -74,6 +74,15 @@ if getattr(sys, "frozen", False):
 def _default_db_url() -> str:
     if getattr(sys, "frozen", False):
         return "sqlite:///" + str((user_data_dir() / "database" / "catseye.db").resolve())
+    # Honor explicit data-dir redirects even when this module is imported
+    # before api.main gets a chance to set DATABASE_URL (transitive imports).
+    data_dir = os.getenv("OWNEX_DATA_DIR") or os.getenv("CATEYE_DATA_DIR")
+    if not data_dir and "--data-dir" in sys.argv:
+        idx = sys.argv.index("--data-dir")
+        if idx + 1 < len(sys.argv):
+            data_dir = sys.argv[idx + 1]
+    if data_dir:
+        return "sqlite:///" + str((Path(data_dir) / "database" / "cateye.db").resolve())
     return "sqlite:///./database/catseye.db"
 
 

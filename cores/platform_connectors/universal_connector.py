@@ -147,22 +147,20 @@ class UniversalPlatformConnector:
 
             # Emit to EventBus for downstream processing
             for obs in unique:
-                await self.event_bus.publish(
+                self.event_bus.publish(
                     "observation.new",
-                    {
-                        "id": obs.id,
-                        "sensor_id": obs.sensor_id,
-                        "title": obs.title,
-                        "description": obs.description,
-                        "source_type": obs.source_type,
-                        "source_name": obs.source_name,
-                        "url": obs.url,
-                        "estimated_reward_min": obs.estimated_reward_min,
-                        "estimated_reward_max": obs.estimated_reward_max,
-                        "tags": obs.tags,
-                        "observed_at": obs.observed_at,
-                        "raw_data": obs.raw_data,
-                    },
+                    id=obs.id,
+                    sensor_id=obs.sensor_id,
+                    title=obs.title,
+                    description=obs.description,
+                    source_type=obs.source_type,
+                    source_name=obs.source_name,
+                    url=obs.url,
+                    estimated_reward_min=obs.estimated_reward_min,
+                    estimated_reward_max=obs.estimated_reward_max,
+                    tags=obs.tags,
+                    observed_at=obs.observed_at,
+                    raw_data=obs.raw_data,
                 )
 
             logger.info(f"Processed {len(unique)} unique observations from {len(all_observations)} total")

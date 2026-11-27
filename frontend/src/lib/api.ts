@@ -1059,7 +1059,14 @@ export interface PnLPoint {
 }
 
 export async function getInvestmentStatus() {
-  return api.get<{ success: boolean; status: InvestmentStatus }>('/investment/status')
+  // /api/investment/status devuelve provenance_level (EXCHANGE|API|IMPORTED|
+  // MANUAL|DERIVED|UNKNOWN — nivel más débil presente) y provenance_trades.
+  return api.get<{
+    success: boolean
+    status: InvestmentStatus
+    provenance_level?: string
+    provenance_trades?: number
+  }>('/investment/status')
 }
 
 export async function getInvestmentSnapshot() {
