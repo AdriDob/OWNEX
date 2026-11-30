@@ -1,6 +1,9 @@
-"""Investment API Router for OWNEX.
+"""Investment API Router for OWNEX — LEGACY/DETACHED.
 
-Exposes investment management, strategies, and portfolio via REST API.
+Uses core.investment imports (pandas/aiohttp-dependent).
+Detached from api/main.py to avoid import failures; routes live
+via ownex_investment_engine at /api/investment/* instead.
+Kept for backward compatibility and test suites.
 """
 
 from __future__ import annotations

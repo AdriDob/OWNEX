@@ -287,25 +287,25 @@ function formatUsd(v: number) {
       </div>
       <div class="flex items-center gap-2 flex-wrap shrink-0">
         <button @click="fetchData"
-          class="flex items-center gap-1.5 rounded-lg border border-border/40 px-3 py-1.5 text-xs font-mono text-muted-foreground hover:text-foreground transition-colors"
+          class="flex items-center gap-2 rounded-lg border border-border/40 px-4 py-2.5 text-sm font-mono text-muted-foreground hover:text-foreground transition-colors"
         >
           <RefreshCw class="h-3 w-3" :class="{ 'animate-spin': loading }" />
           Actualizar
         </button>
         <button @click="handlePauseAll" v-if="!isPaused"
-          class="flex items-center gap-1.5 rounded-lg border border-warning/40 px-3 py-1.5 text-xs font-mono text-warning hover:text-warning/80 transition-colors"
+          class="flex items-center gap-2 rounded-lg border border-warning/40 px-4 py-2.5 text-sm font-mono text-warning hover:text-warning/80 transition-colors"
         >
           <Pause class="h-3 w-3" />
           Pausar todo
         </button>
         <button @click="handleResumeAll" v-if="isPaused"
-          class="flex items-center gap-1.5 rounded-lg border border-success/40 px-3 py-1.5 text-xs font-mono text-success hover:text-success/80 transition-colors"
+          class="flex items-center gap-2 rounded-lg border border-success/40 px-4 py-2.5 text-sm font-mono text-success hover:text-success/80 transition-colors"
         >
           <Play class="h-3 w-3" />
           Reanudar todo
         </button>
         <button @click="handleMaxRevenue"
-          class="flex items-center gap-1.5 rounded-lg border border-primary/40 px-3 py-1.5 text-xs font-mono text-primary hover:text-primary/80 transition-colors"
+          class="flex items-center gap-2 rounded-lg border border-primary/40 px-4 py-2.5 text-sm font-mono text-primary hover:text-primary/80 transition-colors"
         >
           <Zap class="h-3 w-3" />
           Max Revenue
@@ -385,8 +385,8 @@ function formatUsd(v: number) {
         </div>
       </div>
 
-      <!-- KPI Grid -->
-      <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <!-- KPI Grid - responsive: 1 col en móvil, 2 en tablet, 4 en desktop -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
         <div class="tactical-panel rounded-xl p-4">
           <div class="flex items-center justify-between mb-2">
             <span class="font-mono text-[10px] text-muted-foreground tracking-wider">CAPITAL TOTAL</span>
@@ -509,7 +509,7 @@ function formatUsd(v: number) {
           Sin eventos registrados.
         </div>
         <div v-for="(ev, i) in events.slice(0, 15)" :key="i"
-          class="flex items-center gap-3 py-1.5 border-b border-border/10 last:border-0 text-xs"
+          class="flex items-center gap-3 py-2.5 border-b border-border/10 last:border-0 text-sm"
         >
           <span class="text-[10px] font-mono text-muted-foreground w-16 shrink-0">{{ ev.timestamp?.slice(0, 10) || '—' }}</span>
           <Badge size="xs" variant="outline">{{ ev.type || ev.action || 'event' }}</Badge>
