@@ -543,18 +543,14 @@ def main() -> None:
         sys.exit(1)
     _lifecycle(_HEALTHY, "Backend healthy on port %d", port)
 
-    # ── Background update check ──────────────────────────────────────
-    def _background_update_check():
-        try:
-            from desktop.updater import check_for_updates
+    # ── Background update check (periodic, Windows-like) ─────────────
+    try:
+        from desktop.updater import UPDATE_CHECK_INTERVAL_SECONDS, start_periodic_update_checker
 
-            release = check_for_updates()
-            if release:
-                _lifecycle(_BOOT, "Update available: v%s (current: v%s)", release.version, "1.0.0")
-        except Exception as exc:
-            _lifecycle(_BOOT, "Update check failed (non-fatal): %s", exc)
-
-    threading.Thread(target=_background_update_check, daemon=True).start()
+        start_periodic_update_checker(stop_event=shutdown_event)
+        _lifecycle(_BOOT, "Periodic update check started (every %dh)", UPDATE_CHECK_INTERVAL_SECONDS // 3600)
+    except Exception as exc:
+        _lifecycle(_BOOT, "Update check unavailable (non-fatal): %s", exc)
 
     # ── Create desktop session (auto-auth for local use) ─────────────
     _create_desktop_session(port)

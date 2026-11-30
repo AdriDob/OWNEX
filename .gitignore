@@ -15,6 +15,10 @@ __pycache__/
 /database/*.db
 /database/*.db-shm
 /database/*.db-wal
+/database/*.bak*
+/database/*.backup*
+*.bak.gz
+*.db.backup*
 test_*.db
 test_*.db-shm
 test_*.db-wal

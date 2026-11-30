@@ -12,8 +12,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import shutil
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,7 +23,11 @@ from urllib.request import Request, urlopen
 
 logger = logging.getLogger("cateye.desktop.updater")
 
-GITHUB_REPO = "AdriDob/cateye"
+# Releases source of truth. Override with OWNEX_UPDATE_REPO (e.g. "owner/fork").
+GITHUB_REPO = os.environ.get("OWNEX_UPDATE_REPO", "AdriDob/OWNEX")
+
+# Windows-like background polling: re-check for new releases while the app runs.
+UPDATE_CHECK_INTERVAL_SECONDS = 6 * 60 * 60
 
 
 # Production paths resolved at import time
@@ -35,6 +41,7 @@ _DATA_DIR = _get_data_dir()
 UPDATE_STAGING_DIR = _DATA_DIR / "updates"
 ROLLBACK_DIR = _DATA_DIR / "rollback"
 ROLLBACK_FLAG = _DATA_DIR / ".update_pending"
+UPDATE_STATE_FILE = _DATA_DIR / "update_check_state.json"
 
 # Timeout in seconds after which a boot after update is considered successful
 BOOT_GRACE_SECONDS = 15
@@ -145,10 +152,11 @@ def check_for_updates(current_version: str | None = None) -> ReleaseInfo | None:
             checksum_asset = asset
 
     if not target_asset:
+        # Still report the release: the user gets told an update exists even when the
+        # publisher has not attached a platform bundle to it yet.
         logger.warning("No %s ZIP asset found in release %s", platform_suffix, latest_tag)
-        return None
 
-    download_url = target_asset["browser_download_url"]
+    download_url = target_asset["browser_download_url"] if target_asset else ""
     checksum_sha256 = ""
 
     if checksum_asset:
@@ -172,11 +180,86 @@ def check_for_updates(current_version: str | None = None) -> ReleaseInfo | None:
     )
 
 
+def _read_last_notified() -> str:
+    """Version the user was already told about, so we do not repeat the notice."""
+    try:
+        return str(json.loads(UPDATE_STATE_FILE.read_text(encoding="utf-8")).get("last_notified_version", ""))
+    except Exception:
+        return ""
+
+
+def _write_last_notified(version: str) -> None:
+    try:
+        UPDATE_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        UPDATE_STATE_FILE.write_text(
+            json.dumps({"last_notified_version": version, "checked_at": time.time()}),
+            encoding="utf-8",
+        )
+    except Exception as exc:
+        logger.debug("Could not persist update check state: %s", exc)
+
+
+def run_update_check_once(*, notify: bool = True) -> ReleaseInfo | None:
+    """Check for a newer release and tell the user once per version.
+
+    Returns the ReleaseInfo when a newer release exists (notified or not).
+    """
+    release = check_for_updates()
+    if release is None:
+        return None
+
+    if _read_last_notified() == release.version:
+        logger.debug("Update v%s already notified", release.version)
+        return release
+
+    logger.info("Update available: v%s (current v%s)", release.version, _current_version())
+    if notify:
+        try:
+            from desktop.notifications import send_notification
+
+            detail = "Nueva versión publicada en GitHub"
+            if not release.download_url:
+                detail = "Nueva versión en GitHub (sin paquete descargable todavía)"
+            send_notification("OWNEX: actualización disponible", f"v{release.version} — {detail}")
+        except Exception as exc:
+            logger.debug("Update notification skipped: %s", exc)
+
+    _write_last_notified(release.version)
+    return release
+
+
+def start_periodic_update_checker(stop_event: threading.Event | None = None) -> threading.Thread:
+    """Poll GitHub for new releases while the app runs, the way Windows Update does.
+
+    Checks once on start and then every UPDATE_CHECK_INTERVAL_SECONDS.
+    """
+
+    def _loop() -> None:
+        while True:
+            try:
+                run_update_check_once()
+            except Exception as exc:  # never let the updater break the app
+                logger.debug("Update check failed (non-fatal): %s", exc)
+            if stop_event is not None:
+                if stop_event.wait(UPDATE_CHECK_INTERVAL_SECONDS):
+                    return
+            else:
+                time.sleep(UPDATE_CHECK_INTERVAL_SECONDS)
+
+    thread = threading.Thread(target=_loop, name="update-checker", daemon=True)
+    thread.start()
+    return thread
+
+
 def download_update(release: ReleaseInfo) -> str | None:
     """Download the update ZIP to staging directory.
 
     Returns the path to the downloaded ZIP, or None on failure.
     """
+    if not release.download_url:
+        logger.warning("Release v%s has no downloadable bundle for this platform", release.version)
+        return None
+
     UPDATE_STAGING_DIR.mkdir(parents=True, exist_ok=True)
     dest = UPDATE_STAGING_DIR / f"cateye-{release.version}.zip"
 
