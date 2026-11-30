@@ -188,6 +188,11 @@ def _launch_build(slug: str, comp: dict, job_dir: Path) -> dict:
         rules_text = rules_hits[0].read_text(errors="replace").lower()
         if "only in freebuff" in rules_text or "built only in freebuff" in rules_text:
             raise RuntimeError("competition requires Freebuff harness — devin entries refused")
+        # Entry-fee comps can't be entered while the payout wallet is unfunded —
+        # building them wastes a build slot. Aborts before devin starts.
+        # ("entry fee of $X" / "charges an entry fee" — plain "no entry fee" boilerplate must not match.)
+        if "entry fee of" in rules_text or "charges an entry fee" in rules_text or "entry_fee" in rules_text:
+            raise RuntimeError("competition charges an entry fee — wallet unfunded, build skipped")
     if not (repo_dir / ".git").exists():
         subprocess.run(["git", "init", "-q"], cwd=repo_dir, check=False)
 
