@@ -169,6 +169,13 @@ def build_default_adapters() -> list[BaseDiscoveryAdapter]:
         logger.warning("Could not build bugbounty adapters: %s", exc)
 
     try:
+        from api.adapters.direct_work_cryptobounty import build_cryptobounty_adapters
+
+        adapters.extend(build_cryptobounty_adapters())
+    except Exception as exc:  # pragma: no cover
+        logger.warning("Could not build cryptobounty adapters: %s", exc)
+
+    try:
         from core.opportunity.adapters.issuehunt import IssueHuntAdapter
 
         adapters.append(
