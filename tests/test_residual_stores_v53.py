@@ -232,9 +232,7 @@ class TestRebuildResidual:
             assert (isolated_dir / name).read_bytes() == content, name
         second_manifest = json.loads((isolated_dir / "residual_verified.manifest.json").read_text())
         # Snapshots report counts; state files report forensic summaries.
-        assert first_manifest["stores"]["daily_snapshots"]["counts"] == second_manifest["stores"]["daily_snapshots"][
-            "counts"
-        ]
+        assert first_manifest["stores"]["daily_snapshots"]["counts"] == second_manifest["stores"]["daily_snapshots"]["counts"]
         for label in ("allocation_state", "manager_state"):
             assert first_manifest["stores"][label]["forensic"] == second_manifest["stores"][label]["forensic"]
 
@@ -339,9 +337,7 @@ class TestConsumerIntegration:
         # New snapshots append to the verified file, never the original.
         from core.investment.models import InvestmentSnapshot
 
-        metrics.record_daily_snapshot(
-            InvestmentSnapshot(total_capital=1.0, deployed=0.0, available=1.0, timestamp="2026-11-24T07:00:00+00:00")
-        )
+        metrics.record_daily_snapshot(InvestmentSnapshot(total_capital=1.0, deployed=0.0, available=1.0, timestamp="2026-11-24T07:00:00+00:00"))
         original_lines = (isolated_dir / "daily_snapshots.jsonl").read_text().splitlines()
         verified_lines = (isolated_dir / "daily_snapshots_verified.jsonl").read_text().splitlines()
         assert len(original_lines) == 5  # unchanged

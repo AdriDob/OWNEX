@@ -212,7 +212,7 @@ class RevenueOpportunity:
 
     def compute_expected_cash_date(self) -> datetime | None:
         """Compute expected cash date based on deadline or payment method days.
-        
+
         Rule: if deadline is set, use it. Otherwise, compute from created_at + days.
         This integrates with PaymentMethod.days for the cashflow pipeline (Fase A).
         """
@@ -224,7 +224,7 @@ class RevenueOpportunity:
 
     def compute_expected_cash_date(self) -> datetime | None:
         """Compute expected cash date based on deadline or payment method days.
-        
+
         Rule: if deadline is set, use it. Otherwise, compute from created_at + days.
         This integrates with PaymentMethod.days for the cashflow pipeline (Fase A).
         """
@@ -568,7 +568,7 @@ class RevenueTracker:
 
     def compute_all_expected_cash_dates(self) -> dict[str, datetime | None]:
         """Compute expected cash date for all opportunities.
-        
+
         Returns dict mapping opportunity id to expected cash date.
         Uses the opportunity's own compute_expected_cash_date() method.
         """

@@ -168,9 +168,7 @@ class TestOrderCreationAndFills:
         assert o1.id and o2.id and o1.id != o2.id
         assert o1.id.startswith("ord_")
 
-    def test_buy_without_slash_defaults_quote_usdc(
-        self, ownex_dir: Path, wallet_path: Path
-    ) -> None:
+    def test_buy_without_slash_defaults_quote_usdc(self, ownex_dir: Path, wallet_path: Path) -> None:
         ex = PaperTradingExecutor(
             make_config(wallet_path, paper_slippage_pct=0.0, paper_fee_pct=0.0),
             price_feed=FakePriceFeed({"SOL": Decimal("50")}),
@@ -219,9 +217,7 @@ class TestLimitOrders:
         assert executor.get_balance("USDC").free == Decimal("1000")
         assert executor.get_balance("SOL").free == Decimal("5")  # initial, untouched
 
-    def test_limit_sell_below_market_fills_at_limit_price(
-        self, executor: PaperTradingExecutor
-    ) -> None:
+    def test_limit_sell_below_market_fills_at_limit_price(self, executor: PaperTradingExecutor) -> None:
         executor.execute_order(make_order(side=OrderSide.BUY, quantity=Decimal("2")))
         order = make_order(
             side=OrderSide.SELL,
@@ -246,9 +242,7 @@ class TestLimitOrders:
         assert order.status == OrderStatus.REJECTED
         assert result.error and "above market" in result.error
 
-    def test_limit_order_without_price_falls_back_to_market(
-        self, executor: PaperTradingExecutor
-    ) -> None:
+    def test_limit_order_without_price_falls_back_to_market(self, executor: PaperTradingExecutor) -> None:
         """LIMIT with price=None silently fills at raw market price (no
         slippage applied — the else branch skips the slippage adjustment)."""
         order = make_order(order_type=OrderType.LIMIT, price=None, quantity=Decimal("1"))
@@ -318,9 +312,7 @@ class TestRejections:
         assert executor.get_balance("SOL").free == Decimal("5")
         assert executor.get_balance("USDC").free == Decimal("1000")
 
-    def test_buy_exact_balance_plus_unbudgeted_fee_rejected_cleanly(
-        self, ownex_dir: Path, wallet_path: Path
-    ) -> None:
+    def test_buy_exact_balance_plus_unbudgeted_fee_rejected_cleanly(self, ownex_dir: Path, wallet_path: Path) -> None:
         """Regression (was BUG-1 HIGH): fee IS included in affordability.
 
         A buy whose notional exactly equals the USDC balance must be rejected
@@ -350,9 +342,7 @@ class TestRejections:
         fee = cost * Decimal("0.003")
         assert executor.get_balance("USDC").free == Decimal("1000") - cost - fee
 
-    def test_price_feed_exception_rejects_order(
-        self, ownex_dir: Path, wallet_path: Path
-    ) -> None:
+    def test_price_feed_exception_rejects_order(self, ownex_dir: Path, wallet_path: Path) -> None:
         """A failing price feed must NOT silently fill at a default price —
         that would fabricate paper P&L. The order is rejected instead."""
         ex = PaperTradingExecutor(
@@ -373,9 +363,7 @@ class TestRejections:
         assert ex.execute_order(order).success
         assert order.avg_fill_price == Decimal("100")
 
-    def test_price_feed_returning_garbage_rejects_order(
-        self, ownex_dir: Path, wallet_path: Path
-    ) -> None:
+    def test_price_feed_returning_garbage_rejects_order(self, ownex_dir: Path, wallet_path: Path) -> None:
         class BadFeed:
             def get_price(self, pair: str) -> Any:
                 return "not-a-decimal"
@@ -463,9 +451,7 @@ class TestCancellations:
     def test_cancel_unknown_order_fails(self, executor: PaperTradingExecutor) -> None:
         assert not executor.cancel_order("ord_nonexistent").success
 
-    def test_open_orders_always_empty_after_sync_execution(
-        self, executor: PaperTradingExecutor
-    ) -> None:
+    def test_open_orders_always_empty_after_sync_execution(self, executor: PaperTradingExecutor) -> None:
         """Documented gap: synchronous fill means get_open_orders is always []."""
         executor.execute_order(make_order(quantity=Decimal("1")))
         assert executor.get_open_orders() == []
@@ -510,9 +496,7 @@ class TestStateViews:
         executor.execute_order(make_order(quantity=Decimal("1")))  # two buys, no sell
         assert executor.get_performance().total_trades == 0
 
-    def test_performance_misalignment_two_buys_then_sell(
-        self, executor: PaperTradingExecutor
-    ) -> None:
+    def test_performance_misalignment_two_buys_then_sell(self, executor: PaperTradingExecutor) -> None:
         """Documented quirk: _trades_to_records steps by 2, so a BUY,BUY,SELL
         sequence pairs trade[0] with trade[1] (both BUYs → skipped) and never
         evaluates the real round trip."""
@@ -528,9 +512,7 @@ class TestStateViews:
         perf = executor.get_performance()
         assert perf.start_balance == Decimal("1000")
 
-    def test_empty_performance_reports_zero_start_balance(
-        self, executor: PaperTradingExecutor
-    ) -> None:
+    def test_empty_performance_reports_zero_start_balance(self, executor: PaperTradingExecutor) -> None:
         """Quirk: calculate_performance early-returns on empty trades, so
         start_balance stays 0 even though a paper initial balance exists."""
         perf = executor.get_performance()
@@ -544,9 +526,7 @@ class TestStateViews:
 
 
 class TestPersistence:
-    def test_wallet_persists_across_restart(
-        self, ownex_dir: Path, wallet_path: Path
-    ) -> None:
+    def test_wallet_persists_across_restart(self, ownex_dir: Path, wallet_path: Path) -> None:
         feed = FakePriceFeed({"SOL/USDC": Decimal("100")})
         ex1 = PaperTradingExecutor(make_config(wallet_path), price_feed=feed)
         ex1.execute_order(make_order(quantity=Decimal("2")))
@@ -559,9 +539,7 @@ class TestPersistence:
         assert ex2.get_balance("USDC").free == usdc1
         assert ex2.get_balance("SOL").free == sol1
 
-    def test_orders_and_trades_lost_on_restart(
-        self, ownex_dir: Path, wallet_path: Path
-    ) -> None:
+    def test_orders_and_trades_lost_on_restart(self, ownex_dir: Path, wallet_path: Path) -> None:
         """Documented gap: order/trade history is in-memory only."""
         feed = FakePriceFeed({"SOL/USDC": Decimal("100")})
         ex1 = PaperTradingExecutor(make_config(wallet_path), price_feed=feed)
@@ -573,9 +551,7 @@ class TestPersistence:
         assert ex2.get_trades() == []
         assert ex2.get_order_status(order.id) is None
 
-    def test_wallet_file_written_under_tmp_only(
-        self, ownex_dir: Path, wallet_path: Path
-    ) -> None:
+    def test_wallet_file_written_under_tmp_only(self, ownex_dir: Path, wallet_path: Path) -> None:
         ex = PaperTradingExecutor(make_config(wallet_path))
         ex.execute_order(make_order(quantity=Decimal("1")))
         assert str(wallet_path).startswith(str(wallet_path.parent))
@@ -583,9 +559,7 @@ class TestPersistence:
         assert ".orion" not in str(wallet_path)
         assert "data/trading" not in str(wallet_path)
 
-    def test_trading_store_not_touched_by_executor(
-        self, ownex_dir: Path, wallet_path: Path
-    ) -> None:
+    def test_trading_store_not_touched_by_executor(self, ownex_dir: Path, wallet_path: Path) -> None:
         """PaperTradingExecutor never writes trading_state.json (TradingStore is
         a separate subsystem for copy-trading/intelligence)."""
         ex = PaperTradingExecutor(make_config(wallet_path))
@@ -614,9 +588,7 @@ class TestPersistence:
 
 
 class TestIdempotency:
-    def test_same_order_object_executed_twice_double_charges(
-        self, executor: PaperTradingExecutor
-    ) -> None:
+    def test_same_order_object_executed_twice_double_charges(self, executor: PaperTradingExecutor) -> None:
         """Documented gap: no idempotency — re-executing an Order re-runs the
         whole simulation, mints a NEW order id, and double-debits the wallet."""
         order = make_order(quantity=Decimal("1"))
@@ -647,9 +619,7 @@ class TestIdempotency:
 
 
 class TestConcurrency:
-    def test_concurrent_buys_preserve_wallet_invariants(
-        self, ownex_dir: Path, wallet_path: Path
-    ) -> None:
+    def test_concurrent_buys_preserve_wallet_invariants(self, ownex_dir: Path, wallet_path: Path) -> None:
         """8 threads race 2-SOL buys (~200.6 USDC each) against 1000 USDC.
 
         Invariant asserted: every accepted order is fully accounted for —
@@ -679,9 +649,7 @@ class TestConcurrency:
         # every stored order has a unique id
         assert len({o.id for o in ex._orders.values()}) == n_threads  # noqa: SLF001
 
-    def test_concurrent_sell_after_buy_no_negative_balance(
-        self, ownex_dir: Path, wallet_path: Path
-    ) -> None:
+    def test_concurrent_sell_after_buy_no_negative_balance(self, ownex_dir: Path, wallet_path: Path) -> None:
         ex = PaperTradingExecutor(
             make_config(wallet_path, paper_slippage_pct=0.0, paper_fee_pct=0.0),
             price_feed=FakePriceFeed({"SOL/USDC": Decimal("100")}),
@@ -689,9 +657,7 @@ class TestConcurrency:
         ex.execute_order(make_order(side=OrderSide.BUY, quantity=Decimal("5")))
 
         def sell() -> bool:
-            return ex.execute_order(
-                make_order(side=OrderSide.SELL, quantity=Decimal("5"))
-            ).success
+            return ex.execute_order(make_order(side=OrderSide.SELL, quantity=Decimal("5"))).success
 
         with ThreadPoolExecutor(max_workers=4) as pool:
             results = list(pool.map(lambda _: sell(), range(4)))
@@ -709,9 +675,7 @@ class TestConcurrency:
 
 
 class TestNoRealExecutionPaths:
-    def test_paper_executor_never_touches_real_components(
-        self, ownex_dir: Path, wallet_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_paper_executor_never_touches_real_components(self, ownex_dir: Path, wallet_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Spy on every real-execution entry point; run the full order
         lifecycle and assert zero invocations."""
         real_spy = MagicMock(name="RealExecutor")
@@ -725,17 +689,13 @@ class TestNoRealExecutionPaths:
         ex = PaperTradingExecutor(config, price_feed=FakePriceFeed())
         ex.execute_order(make_order(side=OrderSide.BUY, quantity=Decimal("1")))
         ex.execute_order(make_order(side=OrderSide.SELL, quantity=Decimal("1")))
-        ex.execute_order(
-            make_order(order_type=OrderType.LIMIT, price=Decimal("90"), quantity=Decimal("1"))
-        )
+        ex.execute_order(make_order(order_type=OrderType.LIMIT, price=Decimal("90"), quantity=Decimal("1")))
 
         real_spy.assert_not_called()
         jupiter_spy.assert_not_called()
         wallet_spy.assert_not_called()
 
-    def test_trading_mode_paper_is_simulation_never_live(
-        self, ownex_dir: Path, wallet_path: Path
-    ) -> None:
+    def test_trading_mode_paper_is_simulation_never_live(self, ownex_dir: Path, wallet_path: Path) -> None:
         config = make_config(wallet_path)
         assert config.mode == TradingMode.PAPER_TRADING
         assert config.mode != TradingMode.REAL
@@ -743,9 +703,7 @@ class TestNoRealExecutionPaths:
         assert config.is_live is False
         assert config.mode_label == "PAPER"
 
-    def test_create_executor_paper_returns_paper_trading_executor(
-        self, ownex_dir: Path, wallet_path: Path
-    ) -> None:
+    def test_create_executor_paper_returns_paper_trading_executor(self, ownex_dir: Path, wallet_path: Path) -> None:
         config = make_config(wallet_path)
         ex = create_executor(config, price_feed=FakePriceFeed())
         assert isinstance(ex, PaperTradingExecutor)
@@ -764,9 +722,7 @@ class TestNoRealExecutionPaths:
         assert type(ex).__name__ == "DryRunExecutor"
         assert not isinstance(ex, (PaperTradingExecutor, RealExecutor))
 
-    def test_paper_executor_has_no_network_or_wallet_attributes(
-        self, executor: PaperTradingExecutor
-    ) -> None:
+    def test_paper_executor_has_no_network_or_wallet_attributes(self, executor: PaperTradingExecutor) -> None:
         # Paper executor must not carry Solana wallet / Jupiter clients.
         assert not hasattr(executor, "_wallet") or isinstance(
             executor._wallet,  # noqa: SLF001
@@ -781,9 +737,7 @@ class TestNoRealExecutionPaths:
 
 
 class TestDeferredExecution:
-    def test_latency_sleep_is_post_fill_cosmetic_delay(
-        self, ownex_dir: Path, wallet_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_latency_sleep_is_post_fill_cosmetic_delay(self, ownex_dir: Path, wallet_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """paper_latency_ms only sleeps AFTER the order is already FILLED and
         the wallet already mutated — it is a cosmetic delay, not deferred
         execution. No order ever rests in PENDING/OPEN waiting for a later fill."""
@@ -816,9 +770,7 @@ class TestDeferredExecution:
 
 
 class TestPartialFills:
-    def test_orders_always_fill_in_full_no_partial_support(
-        self, executor: PaperTradingExecutor
-    ) -> None:
+    def test_orders_always_fill_in_full_no_partial_support(self, executor: PaperTradingExecutor) -> None:
         """Documented gap: PaperTradingExecutor has no partial-fill logic —
         every accepted order fills 100% of quantity at a single price."""
         market = make_order(quantity=Decimal("1.5"))
@@ -837,9 +789,7 @@ class TestPartialFills:
 
 
 class TestRiskLimits:
-    def test_position_size_limits_are_not_enforced(
-        self, ownex_dir: Path, wallet_path: Path
-    ) -> None:
+    def test_position_size_limits_are_not_enforced(self, ownex_dir: Path, wallet_path: Path) -> None:
         """BUG/gap (MEDIUM): TradingConfig.max_position_size_usd,
         min_position_size_usd and max_slippage_pct are never read by
         PaperTradingExecutor._simulate_execution. A $1000 order executes even
@@ -863,9 +813,7 @@ class TestRiskLimits:
         assert ex.execute_order(dust).success
         assert dust.status == OrderStatus.FILLED
 
-    def test_max_slippage_pct_does_not_cap_paper_slippage(
-        self, ownex_dir: Path, wallet_path: Path
-    ) -> None:
+    def test_max_slippage_pct_does_not_cap_paper_slippage(self, ownex_dir: Path, wallet_path: Path) -> None:
         """max_slippage_pct is a config field for real-exchange guards; the
         paper executor applies paper_slippage_pct unconditionally with no
         cap check. Documented: slippage is a fixed config, not order-derived."""
@@ -889,9 +837,7 @@ class TestRiskLimits:
 
 
 class TestInterleaved:
-    def test_mixed_order_flow_keeps_ledgers_consistent(
-        self, executor: PaperTradingExecutor
-    ) -> None:
+    def test_mixed_order_flow_keeps_ledgers_consistent(self, executor: PaperTradingExecutor) -> None:
         executor.execute_order(make_order(quantity=Decimal("3")))
         for _ in range(3):
             executor.execute_order(make_order(side=OrderSide.SELL, quantity=Decimal("1")))
@@ -912,9 +858,7 @@ class TestInterleaved:
         assert assets == {"USDC", "SOL"}
         assert all(e.order_id for e in ledger)
 
-    def test_wallet_save_failure_rolls_back_and_reports_failure(
-        self, ownex_dir: Path, wallet_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_wallet_save_failure_rolls_back_and_reports_failure(self, ownex_dir: Path, wallet_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """If wallet.save() raises (disk full / perms), execute_order returns
         a failure result AND rolls back the in-memory wallet mutations — the
         caller never sees FILLED state for an unsaved trade."""

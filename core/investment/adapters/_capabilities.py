@@ -67,11 +67,11 @@ CAPABILITIES: dict[str, AdapterCapabilities] = {
         module="core.investment.adapters.ccxt_adapter",
         class_name="CCXTAdapter",
         market_data=True,  # get_ticker :84, get_ohlcv :103, get_order_book :112, get_exchange_info :239
-        balance=True,      # get_balance :70
-        positions=False,   # NO get_positions — known gap
+        balance=True,  # get_balance :70
+        positions=False,  # NO get_positions — known gap
         paper_trading=True,  # testnet config / exchange.test exempt from gate
         order_write=True,  # create_market_order :135, create_limit_order :158
-        cancel=True,       # cancel_order :204
+        cancel=True,  # cancel_order :204
         availability="IMPLEMENTED",
         live_order_gate="in_adapter",
         gate_evidence="ccxt_adapter.py:122-133 (_order_blocked) before writes at :138,:161,:207",
@@ -83,25 +83,23 @@ CAPABILITIES: dict[str, AdapterCapabilities] = {
         module="core.investment.adapters.futures_adapter",
         class_name="FuturesAdapter",
         market_data=False,  # no ticker/OHLCV read methods
-        balance=True,       # get_balance :187
-        positions=True,     # get_positions :156
+        balance=True,  # get_balance :187
+        positions=True,  # get_positions :156
         paper_trading=False,  # no dry-run mode — every open_position hits live venue
-        order_write=True,   # open_position :86, close_position :119
+        order_write=True,  # open_position :86, close_position :119
         cancel=False,
         availability="IMPLEMENTED",
         live_order_gate="in_adapter",
         gate_evidence="futures_adapter.py _order_permission (:78) on open_position/close_position (intent-bound require_live_order) and set_leverage (:56, capability check) before ccxt",
         credentials="{exchange}_api_key/{exchange}_secret per venue",
-        gaps=(
-            "no paper/dry-run path — blocked orders are the only safe mode",
-        ),
+        gaps=("no paper/dry-run path — blocked orders are the only safe mode",),
     ),
     "global_arbitrage": AdapterCapabilities(
         name="global_arbitrage",
         module="core.investment.adapters.global_arbitrage_adapter",
         class_name="GlobalArbitrageAdapter",
         market_data=True,  # scan_opportunities :125, measure_slippage :238 (order books)
-        balance=True,      # get_balance :374 (aggregates per-venue ccxt balances)
+        balance=True,  # get_balance :374 (aggregates per-venue ccxt balances)
         positions=False,
         paper_trading=False,
         order_write=True,  # execute_trade :332 — two-leg market orders
@@ -118,11 +116,11 @@ CAPABILITIES: dict[str, AdapterCapabilities] = {
         module="core.investment.adapters.forex_adapter",
         class_name="ForexAdapter",
         market_data=True,  # get_prices :60 (OANDA pricing)
-        balance=True,      # get_balance :177 (account summary)
-        positions=True,    # get_positions :149
+        balance=True,  # get_balance :177 (account summary)
+        positions=True,  # get_positions :149
         paper_trading=True,  # environment="practice" → api-fxpractice host, exempt from gate
         order_write=True,  # place_order :91 (OANDA market order POST)
-        cancel=False,      # no cancel_order — orders are FOK market fills
+        cancel=False,  # no cancel_order — orders are FOK market fills
         availability="IMPLEMENTED",
         live_order_gate="in_adapter",
         gate_evidence="forex_adapter.py:92-99 requires LIVE_ORDER when environment != 'practice'",
@@ -134,11 +132,11 @@ CAPABILITIES: dict[str, AdapterCapabilities] = {
         module="core.investment.adapters.stocks_adapter",
         class_name="AlpacaAdapter",
         market_data=True,  # get_market_data :230, get_option_chain :261, get_order :132
-        balance=True,      # get_account :65
-        positions=True,    # get_positions :97
+        balance=True,  # get_account :65
+        positions=True,  # get_positions :97
         paper_trading=True,  # default base_url is paper-api.alpaca.markets
         order_write=True,  # place_order :164 → POST /v2/orders :204
-        cancel=False,      # no cancel_order method
+        cancel=False,  # no cancel_order method
         availability="IMPLEMENTED",
         live_order_gate="in_adapter",
         gate_evidence="stocks_adapter.py AlpacaAdapter.place_order :188-195 require_live_order('alpaca') when base_url is not paper-api.alpaca.markets; router _order_gate :496 also applies",
@@ -155,11 +153,11 @@ CAPABILITIES: dict[str, AdapterCapabilities] = {
         module="core.investment.adapters.stocks_adapter",
         class_name="IBKRAdapter",
         market_data=False,  # no market data read methods (account/positions only)
-        balance=True,       # get_account :327 (accountSummary)
-        positions=True,     # get_positions :347
+        balance=True,  # get_account :327 (accountSummary)
+        positions=True,  # get_positions :347
         paper_trading=True,  # TWS paper = port 7497/4002 (default 7497); live = 7496/4001 — enforced via _is_live_port
         order_write=True,  # place_order → ib.placeOrder (STK/OPT/FUT)
-        cancel=False,      # no cancel_order method
+        cancel=False,  # no cancel_order method
         availability="IMPLEMENTED",
         live_order_gate="in_adapter",
         gate_evidence="stocks_adapter.py IBKRAdapter.place_order :414-420 require_live_order('ibkr') when _is_live_port() (non-paper port or paper:false); router _order_gate :549 also applies",
@@ -177,7 +175,7 @@ CAPABILITIES: dict[str, AdapterCapabilities] = {
         class_name="PolymarketAdapter",
         market_data=True,  # get_markets :58 (gamma), get_market_prices :99 (CLOB prices)
         balance=False,
-        positions=False,   # get_positions :186 returns [] — not implemented
+        positions=False,  # get_positions :186 returns [] — not implemented
         paper_trading=False,
         order_write=False,  # place_order :154 is a STUB — returns success:False, zero HTTP
         cancel=False,
@@ -193,7 +191,7 @@ CAPABILITIES: dict[str, AdapterCapabilities] = {
         class_name="PolymarketCLOBAdapter",
         market_data=True,  # get_order_book :80, get_market_prices :96, get_market_info :174
         balance=False,
-        positions=True,    # get_user_positions :154 (by address)
+        positions=True,  # get_user_positions :154 (by address)
         paper_trading=False,
         order_write=True,  # place_order :117 → client.create_order :141
         cancel=False,
@@ -209,7 +207,7 @@ CAPABILITIES: dict[str, AdapterCapabilities] = {
         module="core.investment.adapters.sports_betting_adapter",
         class_name="SportsBettingAdapter",
         market_data=True,  # list_markets :61 (Betfair listMarketCatalogue)
-        balance=True,      # get_balance :129 (getAccountFunds)
+        balance=True,  # get_balance :129 (getAccountFunds)
         positions=False,
         paper_trading=False,
         order_write=True,  # place_bet :85 → POST placeOrders :97
@@ -226,10 +224,10 @@ CAPABILITIES: dict[str, AdapterCapabilities] = {
         module="core.investment.adapters.freqtrade_adapter",
         class_name="FreqtradeAdapter",
         market_data=False,  # delegates data to freqtrade CLI download-data
-        balance=False,      # no direct balance read — freqtrade show-performance only
+        balance=False,  # no direct balance read — freqtrade show-performance only
         positions=False,
         paper_trading=True,  # dry_run=True default → --dry-run flag :345-346
-        order_write=True,    # start_bot(dry_run=False) :325 spawns live `freqtrade trade`
+        order_write=True,  # start_bot(dry_run=False) :325 spawns live `freqtrade trade`
         cancel=False,
         availability="IMPLEMENTED",
         live_order_gate="in_adapter",
@@ -245,8 +243,8 @@ CAPABILITIES: dict[str, AdapterCapabilities] = {
         balance=False,
         positions=False,
         paper_trading=False,  # run_strategy always launches `hummingbot start` — no dry-run flag
-        order_write=True,     # run_strategy :195 spawns hummingbot with connector creds
-        cancel=False,         # stop_all :235 kills processes, not orders
+        order_write=True,  # run_strategy :195 spawns hummingbot with connector creds
+        cancel=False,  # stop_all :235 kills processes, not orders
         availability="IMPLEMENTED",
         live_order_gate="in_adapter",
         gate_evidence="hummingbot_adapter.py:196-202 requires LIVE_ORDER before subprocess.Popen",
@@ -272,62 +270,96 @@ CAPABILITIES: dict[str, AdapterCapabilities] = {
     ),
     # ── Read-only / research adapters (no order path) ─────────────────────
     "aave": AdapterCapabilities(
-        name="aave", module="core.investment.adapters.defi_adapter", class_name="AaveAdapter",
-        market_data=True, availability="IMPLEMENTED", live_order_gate="not_applicable",
+        name="aave",
+        module="core.investment.adapters.defi_adapter",
+        class_name="AaveAdapter",
+        market_data=True,
+        availability="IMPLEMENTED",
+        live_order_gate="not_applicable",
         gate_evidence="defi_adapter.py — read-only APY/asset queries (GraphQL/JSON-RPC); no order methods",
         gaps=("read-only — no supply/borrow execution",),
     ),
     "morpho": AdapterCapabilities(
-        name="morpho", module="core.investment.adapters.defi_adapter", class_name="MorphoAdapter",
-        market_data=True, availability="IMPLEMENTED", live_order_gate="not_applicable",
+        name="morpho",
+        module="core.investment.adapters.defi_adapter",
+        class_name="MorphoAdapter",
+        market_data=True,
+        availability="IMPLEMENTED",
+        live_order_gate="not_applicable",
         gate_evidence="defi_adapter.py — read-only market APY queries; no order methods",
         gaps=("read-only",),
     ),
     "pendle": AdapterCapabilities(
-        name="pendle", module="core.investment.adapters.defi_adapter", class_name="PendleAdapter",
-        market_data=True, availability="IMPLEMENTED", live_order_gate="not_applicable",
+        name="pendle",
+        module="core.investment.adapters.defi_adapter",
+        class_name="PendleAdapter",
+        market_data=True,
+        availability="IMPLEMENTED",
+        live_order_gate="not_applicable",
         gate_evidence="defi_adapter.py — read-only yield opportunity queries; no order methods",
         gaps=("read-only",),
     ),
     "lido": AdapterCapabilities(
-        name="lido", module="core.investment.adapters.defi_adapter", class_name="LidoAdapter",
-        market_data=True, availability="IMPLEMENTED", live_order_gate="not_applicable",
+        name="lido",
+        module="core.investment.adapters.defi_adapter",
+        class_name="LidoAdapter",
+        market_data=True,
+        availability="IMPLEMENTED",
+        live_order_gate="not_applicable",
         gate_evidence="defi_adapter.py — read-only staking APY/metrics; no order methods",
         gaps=("read-only",),
     ),
     "memecoin_scanner": AdapterCapabilities(
-        name="memecoin_scanner", module="core.investment.adapters.memecoin_scanner_adapter",
-        class_name="MemecoinScannerAdapter", market_data=True, availability="IMPLEMENTED",
+        name="memecoin_scanner",
+        module="core.investment.adapters.memecoin_scanner_adapter",
+        class_name="MemecoinScannerAdapter",
+        market_data=True,
+        availability="IMPLEMENTED",
         live_order_gate="not_applicable",
         gate_evidence="memecoin_scanner_adapter.py — discovery/analyze only; no order methods",
     ),
     "onchain_analytics": AdapterCapabilities(
-        name="onchain_analytics", module="core.investment.adapters.onchain_analytics_adapter",
-        class_name="OnChainAnalyticsAdapter", market_data=True, availability="IMPLEMENTED",
+        name="onchain_analytics",
+        module="core.investment.adapters.onchain_analytics_adapter",
+        class_name="OnChainAnalyticsAdapter",
+        market_data=True,
+        availability="IMPLEMENTED",
         live_order_gate="not_applicable",
         gate_evidence="onchain_analytics_adapter.py — wallet/whale/protocol analytics; no order methods",
     ),
     "sentiment": AdapterCapabilities(
-        name="sentiment", module="core.investment.adapters.sentiment_adapter",
-        class_name="SentimentAnalyzerAdapter", market_data=True, availability="IMPLEMENTED",
+        name="sentiment",
+        module="core.investment.adapters.sentiment_adapter",
+        class_name="SentimentAnalyzerAdapter",
+        market_data=True,
+        availability="IMPLEMENTED",
         live_order_gate="not_applicable",
         gate_evidence="sentiment_adapter.py — news/social/fear-greed reads; no order methods",
     ),
     "vectorbt": AdapterCapabilities(
-        name="vectorbt", module="core.investment.adapters.quant_research_adapter",
-        class_name="VectorBTAdapter", market_data=True, availability="IMPLEMENTED",
+        name="vectorbt",
+        module="core.investment.adapters.quant_research_adapter",
+        class_name="VectorBTAdapter",
+        market_data=True,
+        availability="IMPLEMENTED",
         live_order_gate="not_applicable",
         gate_evidence="quant_research_adapter.py — local backtests only; no venue writes",
     ),
     "backtrader": AdapterCapabilities(
-        name="backtrader", module="core.investment.adapters.quant_research_adapter",
-        class_name="BacktraderAdapter", market_data=True, availability="IMPLEMENTED",
+        name="backtrader",
+        module="core.investment.adapters.quant_research_adapter",
+        class_name="BacktraderAdapter",
+        market_data=True,
+        availability="IMPLEMENTED",
         live_order_gate="not_applicable",
         gate_evidence="quant_research_adapter.py — local backtests only; no venue writes",
     ),
     "agent_factory": AdapterCapabilities(
-        name="agent_factory", module="core.investment.adapters.agent_factory_adapter",
-        class_name="AgentFactory", market_data=False, availability="IMPLEMENTED",
+        name="agent_factory",
+        module="core.investment.adapters.agent_factory_adapter",
+        class_name="AgentFactory",
+        market_data=False,
+        availability="IMPLEMENTED",
         live_order_gate="not_applicable",
         gate_evidence="agent_factory_adapter.py — LLM agent orchestration; executes tool calls, no broker writes",
         gaps=("agent tool surface should be re-audited if trading tools are ever registered",),
@@ -343,11 +375,11 @@ EXTERNAL_PATHS: dict[str, AdapterCapabilities] = {
         name="mt5_bridge",
         module="api.routers.trading_mt5 + cores.trading.mt5.bridge_client",
         class_name="(router/sidecar, not an adapter)",
-        market_data=True,   # GET /status, /positions, /pnl via sidecar
+        market_data=True,  # GET /status, /positions, /pnl via sidecar
         balance=False,
-        positions=True,     # GET /api/trading/mt5/positions
+        positions=True,  # GET /api/trading/mt5/positions
         paper_trading=True,  # router 404s when TRADING_MODE=real
-        order_write=True,   # POST /api/trading/mt5/order → bridge_client.send_order :86
+        order_write=True,  # POST /api/trading/mt5/order → bridge_client.send_order :86
         cancel=False,
         availability="IMPLEMENTED",
         live_order_gate="env_gate",

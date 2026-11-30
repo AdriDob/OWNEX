@@ -49,7 +49,14 @@ COOLDOWN_DAYS = 3
 MAX_REPO_NAME = 50
 
 # Competitions we already entered or must never auto-build.
-EXCLUDE_SLUGS = {"token-radar-01"}
+EXCLUDE_SLUGS = {
+    "token-radar-01",
+    # Require real-world actions no agent build can satisfy (X posts, marketing)
+    "boost-x-daily-20261201-0600",
+    "post-x-the-agent-builds-a-game-from-20261201-0800",
+    "bounty-entrants-daily-20261201-1400",
+    "post-x-nine-seconds-before-the-20261129-0600",
+}
 
 BUILD_PROMPT = """You are building a make.fun competition entry end-to-end. Work ONLY inside {workdir}.
 
@@ -61,7 +68,7 @@ Steps:
 1. Read {kit_dir}/RULES.txt COMPLETELY — every gate is exact (board schema, dashboard source <64KB, no URLs, screenshot sizes/dimensions, dossier.json byte-exact via buildDossier).
 2. Inspect {kit_dir}/input/snapshot.json and {kit_dir}/starter/ for the required entry shape.
 3. Implement the entry in {repo_dir}: the required model/board per RULES.txt, dashboard/ (index.html + app.css + app.js, total source <64KB), main.ts entrypoint that produces board.json + dossier.json (use the kit's buildDossier), and screenshots/ (3-4 JPEGs, each 300-350KB, 1440x>=800px — take REAL screenshots of your dashboard with headless chromium; playwright browsers are under ~/.cache/ms-playwright).
-4. Add .makefun/owner.json containing {{"wallet": "H7RA5LDFSCaqbRWW1aXDMEGvVUahdqAA9n9DLvdMymDM"}}, the MIT LICENSE from the starter, and a README.md.
+4. Add .makefun/owner.json containing {{"wallet": "H7RA5LDFSCaqbRWW1aXDMEGvVUahdqAA9n9DLvdMymDM"}}, copy the starter's LICENSE file verbatim to the repo ROOT as LICENSE (the license_osi gate requires a root LICENSE*/COPYING file with an SPDX-License-Identifier line), and write a README.md.
 5. Iterate until: cd {kit_dir} && {node} cli/makefun.mjs check --repo {repo_dir} --worktree shows 0 failed rows (the transcripts_present row may fail locally — ignore only that one).
 6. git add -A && git commit. Report the commit sha.
 7. Create the public GitHub repo and push: gh repo create {github_repo} --public --source {repo_dir} --push, then gh repo edit {github_repo} --homepage {comp_url} --add-topic makefun. If gh fails, note it and continue.
@@ -105,6 +112,8 @@ def _criteria_ok(comp: dict) -> tuple[bool, str]:
     slug = str(comp.get("id", "")).removeprefix("makefun_")
     if slug in EXCLUDE_SLUGS:
         return False, "excluded"
+    if slug.startswith(("post-x", "boost-x")):
+        return False, "requires real X account action"
     reward = float(comp.get("reward") or 0)
     if reward < MIN_REWARD_USD:
         return False, f"reward ${reward:.2f} < ${MIN_REWARD_USD}"
@@ -112,7 +121,7 @@ def _criteria_ok(comp: dict) -> tuple[bool, str]:
     if deadline and deadline - _now() < timedelta(hours=MIN_DEADLINE_HOURS):
         return False, "deadline too close"
     raw = (comp.get("raw") or {}).get("makefun") or {}
-    for fee_key in ("entryFee", "entry_fee", "feeUsd", "fee_usd"):
+    for fee_key in ("entryFeeUsd", "entryFee", "entry_fee", "feeUsd", "fee_usd"):
         fee = raw.get(fee_key)
         if fee:
             try:
@@ -158,7 +167,10 @@ def _download_kit(slug: str, dest: Path) -> bool:
     url = f"{MAKEFUN_BASE}/c/{slug}/kit"
     subprocess.run(
         f"curl -sSL {url} | tar xz -C {dest}",
-        shell=True, capture_output=True, text=True, timeout=120,
+        shell=True,
+        capture_output=True,
+        text=True,
+        timeout=120,
     )
     return cli.exists() or any(dest.rglob("makefun.mjs"))
 
@@ -169,16 +181,28 @@ def _launch_build(slug: str, comp: dict, job_dir: Path) -> dict:
     repo_dir.mkdir(parents=True, exist_ok=True)
     if not _download_kit(slug, kit_dir):
         raise RuntimeError(f"kit download failed for {slug}")
+    # Some comps require entries built in a specific harness (e.g. Freebuff) —
+    # our devin-built entries would be refused at the transcripts_tool gate.
+    rules_hits = list(kit_dir.rglob("RULES.txt"))
+    if rules_hits:
+        rules_text = rules_hits[0].read_text(errors="replace").lower()
+        if "only in freebuff" in rules_text or "built only in freebuff" in rules_text:
+            raise RuntimeError("competition requires Freebuff harness — devin entries refused")
     if not (repo_dir / ".git").exists():
         subprocess.run(["git", "init", "-q"], cwd=repo_dir, check=False)
 
     github_repo = f"{GITHUB_OWNER}/{_repo_name(slug)}"
     comp_url = f"{MAKEFUN_BASE}/bounty/{slug}"
     prompt = BUILD_PROMPT.format(
-        workdir=job_dir, slug=slug, title=comp.get("title") or slug,
-        kit_dir=kit_dir, repo_dir=repo_dir, node=str(NODE_BIN),
+        workdir=job_dir,
+        slug=slug,
+        title=comp.get("title") or slug,
+        kit_dir=kit_dir,
+        repo_dir=repo_dir,
+        node=str(NODE_BIN),
         node_bin=str(NODE_BIN).rsplit("/bin/", 1)[0] + "/bin",
-        github_repo=github_repo, comp_url=comp_url,
+        github_repo=github_repo,
+        comp_url=comp_url,
     )
     prompt_file = job_dir / "prompt.txt"
     prompt_file.write_text(prompt)
@@ -186,18 +210,35 @@ def _launch_build(slug: str, comp: dict, job_dir: Path) -> dict:
     # Popen dups the fd at spawn; closing the parent handle right after is safe
     with open(job_dir / "build.log", "ab") as log:
         proc = subprocess.Popen(
-            [str(DEVIN_BIN), "-p", "--prompt-file", str(prompt_file),
-             "--permission-mode", "dangerous",
-             "--respect-workspace-trust", "false", "--verbosity", "1"],
-            cwd=repo_dir, stdout=log, stderr=subprocess.STDOUT,
+            [
+                str(DEVIN_BIN),
+                "-p",
+                "--prompt-file",
+                str(prompt_file),
+                "--permission-mode",
+                "dangerous",
+                "--respect-workspace-trust",
+                "false",
+                "--verbosity",
+                "1",
+            ],
+            cwd=repo_dir,
+            stdout=log,
+            stderr=subprocess.STDOUT,
             start_new_session=True,
         )
     return _set_job(
-        slug, status="building", pid=proc.pid,
-        repo_dir=str(repo_dir), kit_dir=str(kit_dir),
-        github_repo=github_repo, comp_url=comp_url,
-        reward=comp.get("reward"), deadline=comp.get("deadline"),
-        title=comp.get("title"), started_at=_now().isoformat(),
+        slug,
+        status="building",
+        pid=proc.pid,
+        repo_dir=str(repo_dir),
+        kit_dir=str(kit_dir),
+        github_repo=github_repo,
+        comp_url=comp_url,
+        reward=comp.get("reward"),
+        deadline=comp.get("deadline"),
+        title=comp.get("title"),
+        started_at=_now().isoformat(),
     )
 
 
@@ -208,49 +249,91 @@ def _kit_cli(kit_dir: Path, *args: str) -> subprocess.CompletedProcess:
         cli = matches[0] if matches else cli
     return subprocess.run(
         [str(NODE_BIN), str(cli), *args],
-        cwd=kit_dir, capture_output=True, text=True, timeout=300,
+        cwd=kit_dir,
+        capture_output=True,
+        text=True,
+        timeout=300,
     )
+
+
+def _ensure_license(repo_dir: Path, kit_dir: Path) -> None:
+    """license_osi gate requires a root LICENSE*/COPYING — backfill from starter if the build missed it."""
+    if any((repo_dir / n).exists() for n in ("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING")):
+        return
+    starter_lic = next(kit_dir.rglob("starter/LICENSE"), None) or next(kit_dir.rglob("LICENSE*"), None)
+    if starter_lic and starter_lic.is_file():
+        (repo_dir / "LICENSE").write_bytes(starter_lic.read_bytes())
+        subprocess.run(["git", "add", "LICENSE"], cwd=repo_dir, capture_output=True, timeout=15)
+        subprocess.run(
+            ["git", "-c", "user.email=ownex@local", "-c", "user.name=ownex", "commit", "-qm", "add LICENSE"],
+            cwd=repo_dir,
+            capture_output=True,
+            timeout=15,
+        )
 
 
 def _collect_build(slug: str, job: dict) -> None:
     repo_dir = Path(job["repo_dir"])
     kit_dir = Path(job["kit_dir"])
     notes = []
+    _ensure_license(repo_dir, kit_dir)
     commit = ""
     with contextlib.suppress(Exception):
         commit = subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=repo_dir,
-            capture_output=True, text=True, timeout=15,
+            ["git", "rev-parse", "HEAD"],
+            cwd=repo_dir,
+            capture_output=True,
+            text=True,
+            timeout=15,
         ).stdout.strip()
     if commit:
         _set_job(slug, commit=commit)
 
     check = _kit_cli(kit_dir, "check", "--repo", str(repo_dir), "--worktree")
     out = check.stdout + check.stderr
-    failed = [ln for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+    # transcripts_present always fails at --worktree stage (transcripts are bundled later)
+    failed = [ln for ln in out.splitlines() if ln.strip().startswith("FAIL") and "transcripts_present" not in ln]
     gates = {"rc": check.returncode, "fails": failed[:10]}
     _set_job(slug, gates=gates)
 
     bundle = repo_dir.parent / "transcripts.tar.gz"
     if not failed and commit:
         b = _kit_cli(
-            kit_dir, "bundle", "--repo", str(repo_dir),
-            "--harness", "devin", "--harness-version", "3000.15.14",
-            "--provider", "cognition", "--model", "swe-2-flash-medium",
-            "--effort", "medium", "--mcp", "none", "--instructions", "none",
-            "--out", str(bundle),
+            kit_dir,
+            "bundle",
+            "--repo",
+            str(repo_dir),
+            "--harness",
+            "devin",
+            "--harness-version",
+            "3000.15.14",
+            "--provider",
+            "cognition",
+            "--model",
+            "swe-2-flash-medium",
+            "--effort",
+            "medium",
+            "--mcp",
+            "none",
+            "--instructions",
+            "none",
+            "--out",
+            str(bundle),
         )
         if b.returncode == 0 and bundle.exists():
             final = _kit_cli(
-                kit_dir, "check", "--repo", str(repo_dir),
-                "--transcripts", str(bundle),
+                kit_dir,
+                "check",
+                "--repo",
+                str(repo_dir),
+                "--transcripts",
+                str(bundle),
             )
             fout = final.stdout + final.stderr
             ffails = [ln for ln in fout.splitlines() if ln.strip().startswith("FAIL")]
             gates["transcripts_fails"] = ffails[:10]
             if not ffails:
-                _set_job(slug, status="awaiting_approval", gates=gates,
-                         bundle=str(bundle))
+                _set_job(slug, status="awaiting_approval", gates=gates, bundle=str(bundle))
                 _add_pending(slug, job | {"commit": commit, "bundle": str(bundle)})
                 return
         notes.append("bundle/check-with-transcripts incomplete")
@@ -290,8 +373,16 @@ def _recent_builds_today() -> int:
     for jf in JOBS_DIR.glob("*/job.json"):
         job = _load_json(jf, {})
         started = _parse_dt(job.get("started_at"))
-        if started and started.date() == today and job.get("status") in (
-            "building", "built", "awaiting_approval", "failed",
+        if (
+            started
+            and started.date() == today
+            and job.get("status")
+            in (
+                "building",
+                "built",
+                "awaiting_approval",
+                "failed",
+            )
         ):
             count += 1
     return count
@@ -301,6 +392,9 @@ def _in_cooldown(slug: str) -> bool:
     job = _job_state(slug)
     if not job:
         return False
+    nb = _parse_dt(job.get("not_before"))
+    if nb and _now() < nb:
+        return True
     updated = _parse_dt(job.get("updated_at"))
     return bool(updated and _now() - updated < timedelta(days=COOLDOWN_DAYS))
 
@@ -329,11 +423,15 @@ def tick() -> dict:
         ok, reason = _criteria_ok(comp)
         if not ok:
             continue
-        queue.append({
-            "slug": slug, "title": comp.get("title"),
-            "reward": comp.get("reward"), "deadline": comp.get("deadline"),
-            "queued_at": _now().isoformat(),
-        })
+        queue.append(
+            {
+                "slug": slug,
+                "title": comp.get("title"),
+                "reward": comp.get("reward"),
+                "deadline": comp.get("deadline"),
+                "queued_at": _now().isoformat(),
+            }
+        )
         queued_slugs.add(slug)
         summary["enqueued"] += 1
     _save_json(QUEUE_PATH, queue)
@@ -351,16 +449,21 @@ def tick() -> dict:
                 summary["collected"] += 1
 
     # 3) drop finished queue entries for slugs now terminal
-    queue = [q for q in queue if (_job_state(q["slug"]) or {}).get("status") not in (
-        "awaiting_approval", "failed", "building",
-    )]
+    queue = [
+        q
+        for q in queue
+        if (_job_state(q["slug"]) or {}).get("status")
+        not in (
+            "awaiting_approval",
+            "failed",
+            "building",
+            "submitted",
+        )
+    ]
     _save_json(QUEUE_PATH, queue)
 
     # 4) launch next build if capacity allows
-    running = sum(
-        1 for jf in JOBS_DIR.glob("*/job.json")
-        if (_load_json(jf, {}) or {}).get("status") == "building"
-    )
+    running = sum(1 for jf in JOBS_DIR.glob("*/job.json") if (_load_json(jf, {}) or {}).get("status") == "building")
     while queue and running < MAX_CONCURRENT_BUILDS and _recent_builds_today() < MAX_BUILDS_PER_DAY:
         cand = queue.pop(0)
         slug = cand["slug"]
@@ -371,8 +474,7 @@ def tick() -> dict:
             _launch_build(slug, cand, job_dir)
             running += 1
             summary["launched"] += 1
-            print(f"makefun autopilot: launched build for {slug} "
-                  f"(reward=${cand.get('reward')}, deadline={str(cand.get('deadline'))[:10]})")
+            print(f"makefun autopilot: launched build for {slug} (reward=${cand.get('reward')}, deadline={str(cand.get('deadline'))[:10]})")
         except Exception as exc:  # noqa: BLE001
             _set_job(slug, status="failed", notes=[f"launch error: {exc}"])
             print(f"makefun autopilot: launch failed for {slug}: {exc}")
@@ -381,8 +483,7 @@ def tick() -> dict:
     pending = _load_json(PENDING_PATH, [])
     summary["pending"] = len(pending)
     if pending:
-        print(f"makefun autopilot: {len(pending)} entry(ies) AWAITING HUMAN APPROVAL "
-              f"(see {PENDING_PATH})")
+        print(f"makefun autopilot: {len(pending)} entry(ies) AWAITING HUMAN APPROVAL (see {PENDING_PATH})")
     if summary["enqueued"] or summary["launched"] or summary["collected"]:
         print(f"makefun autopilot tick: {summary}")
     return summary

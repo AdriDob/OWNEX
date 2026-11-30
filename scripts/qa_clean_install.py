@@ -490,8 +490,7 @@ def main() -> int:
             if unattributed:
                 detail += (
                     f"; {len(unattributed)} changed file(s) have no run markers "
-                    f"(concurrent external writers — verify no OWNEX process was running): "
-                    + ", ".join(unattributed[:5])
+                    f"(concurrent external writers — verify no OWNEX process was running): " + ", ".join(unattributed[:5])
                 )
             results.append(CheckResult("isolation_no_real_writes", True, detail))
 

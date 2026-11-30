@@ -134,9 +134,7 @@ async def test_global_arbitrage_execute_blocked() -> None:
     from core.investment.adapters.global_arbitrage_adapter import GlobalArbitrageAdapter
 
     adapter = GlobalArbitrageAdapter(config={})
-    result = await adapter.execute_trade(
-        {"buy_on": "binance", "sell_on": "kraken", "symbol": "BTC/USDT", "buy_price": 1.0}
-    )
+    result = await adapter.execute_trade({"buy_on": "binance", "sell_on": "kraken", "symbol": "BTC/USDT", "buy_price": 1.0})
     assert result["status"] == "blocked"
 
 

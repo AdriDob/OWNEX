@@ -295,11 +295,7 @@ def set_mode(
     target = parse_mode(mode)
     current = get_mode(provider)
     if target is current:
-        if (
-            target is PermissionMode.LIVE_TRADING_AUTHORIZED
-            and acknowledge_risk
-            and not grants.grant_active(_key(provider))
-        ):
+        if target is PermissionMode.LIVE_TRADING_AUTHORIZED and acknowledge_risk and not grants.grant_active(_key(provider)):
             # Same-mode re-acknowledgement renews the signed grant (TTL expiry
             # or prior consumption would otherwise leave LIVE_ORDER dead).
             # Requires acknowledge_risk again — a forged LIVE entry must not

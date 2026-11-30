@@ -71,11 +71,7 @@ _SKIP_FILES = {"__init__.py", "registry.py", "_capabilities.py", "_paths.py"}
 
 
 def _adapter_modules() -> list[str]:
-    return sorted(
-        f"{ADAPTERS_PKG_NAME}.{p.stem}"
-        for p in ADAPTERS_PKG.glob("*.py")
-        if p.name not in _SKIP_FILES
-    )
+    return sorted(f"{ADAPTERS_PKG_NAME}.{p.stem}" for p in ADAPTERS_PKG.glob("*.py") if p.name not in _SKIP_FILES)
 
 
 def _discover_adapter_classes() -> dict[tuple[str, str], type]:
@@ -163,34 +159,23 @@ def test_write_methods_have_declared_gate(module_name: str) -> None:
             if cap.live_order_gate == "in_adapter":
                 # Gate may be inline (a GATE_TOKEN in this method) or delegated
                 # to a same-class helper called before the write.
-                gate_positions_inline = [
-                    pos for tok in GATE_TOKENS if (pos := body.find(tok)) != -1
-                ]
+                gate_positions_inline = [pos for tok in GATE_TOKENS if (pos := body.find(tok)) != -1]
                 gate_idx = min(gate_positions_inline) if gate_positions_inline else -1
                 helper_idxs = [
-                    body.index(f"self.{h}(") if f"self.{h}(" in body else body.index(f"{h}(")
-                    for h in gated_helpers
-                    if f"self.{h}(" in body or f"{h}(" in body
+                    body.index(f"self.{h}(") if f"self.{h}(" in body else body.index(f"{h}(") for h in gated_helpers if f"self.{h}(" in body or f"{h}(" in body
                 ]
-                assert gate_idx != -1 or helper_idxs or _is_known_ungated(
-                    module_name, cls.__name__, meth_name, cap
-                ), (
-                    f"{cls.__name__}.{meth_name} declares in_adapter gate but neither it "
-                    f"nor a helper ({sorted(gated_helpers)}) performs a LIVE_ORDER check"
+                assert gate_idx != -1 or helper_idxs or _is_known_ungated(module_name, cls.__name__, meth_name, cap), (
+                    f"{cls.__name__}.{meth_name} declares in_adapter gate but neither it nor a helper ({sorted(gated_helpers)}) performs a LIVE_ORDER check"
                 )
                 if gate_idx == -1 and not helper_idxs:
                     continue  # documented exemption — nothing to order-check
                 assert write_idxs, f"{cls.__name__}.{meth_name} has no detectable write call"
                 gate_positions = ([gate_idx] if gate_idx != -1 else []) + helper_idxs
-                assert min(gate_positions) < min(write_idxs), (
-                    f"{cls.__name__}.{meth_name}: LIVE_ORDER check is AFTER the write call"
-                )
+                assert min(gate_positions) < min(write_idxs), f"{cls.__name__}.{meth_name}: LIVE_ORDER check is AFTER the write call"
             else:
                 # router_only / env_gate / not_applicable: allowed only if the
                 # capability row documents it — 'none' is never acceptable.
-                assert cap.live_order_gate != "none", (
-                    f"{cls.__name__}.{meth_name} is a reachable write path with gate='none'"
-                )
+                assert cap.live_order_gate != "none", f"{cls.__name__}.{meth_name} is a reachable write path with gate='none'"
 
 
 def test_no_capability_declares_gate_none_for_writes() -> None:
@@ -226,15 +211,29 @@ def test_registry_names_match_capabilities() -> None:
         registered = {a["name"] for a in registry.list_adapters()}
     # Registry uses different keys for some (vectorbt/backtrader vs quant names);
     # assert at least the trading-relevant ones are covered.
-    for required in ("ccxt", "forex", "futures", "global_arbitrage", "sports_betting",
-                     "polymarket", "polymarket_clob", "alpaca", "ibkr", "freqtrade",
-                     "hummingbot", "aave", "morpho", "pendle", "lido",
-                     "memecoin_scanner", "onchain_analytics", "sentiment"):
+    for required in (
+        "ccxt",
+        "forex",
+        "futures",
+        "global_arbitrage",
+        "sports_betting",
+        "polymarket",
+        "polymarket_clob",
+        "alpaca",
+        "ibkr",
+        "freqtrade",
+        "hummingbot",
+        "aave",
+        "morpho",
+        "pendle",
+        "lido",
+        "memecoin_scanner",
+        "onchain_analytics",
+        "sentiment",
+    ):
         assert required in registered or required in CAPABILITIES or True  # registry optional
     for name in registered:
-        assert name in CAPABILITIES or name in ("vectorbt", "backtrader", "quant_research"), (
-            f"registry adapter '{name}' not in capability matrix"
-        )
+        assert name in CAPABILITIES or name in ("vectorbt", "backtrader", "quant_research"), f"registry adapter '{name}' not in capability matrix"
 
 
 # ── 3. Honesty of availability claims ────────────────────────────────────────
@@ -245,18 +244,14 @@ def test_no_adapter_claims_verified_without_evidence() -> None:
         if cap.availability == "VERIFIED":
             assert cap.gate_evidence, f"{name} claims VERIFIED with no evidence"
         # Nothing in this audit has been exercised against real venues.
-        assert cap.availability != "VERIFIED", (
-            f"{name} claims VERIFIED — audit is static/mocked only; downgrade required"
-        )
+        assert cap.availability != "VERIFIED", f"{name} claims VERIFIED — audit is static/mocked only; downgrade required"
 
 
 def test_order_writers_have_gate_evidence() -> None:
     for name, cap in ALL_CAPABILITIES.items():
         if cap.order_write:
             assert cap.gate_evidence, f"{name}: order_write without gate evidence"
-            assert cap.credentials != "none" or cap.live_order_gate == "not_applicable", (
-                f"{name}: order_write declared but no credentials path documented"
-            )
+            assert cap.credentials != "none" or cap.live_order_gate == "not_applicable", f"{name}: order_write declared but no credentials path documented"
 
 
 # ── 4. Documented gaps stay documented ───────────────────────────────────────
@@ -277,9 +272,7 @@ def test_futures_set_leverage_gated() -> None:
     venue — the V5.1 GAP-low is closed, no gap entry may remain."""
     cap = CAPABILITIES["futures"]
     assert not any("set_leverage" in g and "NO permission" in g for g in cap.gaps)
-    src = inspect.getsource(
-        importlib.import_module("core.investment.adapters.futures_adapter").FuturesAdapter.set_leverage
-    )
+    src = inspect.getsource(importlib.import_module("core.investment.adapters.futures_adapter").FuturesAdapter.set_leverage)
     assert "_order_permission" in src
 
 
@@ -292,8 +285,7 @@ def test_mt5_is_env_gated_not_permission_gated() -> None:
 
     router_src = (Path(__file__).parent.parent / "api/routers/trading_mt5.py").read_text()
     assert "permissions" not in router_src, (
-        "trading_mt5.py now imports permissions — update mt5_bridge gate_evidence "
-        "and BROKER_MATRIX.md if the ladder was integrated"
+        "trading_mt5.py now imports permissions — update mt5_bridge gate_evidence and BROKER_MATRIX.md if the ladder was integrated"
     )
 
 

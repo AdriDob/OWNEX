@@ -167,6 +167,72 @@ def catalog_adaptation_summary() -> dict[str, Any]:
     }
 
 
+def get_adaptation_summary_by_level(
+    min_level: str | None = None,
+    max_level: str | None = None,
+) -> dict[str, int]:
+    """Get adaptation level counts filtered by minimum and/or maximum level.
+
+    Args:
+        min_level: Minimum adaptation level to include (e.g. 'adapter_ready').
+            Levels are ordered: catalog_only < discoverable < adapter_ready <
+            integration_verified < argentina_verified < production_active.
+        max_level: Maximum adaptation level to include (e.g. 'discoverable').
+
+    Returns:
+        Dict mapping adaptation level names to counts of sources at that level,
+        only including levels within the specified range. If no filters are given,
+        returns the full summary from catalog_adaptation_summary().
+
+    The level ordering (lowest to highest) is:
+        catalog_only < discoverable < adapter_ready <
+        integration_verified < argentina_verified < production_active.
+    """
+    summary = catalog_adaptation_summary()
+    levels = summary["levels"]
+    level_order = [
+        "catalog_only",
+        "discoverable",
+        "adapter_ready",
+        "integration_verified",
+        "argentina_verified",
+        "production_active",
+    ]
+
+    # Build ordering map
+    order_map: dict[str, int] = {name: idx for idx, name in enumerate(level_order)}
+
+    # Filter levels based on min/max
+    filtered: dict[str, int] = {}
+    for level_name, count in levels.items():
+        if level_name not in order_map:
+            continue
+        level_idx = order_map[level_name]
+
+        if min_level is not None:
+            try:
+                min_idx = order_map[min_level]
+                if level_idx < min_idx:
+                    continue
+            except ValueError:
+                pass
+        if max_level is not None:
+            try:
+                max_idx = order_map[max_level]
+                if level_idx > max_idx:
+                    continue
+            except ValueError:
+                pass
+
+        filtered[level_name] = count
+
+    # If no filters specified, return the full summary
+    if min_level is None and max_level is None:
+        return summary
+
+    return filtered
+
+
 def adapter_ready_source_names() -> frozenset[str]:
     """Names that are ready for a prototype adapter (not verified live)."""
     return frozenset(name for name in _catalog_source_names() if adaptation_level_for_source(name) is SourceAdaptationLevel.ADAPTER_READY)

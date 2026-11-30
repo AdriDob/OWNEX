@@ -259,9 +259,7 @@ def build_package(item: Any) -> dict[str, Any]:
     }
     # Hash sobre el contenido estable (sin timestamps) → idempotencia real.
     stable = {k: v for k, v in content.items() if k != "generated_at"}
-    content["content_hash"] = hashlib.sha256(
-        json.dumps(stable, sort_keys=True, default=str).encode()
-    ).hexdigest()
+    content["content_hash"] = hashlib.sha256(json.dumps(stable, sort_keys=True, default=str).encode()).hexdigest()
     return content
 
 
@@ -530,11 +528,7 @@ def adapt_live_opportunity(item: dict[str, Any]) -> dict[str, Any]:
         access_requirement = (access_requirement + "; " if access_requirement else "") + "blockers=" + ",".join(blockers)
 
     geo = str(eligibility.get("argentina_compatible", "") or "").lower()
-    eligibility_status = (
-        ("argentina_compatible" if geo == "yes" else "argentina_incompatible")
-        if geo in {"yes", "no"}
-        else UNKNOWN
-    )
+    eligibility_status = ("argentina_compatible" if geo == "yes" else "argentina_incompatible") if geo in {"yes", "no"} else UNKNOWN
 
     status = str(item.get("status", "") or "")
     description = str(item.get("description", "") or "")

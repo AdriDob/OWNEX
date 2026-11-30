@@ -175,4 +175,3 @@ def _wait_alive(base_url: str, timeout: float) -> bool:
             return True
         time.sleep(1.0)
     return backend_alive(base_url)
-    logger.info("Investment Engine routes mounted at /api/investment")

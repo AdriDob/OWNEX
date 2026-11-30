@@ -93,9 +93,7 @@ class TestProcessorVerifier:
         assert res.method == "processor"
 
     def test_api_receipt_with_signature_verified(self):
-        res = verify_payment_evidence(
-            "paypal", {"receipt_id": "R-1", "signature": "s"}, amount=50.0
-        )
+        res = verify_payment_evidence("paypal", {"receipt_id": "R-1", "signature": "s"}, amount=50.0)
         assert res.verdict == EvidenceVerdict.VERIFIED
 
     def test_receipt_without_signature_insufficient(self):
@@ -115,9 +113,7 @@ class TestBankVerifier:
     def test_reference_without_human_review_stays_insufficient(self):
         """Bank transfers are NEVER auto-verified — conciliación needs a
         human. Missing ``human_reviewed`` → INSUFFICIENT → stays pending."""
-        res = verify_payment_evidence(
-            "wire", {"reference": "WIRE-123", "amount": 300.0}, amount=300.0
-        )
+        res = verify_payment_evidence("wire", {"reference": "WIRE-123", "amount": 300.0}, amount=300.0)
         assert res.verdict == EvidenceVerdict.INSUFFICIENT_EVIDENCE
         assert "human_reviewed" in "; ".join(res.reasons)
 
@@ -138,9 +134,7 @@ class TestBankVerifier:
         assert res.verdict == EvidenceVerdict.VERIFIED
 
     def test_no_reference_insufficient_even_if_reviewed(self):
-        res = verify_payment_evidence(
-            "bank", {"human_reviewed": True}, amount=300.0
-        )
+        res = verify_payment_evidence("bank", {"human_reviewed": True}, amount=300.0)
         assert res.verdict == EvidenceVerdict.INSUFFICIENT_EVIDENCE
 
 
@@ -149,9 +143,7 @@ class TestBankVerifier:
 
 class TestPlatformVerifier:
     def test_adjudication_ref_verified(self):
-        res = verify_payment_evidence(
-            "algora", {"adjudication_ref": "algora-pr-42"}, amount=75.0
-        )
+        res = verify_payment_evidence("algora", {"adjudication_ref": "algora-pr-42"}, amount=75.0)
         assert res.verdict == EvidenceVerdict.VERIFIED
         assert res.method == "platform"
 
@@ -161,9 +153,7 @@ class TestPlatformVerifier:
 
     def test_generic_url_alone_insufficient(self):
         """A bare receipt URL is NOT an official adjudication/payout ref."""
-        res = verify_payment_evidence(
-            "issuehunt", {"url": "https://example.com/x"}, amount=75.0
-        )
+        res = verify_payment_evidence("issuehunt", {"url": "https://example.com/x"}, amount=75.0)
         assert res.verdict == EvidenceVerdict.INSUFFICIENT_EVIDENCE
 
 
@@ -172,9 +162,7 @@ class TestPlatformVerifier:
 
 class TestMethodRouting:
     def test_unknown_method_insufficient(self):
-        res = verify_payment_evidence(
-            "payoneer", {"receipt": "r1", "reference": "x"}, amount=10.0
-        )
+        res = verify_payment_evidence("payoneer", {"receipt": "r1", "reference": "x"}, amount=10.0)
         assert res.verdict == EvidenceVerdict.INSUFFICIENT_EVIDENCE
         assert "no verifier" in "; ".join(res.reasons)
 
@@ -412,22 +400,23 @@ class TestExternalStatusPaymentStates:
     def test_accepted_maps_to_awarded(self, live):
         lp, store = live
         opp = lp.LiveOpportunity(
-            id="pe2", platform="algora", adapter="a", title="t", url="u",
-            status="submitted", reward=10.0,
+            id="pe2",
+            platform="algora",
+            adapter="a",
+            title="t",
+            url="u",
+            status="submitted",
+            reward=10.0,
         )
         store.upsert(opp)
-        res = lp.record_external_status(
-            opp.dedup_key(), "accepted", {"url": "https://x/acc"}, store
-        )
+        res = lp.record_external_status(opp.dedup_key(), "accepted", {"url": "https://x/acc"}, store)
         assert res["payment_state"] == "awarded"
 
     def test_withdrawn_requires_paid_first(self, live):
         lp, store = live
         opp = _accepted(store, lp, opp_id="pe3")
         # accepted → withdrawn is not a valid path
-        res = lp.record_external_status(
-            opp.dedup_key(), "withdrawn", {"tx": "0xw"}, store
-        )
+        res = lp.record_external_status(opp.dedup_key(), "withdrawn", {"tx": "0xw"}, store)
         assert "invalid transition" in res["error"]
 
     def test_withdrawn_verified_is_treasury_not_income(self, live):
@@ -442,9 +431,7 @@ class TestExternalStatusPaymentStates:
         res = lp.record_external_status(
             opp.dedup_key(),
             "withdrawn",
-            {"payout_method": "crypto",
-             "tx_hash": "0xw1", "chain": "base", "confirmations": 3,
-             "recipient": "0xme", "amount": 75.0},
+            {"payout_method": "crypto", "tx_hash": "0xw1", "chain": "base", "confirmations": 3, "recipient": "0xme", "amount": 75.0},
             store,
         )
         assert res["status"] == "withdrawn"
@@ -493,10 +480,7 @@ class TestTrailLifecycleState:
 
         assert trail_lifecycle_state(PaymentState.PAID, payment_verified=False) == "pending"
         assert trail_lifecycle_state(PaymentState.PAID, payment_verified=True) == "paid_verified"
-        assert (
-            trail_lifecycle_state(PaymentState.WITHDRAWN, payment_verified=True)
-            == "withdrawn_verified"
-        )
+        assert trail_lifecycle_state(PaymentState.WITHDRAWN, payment_verified=True) == "withdrawn_verified"
 
     def test_trail_property(self, tmp_path, monkeypatch):
         monkeypatch.setenv("OWNEX_DATA_DIR", str(tmp_path))
@@ -506,9 +490,7 @@ class TestTrailLifecycleState:
             register_trail,
         )
 
-        trail = OpportunityTrail(
-            opportunity_id="lc1", name="t", status=PaymentState.OWED
-        )
+        trail = OpportunityTrail(opportunity_id="lc1", name="t", status=PaymentState.OWED)
         register_trail("lc1", trail)
         assert trail.lifecycle_state == "pending"
         trail.record_payment(amount=10.0, payment_hash="0xh")

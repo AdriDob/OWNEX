@@ -124,9 +124,7 @@ class MemecoinAdapter:
                 return {
                     "status": "swap_built_unsigned" if resp.status_code == 200 else "failed",
                     "txid": "",
-                    "note": "unsigned swap transaction built; signing/broadcast not implemented"
-                    if resp.status_code == 200
-                    else resp.text,
+                    "note": "unsigned swap transaction built; signing/broadcast not implemented" if resp.status_code == 200 else resp.text,
                 }
         except Exception as exc:
             return {"status": "error", "error": str(exc)}

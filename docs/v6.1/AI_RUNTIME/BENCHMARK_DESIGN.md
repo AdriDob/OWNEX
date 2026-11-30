@@ -116,37 +116,37 @@ async def run_benchmark_task(task):
     """Run a single benchmark task and record results."""
     from cores.ai.runtime import get_oar
     from datetime import datetime
-    
+
     oar = await get_oar()
     start_time = datetime.now()
-    
+
     # Execute task through OAR (which may route through Harness)
     response = await oar.chat(
-        task['input'],
-        task_type=task['type'],
+        task["input"],
+        task_type=task["type"],
         max_tokens=4096,
     )
-    
+
     end_time = datetime.now()
     latency_ms = (end_time - start_time).total_seconds() * 1000
-    
+
     # Record results
     result = {
-        'task_id': task['id'],
-        'task_name': task['name'],
-        'task_type': task['type'],
-        'provider': response.provider_id or 'none',
-        'model': response.model_id or 'none',
-        'success': bool(response.content),
-        'latency_ms': latency_ms,
-        'tokens_in': (response.metadata or {}).get('tokens_in', 0),
-        'tokens_out': (response.metadata or {}).get('tokens_out', 0),
-        'cost_usd': float(response.cost_usd or 0.0),
-        'quality': 1.0 if response.content else 0.0,
-        'error': (response.metadata or {}).get('error'),
-        'timestamp': start_time.isoformat(),
+        "task_id": task["id"],
+        "task_name": task["name"],
+        "task_type": task["type"],
+        "provider": response.provider_id or "none",
+        "model": response.model_id or "none",
+        "success": bool(response.content),
+        "latency_ms": latency_ms,
+        "tokens_in": (response.metadata or {}).get("tokens_in", 0),
+        "tokens_out": (response.metadata or {}).get("tokens_out", 0),
+        "cost_usd": float(response.cost_usd or 0.0),
+        "quality": 1.0 if response.content else 0.0,
+        "error": (response.metadata or {}).get("error"),
+        "timestamp": start_time.isoformat(),
     }
-    
+
     return result
 ```
 
@@ -157,42 +157,44 @@ async def run_full_benchmark(tasks):
     """Run all benchmark tasks and aggregate results."""
     from cores.ai.runtime import get_oar
     import asyncio
-    
+
     oar = await get_oar()
     results = []
-    
+
     for task in tasks:
         try:
             result = await run_benchmark_task(task)
             results.append(result)
         except Exception as e:
-            results.append({
-                'task_id': task['id'],
-                'task_name': task['name'],
-                'success': False,
-                'error': str(e),
-                'latency_ms': 0,
-                'cost_usd': 0.0,
-            })
-    
+            results.append(
+                {
+                    "task_id": task["id"],
+                    "task_name": task["name"],
+                    "success": False,
+                    "error": str(e),
+                    "latency_ms": 0,
+                    "cost_usd": 0.0,
+                }
+            )
+
     # Aggregate metrics
     total = len(results)
-    successful = sum(1 for r in results if r['success'])
-    failed = sum(1 for r in results if not r['success'])
-    avg_latency = sum(r['latency_ms'] for r in results if r['latency_ms']) / max(1, len([r for r in results if r['latency_ms']]))
-    total_cost = sum(r['cost_usd'] for r in results)
-    
+    successful = sum(1 for r in results if r["success"])
+    failed = sum(1 for r in results if not r["success"])
+    avg_latency = sum(r["latency_ms"] for r in results if r["latency_ms"]) / max(1, len([r for r in results if r["latency_ms"]]))
+    total_cost = sum(r["cost_usd"] for r in results)
+
     summary = {
-        'total_tasks': total,
-        'successful': successful,
-        'failed': failed,
-        'success_rate': successful / total if total > 0 else 0,
-        'avg_latency_ms': round(avg_latency, 2),
-        'total_cost_usd': round(total_cost, 4),
-        'cost_per_task': round(total_cost / total, 4) if total > 0 else 0,
-        'results': results,
+        "total_tasks": total,
+        "successful": successful,
+        "failed": failed,
+        "success_rate": successful / total if total > 0 else 0,
+        "avg_latency_ms": round(avg_latency, 2),
+        "total_cost_usd": round(total_cost, 4),
+        "cost_per_task": round(total_cost / total, 4) if total > 0 else 0,
+        "results": results,
     }
-    
+
     return summary
 ```
 
@@ -273,11 +275,12 @@ async def run_full_benchmark(tasks):
 # Verify all benchmark results have cost_usd = 0.0
 def verify_zero_cost(results):
     for r in results:
-        assert r['cost_usd'] == 0.0, f"Task {r['task_id']} has cost {r['cost_usd']} > 0!"
+        assert r["cost_usd"] == 0.0, f"Task {r['task_id']} has cost {r['cost_usd']} > 0!"
     return True
 
+
 # Or check after run
-total_cost = sum(r['cost_usd'] for r in results)
+total_cost = sum(r["cost_usd"] for r in results)
 assert total_cost == 0.0, f"Total benchmark cost ${total_cost} > 0 violates zero-cost mandate!"
 ```
 
@@ -301,11 +304,11 @@ async def handle_no_free_provider(task_context, oar):
         # Enqueue task instead of using paid
         await oar.enqueue_task(task_context)
         return {
-            'status': 'enqueued',
-            'reason': 'No free providers available',
-            'suggestion': 'Wait for provider recovery or use deterministic mode',
+            "status": "enqueued",
+            "reason": "No free providers available",
+            "suggestion": "Wait for provider recovery or use deterministic mode",
         }
-    
+
     # Route to best free provider
     return await oar.chat(task_context.messages, task_type=task_context.task_type)
 ```
@@ -325,6 +328,7 @@ All benchmark task inputs must be sanitized:
 ```python
 # Run benchmarks in isolated environment
 import subprocess
+
 result = subprocess.run(
     ["python", "benchmark_task.py", task_id],
     cwd="/tmp/benchmark-isolated/",
@@ -343,6 +347,7 @@ result = subprocess.run(
 ```python
 # Monitor during benchmark run
 import logging
+
 logging.basicConfig(level=logging.INFO)
 
 # Log each task

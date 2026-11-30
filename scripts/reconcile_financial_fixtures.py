@@ -128,8 +128,7 @@ def _set_flags(entries: list[Any], mark: bool) -> tuple[int, int]:
 
 def _print_report(manifest: dict[str, Any]) -> None:
     print(f"Ledger entries scanned : {manifest['total_entries']}")
-    print(f"Quarantined            : {manifest['quarantined_entries']} "
-          f"(abs ${manifest['quarantined_amount_usd']:,.2f})")
+    print(f"Quarantined            : {manifest['quarantined_entries']} (abs ${manifest['quarantined_amount_usd']:,.2f})")
     print("\nBy provenance:")
     for prov, n in manifest["by_provenance"].items():
         print(f"  {prov:<12} {n}")

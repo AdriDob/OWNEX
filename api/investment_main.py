@@ -10,14 +10,9 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, FastAPI
-
 from ownex_investment_engine import (
-    get_investment_manager,
-    get_investment_metrics,
     get_strategy,
-    get_all_strategies,
 )
-from ownex_investment_engine.allocation import get_allocation_controller
 
 logger = logging.getLogger("orion.api.investment-router")
 

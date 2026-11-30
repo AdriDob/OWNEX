@@ -137,9 +137,7 @@ class TestQueueEligibilityMapping:
 
     def test_fully_resolved_no_account_report_is_fully_eligible(self):
         report = {**_FULL_REPORT, "requires_account": "no"}
-        src = _src(requires_account=False, requires_interview=False,
-                   requires_experience=False, requires_portfolio=False,
-                   requires_assessment=False)
+        src = _src(requires_account=False, requires_interview=False, requires_experience=False, requires_portfolio=False, requires_assessment=False)
         out = queue_eligibility(_opp(report), _AUTONOMOUS_META, {"algora": src})
         assert out["status"] == "FULLY_ELIGIBLE"
 

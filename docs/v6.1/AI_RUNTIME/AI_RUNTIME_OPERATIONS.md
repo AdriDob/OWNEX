@@ -40,6 +40,7 @@ curl -s http://192.168.1.1:3080/api/health  # Should timeout
 from cores.ai.runtime import initialize_oar
 import asyncio
 
+
 async def start_oar_with_harness():
     # This will automatically pick up the Harness adapter
     # since it's registered in the ProviderRegistry
@@ -47,6 +48,7 @@ async def start_oar_with_harness():
     print(f"OAR initialized with {len(oar.registry._providers)} providers")
     print(f"Harness registered: {'deepseek_harness' in str(oar.registry._providers)}")
     return oar
+
 
 # Run
 oar = asyncio.run(start_oar_with_harness())
@@ -59,26 +61,28 @@ oar = asyncio.run(start_oar_with_harness())
 import asyncio
 from cores.ai.runtime import get_oar
 
+
 async def verify():
     oar = await get_oar()
-    
+
     # Check Harness in provider list
     providers = oar.registry.list_providers()
-    harness_ids = [p['provider_id'] for p in providers]
-    
+    harness_ids = [p["provider_id"] for p in providers]
+
     print(f"Harness in registry: {'deepseek_harness' in harness_ids}")
-    
+
     # Check model capabilities
     caps = oar.registry.get_model_capabilities("opencode/deepseek-v4-flash-free")
     print(f"OpenCode capabilities available: {caps is not None}")
-    
+
     # Simple chat test
     resp = await oar.chat("Test message")
     print(f"Chat works: provider={resp.provider_id}, cost=#{resp.cost_usd}")
-    
+
     # Health check
     health = oar._health.get_health("deepseek_harness")
     print(f"Harness health: {health.status.value if health else 'N/A'}")
+
 
 asyncio.run(verify())
 ```
@@ -118,8 +122,8 @@ response = await oar.chat(
 **Mandatory check** after each request:
 
 ```python
-assert response.cost_usd == 0.0, \
-    f"Zero-cost violation: Task cost ${response.cost_usd} > 0!"
+assert response.cost_usd == 0.0, f"Zero-cost violation: Task cost ${response.cost_usd} > 0!"
+
 
 # Or batch verify
 def verify_zero_cost(responses):
@@ -169,8 +173,8 @@ print(f"Healthy providers: {len(status['health'])}")
 print(f"Cost budget: {status['cost_budget']}")
 
 # Check specific provider health
-for pid, h in status['health'].items():
-    if 'harness' in pid.lower() or 'deepseek' in pid.lower():
+for pid, h in status["health"].items():
+    if "harness" in pid.lower() or "deepseek" in pid.lower():
         print(f"Harness ({pid}): {h.status.value}")
 ```
 
@@ -222,8 +226,7 @@ print(f"Analysis: {response.content[:300]}...")
 ```python
 # Research task requiring long context
 response = await oar.chat(
-    "Research and provide a comprehensive analysis of AI risk frameworks "
-    "across NIST, ISO, and CISA, comparing their approaches to vulnerability management.",
+    "Research and provide a comprehensive analysis of AI risk frameworks across NIST, ISO, and CISA, comparing their approaches to vulnerability management.",
     task_type="RESEARCH",
     max_tokens=8000,
 )
@@ -261,13 +264,13 @@ All OAR cost tracking is automated:
 # Check in data/ai_observability.jsonl
 
 import json
+
 with open("data/ai_observability.jsonl") as f:
     for line in f:
         record = json.loads(line)
         # Verify all entries have cost_usd = 0.0
-        assert record.get('cost_usd', 0) == 0.0, \
-            f"Cost violation in: {record}"
-    
+        assert record.get("cost_usd", 0) == 0.0, f"Cost violation in: {record}"
+
     print(f"Verified {sum(1 for _ in open('data/ai_observability.jsonl'))} entries at $0.0 cost")
 ```
 
@@ -307,13 +310,16 @@ ps aux | grep -v grep | grep dsh
 ```python
 from cores.ai.runtime import get_oar
 
+
 async def stop_oar():
     oar = await get_oar()
     await oar.shutdown()
     print("OAR shutdown complete")
 
+
 # Or using asyncio
 import asyncio
+
 asyncio.run(stop_oar())
 ```
 

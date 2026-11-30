@@ -585,10 +585,7 @@ def live_revenue_record_amount(item_id: str, data: dict[str, Any]):
                     "payout_method": entry.get("payout_method"),
                     "source": "revenue_ledger_api",
                 },
-                idempotency_key=(
-                    f"ledger_paid:{item_id}:{entry.get('amount')}:{entry.get('currency')}:"
-                    f"{entry.get('paid_at')}"
-                ),
+                idempotency_key=(f"ledger_paid:{item_id}:{entry.get('amount')}:{entry.get('currency')}:{entry.get('paid_at')}"),
             )
             eco_orchestrator.publish_capital_event()
             result["events"] = "emitted"

@@ -707,9 +707,7 @@ async def test_sports_bet_blocked_without_permission(
             return _Resp()
 
     monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **k: _Client())
-    adapter = SportsBettingAdapter(
-        config={"username": "u", "password": "p", "app_key": "k", "certs_path": "/tmp"}
-    )
+    adapter = SportsBettingAdapter(config={"username": "u", "password": "p", "app_key": "k", "certs_path": "/tmp"})
     result = await adapter.place_bet("1.234", 12345, "BACK", 10.0, 2.0)
     assert result.get("status") == "BLOCKED"
     assert "blocked" in result.get("error", "")

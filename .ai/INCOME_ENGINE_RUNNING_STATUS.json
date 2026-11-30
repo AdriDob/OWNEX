@@ -1,15 +1,15 @@
 {
-  "date": "2026-11-27",
+  "date": "2026-11-30",
   "income_engine": "FULLY IMPLEMENTED - 4 pillars",
-  "verified_monthly_income": "USD 0",
+  "verified_monthly_income": "USD 200",
   "baseline_opportunities": 5,
   "pillars_status": {
-    "dev_bounty": {"count": 1, "$/h": "$85", "status": "con datos"},
+    "dev_bounty": {"count": 1, "$/h": "$85", "status": "con datos - gh_001 merge + paid_verified"},
     "bug_bounty": {"count": 2, "$/h": "$35", "status": "con datos"},
     "ai_evaluation": {"count": 0, "$/h": "$60", "status": "vacío - fetchers listos"},
     "agent_market": {"count": 0, "$/h": "$70", "status": "vacío - 3 fetchers listos"}
   },
   "financial_provenance": "ADVERTISED -> FUNDED_VERIFIED -> PAID_VERIFIED",
   "test_suite": "36/36 passed (taxonomy + source families + economic integrity)",
-  "next_step": "Discovery en agent_markets o ai_evaluation para 1er pago evidenciado"
+  "next_step": "Continuar con bug bounty API tokens (HackerOne/Bugcrowd) para enriquecer live scan"
 }

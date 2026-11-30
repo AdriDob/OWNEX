@@ -129,9 +129,7 @@ class ReconciliationEngine:
             amount = float(e.get("amount", 0) or 0)
             external_total += amount
 
-        ledger_platform = [
-            e for e in _all_ledger_entries() if e.platform == platform_id and not is_quarantined(e)
-        ]
+        ledger_platform = [e for e in _all_ledger_entries() if e.platform == platform_id and not is_quarantined(e)]
         ledger_by_source_id: dict[str, list] = {}
         ledger_total = 0.0
 

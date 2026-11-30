@@ -80,9 +80,7 @@ class TestLedgerPaidBypass:
 
     def test_paid_with_evidence_is_verified_income(self):
         ledger = rl.RevenueLedger()
-        res = ledger.record_amount(
-            "ok1", "paid", 120.0, evidence={"receipt": "rcpt-9", "paid_at": "2026-11-12"}
-        )
+        res = ledger.record_amount("ok1", "paid", 120.0, evidence={"receipt": "rcpt-9", "paid_at": "2026-11-12"})
         assert "entry" in res
         summary = ledger.get_financial_summary()
         assert summary["verified_income"] == {"USD": 120.0}

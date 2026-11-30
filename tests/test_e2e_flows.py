@@ -134,9 +134,7 @@ def _stub_github_fetchers(monkeypatch: pytest.MonkeyPatch) -> None:
 
 class TestFlowARewardWork:
     @pytest.mark.asyncio
-    async def test_queue_then_prepare_execution_writes_workspace(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ):
+    async def test_queue_then_prepare_execution_writes_workspace(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         store = LiveStore(tmp_path / "live_opportunities.json")
         opp = _github_issue_bounty()
         store.upsert(opp)
@@ -170,9 +168,7 @@ class TestFlowARewardWork:
         # 2) prepare_execution with clone=False — all network stubbed.
         _stub_github_fetchers(monkeypatch)
         ws_root = tmp_path / "workspaces"
-        result = await lp.prepare_execution(
-            key, store=store, workspaces_dir=ws_root, clone=False
-        )
+        result = await lp.prepare_execution(key, store=store, workspaces_dir=ws_root, clone=False)
 
         assert result["status"] == "in_progress"
         assert result["clone"] is None  # clone=False honoured
@@ -215,9 +211,7 @@ class TestFlowARewardWork:
         assert reloaded_opp.raw["execution"]["workspace"] == str(ws)
 
     @pytest.mark.asyncio
-    async def test_prepare_execution_rejects_expired_and_unknown(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ):
+    async def test_prepare_execution_rejects_expired_and_unknown(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         _stub_github_fetchers(monkeypatch)
         store = LiveStore(tmp_path / "live.json")
         store.upsert(_github_issue_bounty(status="expired"))

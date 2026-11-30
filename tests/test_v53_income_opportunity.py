@@ -67,8 +67,8 @@ CVRF_PKG = FIXTURE_DIR / "cvrf_pkg"
 
 GO_BIN = shutil.which("go")
 
-ADVERTISED_USD = 30.0   # IssueHunt funded amount — advertised, never income
-PAID_USD = 30.0         # simulated verified payment == advertised (honest case)
+ADVERTISED_USD = 30.0  # IssueHunt funded amount — advertised, never income
+PAID_USD = 30.0  # simulated verified payment == advertised (honest case)
 PAYMENT_HASH = "0xV53FIXTUREvuls777paymenthash0001"
 
 
@@ -162,9 +162,7 @@ async def _snapshot_clone(clone_url: str, dest: Path, timeout: int = 120) -> dic
     labeled so nobody mistakes it for the upstream repo.
     """
     (dest / "cvrf").mkdir(parents=True, exist_ok=True)
-    (dest / "go.mod").write_text(
-        "module cvrf.workspace\n\ngo 1.24\n"
-    )
+    (dest / "go.mod").write_text("module cvrf.workspace\n\ngo 1.24\n")
     (dest / "WORKSPACE_NOTE.md").write_text(
         "# Scoped deliverable workspace — NOT a vuls clone\n\n"
         "Offline test skeleton. The real target is "
@@ -198,11 +196,7 @@ def _new_file_patch(path: str, content: str) -> str:
     import difflib
 
     lines = content.splitlines(keepends=True)
-    body = "".join(
-        difflib.unified_diff(
-            [], lines, fromfile="/dev/null", tofile=f"b/{path}", n=3
-        )
-    )
+    body = "".join(difflib.unified_diff([], lines, fromfile="/dev/null", tofile=f"b/{path}", n=3))
     # difflib emits '--- /dev/null' / '+++ b/path' but no 'new file' marker;
     # prepend the git-style header line for readability.
     return f"diff --git a/{path} b/{path}\nnew file mode 100644\n{body}"
@@ -266,9 +260,7 @@ class TestV53IncomeOpportunityDiscovery:
         _stub_fetchers(snapshot, monkeypatch)
         monkeypatch.setattr(lp, "_clone_repo", _snapshot_clone)
 
-        result = await lp.prepare_execution(
-            opp.dedup_key(), store=store, workspaces_dir=tmp_path / "workspaces", clone=True
-        )
+        result = await lp.prepare_execution(opp.dedup_key(), store=store, workspaces_dir=tmp_path / "workspaces", clone=True)
         assert result["status"] == "in_progress"
         assert result["approval_required"] is True
         assert result["github_issue"]["number"] == 777
@@ -297,9 +289,7 @@ class TestV53IncomeOpportunityTechnicalWork:
         _stub_fetchers(snapshot, monkeypatch)
         monkeypatch.setattr(lp, "_clone_repo", _snapshot_clone)
 
-        result = await lp.prepare_execution(
-            opp.dedup_key(), store=store, workspaces_dir=tmp_path / "workspaces", clone=True
-        )
+        result = await lp.prepare_execution(opp.dedup_key(), store=store, workspaces_dir=tmp_path / "workspaces", clone=True)
         ws = Path(result["workspace"])
         repo = ws / "repo"
 

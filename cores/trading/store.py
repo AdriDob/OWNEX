@@ -18,6 +18,7 @@ from typing import Any
 
 logger = logging.getLogger("catseye.trading.store")
 
+
 def _legacy_data_dir() -> Path:
     """Legacy repo ``data/trading``, anchored to the repo root (not CWD)."""
     return Path(__file__).resolve().parents[2] / "data" / "trading"

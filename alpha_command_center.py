@@ -9,10 +9,8 @@ No es un "dashboard". Es un script de verificación operativa.
 """
 
 import asyncio
-import json
-from datetime import datetime
 
-from cores.ai.runtime import initialize_oar, ai_code
+from cores.ai.runtime import ai_code, initialize_oar
 from cores.ai.runtime.interfaces import RoutingContext, TaskType
 
 

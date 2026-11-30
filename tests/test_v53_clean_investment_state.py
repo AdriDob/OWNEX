@@ -303,9 +303,7 @@ class TestCleanVerifiedState:
                 }
             ],
         )
-        (inv_dir / "manager_state.json").write_text(
-            json.dumps({"global_paused": True, "paused_strategies": [], "active_strategies": {}})
-        )
+        (inv_dir / "manager_state.json").write_text(json.dumps({"global_paused": True, "paused_strategies": [], "active_strategies": {}}))
 
         metrics = get_investment_metrics()
         consolidated = metrics.consolidated_metrics()
@@ -507,9 +505,7 @@ class TestAllocationHonesty:
 
         # With zero verified income the proposal is empty — pending or
         # advertised rewards can never become deployable capital.
-        empty = economic_orchestrator.propose_allocation(
-            income={"financial": {"verified_income": {}, "paid_refs": []}, "paid_trails": []}
-        )
+        empty = economic_orchestrator.propose_allocation(income={"financial": {"verified_income": {}, "paid_refs": []}, "paid_trails": []})
         assert empty["status"] == "proposal_only_requires_human_approval"
         assert empty["capital_available"] == {}
         assert empty["allocation"] == {}

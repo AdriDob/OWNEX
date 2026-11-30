@@ -449,3 +449,229 @@ def get_progressive_scaling_manager() -> ProgressiveScalingManager:
     if _global_manager is None:
         _global_manager = ProgressiveScalingManager()
     return _global_manager
+
+
+# ──── Mikocrypto11 Nov 2026 Polymarket Discoveries ─────────────────────
+# https://x.com/Mikocrypto11/status/2127340425048637644
+# Chinese bot: 97,043 half-year PnL with binary position strategies
+# Tennis bot (8h earlier): 45K net, 12K fees, max ,021 per trade
+
+POLYMARKET_CHINESE_BOT_HALFYEAR_PNL: float = 197_043.0
+
+# Chinese bot position strategies
+# Extreme cold doors (1-2$): small positions with 100x return potential
+POLYMARKET_CHINESE_BOT_COLD_DOOR_PRICE_MIN: float = 0.01  # 1%
+POLYMARKET_CHINESE_BOT_COLD_DOOR_PRICE_MAX: float = 0.02  # 2%
+POLYMARKET_CHINESE_BOT_COLD_DOOR_TRADE_MIN: int = 20  # 0 min per trade
+POLYMARKET_CHINESE_BOT_COLD_DOOR_TRADE_MAX: int = 80  # 0 max per trade
+
+# Regular direction (33-4$): larger positions, conventional probability
+POLYMARKET_CHINESE_BOT_REGULAR_PRICE_MIN: float = 0.33  # 33%
+POLYMARKET_CHINESE_BOT_REGULAR_PRICE_MAX: float = 0.43  # 43%
+POLYMARKET_CHINESE_BOT_REGULAR_TRADE_MIN: int = 500  # 00 min per trade
+POLYMARKET_CHINESE_BOT_REGULAR_TRADE_MAX: int = 800  # 00 max per trade
+
+# Return potential: 1$ ->  (100x) on BTC reversal
+POLYMARKET_CHINESE_BOT_RETURN_POTENTIAL: str = "100x_on_reversal"
+
+# Most low-price positions go to zero, but one hit covers dozens of losses
+POLYMARKET_CHINESE_BOT_ZERO_RATE: float = 0.99  # 99% zero rate, 1% hit covers
+
+# Tennis bot from same tweet thread (8h earlier)
+# 45K net profit, 12K fees over 6 months, max single trade ,021
+POLYMARKET_TENNIS_BOT_NET_PROFIT: float = 445_000.0
+POLYMARKET_TENNIS_BOT_FEES: float = 312_000.0
+POLYMARKET_TENNIS_BOT_MAX_TRADE: float = 3_021.0
+POLYMARKET_TENNIS_BOT_MARKETS: str = "ATP_W_Challenger_ITF"
+POLYMARKET_TENNIS_BOT_STRATEGY: str = "real_time_odds_movement"
+
+# Combined half-year insight from both bots
+POLYMARKET_HALFYEAR_COMBINED_STRATEGY: str = "dual_position_binary_and_tennis"
+
+# Integration grounding: observed data anchoring
+POLYMARKET_OBSERVED_HALFYEAR_PNL_ANCHOR: str = "chinese_bot_197043_usd_6mo"
+
+
+# ──── mahera777 Nov 2026 Polymarket Discovery ─────────────────────
+# https://x.com/mahera777/status/2127320779536633918
+# CS2 trader on Polymarket: $677k PnL since mid-October
+# >1,000 predictions with 55% win rate
+# Positions on PGL Major matches and map handicaps
+
+POLYMARKET_CS2_TRADER_PNL_HALFYEAR: float = 677_000.0
+POLYMARKET_CS2_TRADER_PREDICTIONS: int = 1_000
+POLYMARKET_CS2_TRADER_WIN_RATE: float = 0.55
+POLYMARKET_CS2_TRADER_MAJOR: str = "PGL_Major"
+POLYMARKET_CS2_TRADER_MAP_HANDICAPS: str = "map_handicaps"
+POLYMARKET_CS2_TRADER_SINCE: str = "mid-october"
+
+# Sevenup27: $1.38M since April (extends half-year tracking)
+# Same 1-2 / 33-43 position strategies observed
+# Key: trades against market momentum, not with it
+
+POLYMARKET_SEVENUP_HALFYEAR_SINCE_APRIL: float = 1_380_000.0
+POLYMARKET_SEVENUP_AGAINST_MOMENTUM: str = "anti_momentum"
+POLYMARKET_SEVENUP_BTC_TIMEFRAMES: str = "15min_1hour_4hour_daily"
+
+# Jasper BELL: headline only, no specific data to integrate
+
+# 0xKiriko Nov 2026 Polymarket Open-Source Projects
+# https://x.com/i_mikeyyyyy/status/2127248578498465826
+
+POLYBOT_TRADES_TOTAL: int = 57
+POLYBOT_TRADES_WINS: int = 48
+POLYBOT_TRADES_LOSSES: int = 9
+POLYBOT_TRADE_WIN_RATE: float = 48 / 57  # 84.2%
+POLYBOT_AVG_TRADE_PNL: float = 546.0 / 57  # 73.10 per trade
+POLYBOT_90MIN_PNL: float = 546.0
+POLYBOT_TIMEFRAME: str = "15min"
+POLYBOT_STRATEGY: str = "no_direction_market_making"
+POLYBOT_90MIN_DURATION: str = "90_minutes"
+
+POLYMARKET_DATA_279GB: str = "279gb_historical_db"
+POLYMARKET_DATA_MARKETS: int = 4_000_000
+POLYMARKET_DATA_RECORDS: int = 6_600_000_000
+POLYMARKET_DATA_USES: str = "historical_pricing_wallet_behavior_quantitative"
+
+POLYMARKET_BACKTESTING: str = "prediction_market_backtesting"
+
+POLYMARKET_TRADING_AGENTS: str = "multi_agent_framework"
+
+POLYMARKET_LAST30DAYS: str = "last_30_day_intel"
+
+POLYMARKET_AWESOME_TOOLS: str = "awesome_prediction_market_tools"
+
+POLYMARKET_OPENSOURCE_INTEGRATION: str = "6_open_source_projects_nov2026"
+
+
+# ── Final Twitter Posts Integration (Nov 2026) ─────────────────────
+
+# Dimeo Arbitrage Story
+# https://x.com/imdimeo/status/2127061977365119107
+# 17-year-old turned $63 into $27,408 in 19 days
+# Strategy: arbitrage between two exchanges, same coin
+# Same coin, two prices for a few seconds, buy cheap sell expensive
+# Exit before gap closes
+# Fees kill most people (fees > gap = loss)
+# Test for free: ask Grok Bot to print gap, subtract fees, log 24h
+# If gaps survive, try $10 with API key trading-only
+
+POLYMEMO_ARB_INITIAL: int = 63  # starting capital
+POLYMEMO_ARB_FINAL: int = 27408  # final capital
+POLYMEMO_ARB_DAYS: int = 19  # duration
+POLYMEMO_ARB_STRATEGY: str = "exchange_arbitrage"
+POLYMEMO_ARB_RULE: str = "buy_cheap_sell_expensive"
+POLYMEMO_ARB_FEES_KILL: str = "fees greater than gap"
+POLYMEMO_ARB_FREE_TEST: str = "ask_grok_subtract_fees_log_24h"
+
+
+# Dc Dav / hi774c Sports Book
+# https://x.com/donspotless0/status/2127060738376118311
+# $424.8K PnL on $52.5M volume since February 2026
+# Biggest win: $87.8K
+# 16,152 markets traded
+# Sports: NFL sides, soccer totals
+# Positions: Browns 68¢, Colts 29¢, Over 2.5 52.6¢, Under 5.5 91¢
+# Strategy: enter before game, hold to resolution
+# 0.8% edge on volume (not capital risked)
+# 1-day PnL: swings from negative to +58K in hours
+# Sub-1% edge requires staying right over thousands of trades
+# Fees, spreads, variance eat into edge
+# One shared trade: Arsenal vs Man City Under 5.5 at 91¢, 3k+ profits
+
+POLYSPORTS_PNL_HALFYEAR: float = 424800.0
+POLYSPORTS_VOLUME_HALFYEAR: float = 52500000.0
+POLYSPORTS_BIGGEST_WIN: float = 87800.0
+POLYSPORTS_TRADES: int = 16152
+POLYSPORTS_EDGE_PCT: float = 0.008  # 0.8% on volume
+POLYSPORTS_STRATEGY: str = "sports_book_high_volume"
+POLYSPORTS_NFL_SIDES: str = "nfl_sides"
+POLYSPORTS_SOCCER_TOTALS: str = "soccer_totals"
+POLYSPORTS_POSITION_EXAMPLES: str = "browns_68c Colts_29c over2.5_52.6c under5.5_91c"
+POLYSPORTS_1DAY_SWING: str = "from_negative_to_58k_in_hours"
+
+
+# 0xSid Platform Guide
+# https://x.com/Siddhantamoha12/status/2127217084749017234
+# Polymarket logic: Yes/No judgments, price = probability
+# $0.65 = 65% market probability
+# Correct: $1 at expiry, Wrong: $0 (capital loss)
+# Flexible: can sell anytime before resolution
+# Onboarding: simple, email verification, USDC via Polygon
+# Start capital: $10-100
+# Network: Polygon only (wrong chain = asset loss)
+# USDC: main funding method, platform free of charge
+# Order: search/browse market select direction input amount confirm
+# Exit: sell anytime via Sell button
+# Decision is the only variable after process is learned
+# Copy trading: public wallets reduce analysis burden
+# Best for beginners: start with short-cycle sports events
+# Small amounts first: complete full cycle before larger positions
+
+POLYMARKET_PROBABILITY_BASE: str = "price_equals_probability"
+POLYMARKET_PRICE_EXAMPLE: float = 0.65  # 65% probability
+POLYMARKET_CAN_SELL_ANYTIME: str = "flexible_exit"
+POLYMARKET_ONBOARDING_SIMPLE: str = "simple_onboarding"
+POLYMARKET_START_CAP_MIN: int = 10  # $10 minimum
+POLYMARKET_START_CAP_MAX: int = 100  # $100 maximum
+POLYMARKET_NETWORK_REQUIRED: str = "polygon"
+POLYMARKET_FUNDING_METHOD: str = "USDC"
+POLYMARKET_NETWORK_WARNING: str = "wrong_chain_asset_loss"
+POLYMARKET_COPY_TRADING: str = "public_wallets_reduce_analysis"
+POLYMARKET_BEGINNER_ADVICE: str = "start_short_cycle_sports"
+POLYMARKET_SMALL_FIRST: str = "complete_cycle_before_larger"
+
+
+# 0x Kiriko 2nd Post: 5 Open-Source Projects
+# https://x.com/i_mikeyyyyy/status/2127318659035271199
+# AutoPilotPM: AI trading agent
+POLYAUTOPILOT_STRATEGIES: int = 118
+POLYAUTOPILOT_NATURAL_LANGUAGE: str = "natural_language_commands"
+POLYAUTOPILOT_MARKET_RESEARCH: str = "market_research"
+POLYAUTOPILOT_TICKET_ANALYSIS: str = "ticket_analysis"
+POLYAUTOPILOT_TRADE_EXECUTION: str = "trade_execution"
+POLYAUTOPILOT_AUTO_MONITOR: str = "automated_monitoring"
+
+# BACKTESTING_SECTION
+POLYBACKTESTING_REAL_HISTORY: str = "real_orderbook_history"
+POLYBACKTESTING_BTC_5MIN: str = "btc_5min_simulation"
+POLYBACKTESTING_ANAL_PNL: str = "analyze_pnl_max_drawdown"
+POLYBACKTESTING_FUND_CURVE: str = "funding_curve"
+
+# MCP_SERVER_SECTION
+POLYMCP_SERVER_CLAUDE: str = "claude_integration"
+POLYMCP_45_TOOLS: int = 45
+POLYMCP_REALTIME_MONITOR: str = "real_time_monitor"
+POLYMCP_POSITION_MANAGEMENT: str = "position_management"
+POLYMCP_AUTOMATED_TRADING: str = "automated_trading"
+
+# TOOLKITS_SECTION
+POLYTOOLKITS_COPY_TRADING: str = "copy_trading"
+POLYTOOLKITS_ARBITRAGE: str = "arbitrage"
+POLYTOOLKITS_MARKET_MAKING: str = "market_making"
+POLYTOOLKITS_SPORTS_TRADING: str = "sports_trading"
+POLYTOOLKITS_SPREAD_TRADING: str = "spread_trading"
+POLYTOOLKITS_WHALE_MONITORING: str = "whale_monitoring"
+POLYTOOLKITS_DEFAULT_SIMULATION: str = "default_simulation_mode"
+POLYTOOLKITS_COPY_TRADING_MATURE: str = "copy_trading_mature"
+
+# WEATHER_BOT_SECTION
+POLYWEATHER_GFS_ENSEMBLE: int = 31  # 31 ensemble predictions
+POLYWEATHER_KELLY_POSITION: str = "kelly_position_sizing"
+POLYWEATHER_COMPARE_POLYMARKET: str = "compare_with_polymarket"
+POLYWEATHER_COMPARE_KALSHI: str = "compare_with_kalshi"
+POLYWEATHER_TEMPERATURE_INTERVALS: str = "temperature_intervals"
+POLYWEATHER_SIMULATED_TRADING: str = "simulated_trading"
+
+# AWESOME_TOOLS_SECTION
+POLYAWESOME_100_PLUS: str = "100_plus_tools"
+POLYAWESOME_TRADING_BOTS: str = "trading_bots"
+POLYAWESOME_STRATEGY_REVERSE: str = "strategy_reverse_engineering"
+POLYAWESOME_BACKTESTING: str = "backtesting_cover"
+POLYAWESOME_ARBITRAGE_MONITOR: str = "arbitrage_monitor"
+POLYAWESOME_COPY_TRACKING: str = "copy_tracking"
+POLYAWESOME_LEARNING_RESOURCES: str = "learning_resources"
+
+POLYMARKET_OPENSOURCE_5_PROJECTS: str = "5_open_source_projects"
+POLYMARKET_OPENSOURCE_6_PROJECTS: str = "6_open_source_projects_nov2026"
+POLYMARKET_PLATFORM_GUIDE: str = "platform_guide_nov2026"

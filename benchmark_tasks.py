@@ -3,6 +3,7 @@
 import asyncio
 import json
 from datetime import datetime
+
 from cores.ai.runtime import ai_code
 
 
@@ -81,7 +82,7 @@ async def main():
     avg_latency = sum(r["latency_ms"] for r in results if r["latency_ms"]) / max(1, len([r for r in results if r["latency_ms"]]))
     total_cost = sum(r["cost_usd"] for r in results)
 
-    print(f"\n=== BENCHMARK SUMMARY ===")
+    print("\n=== BENCHMARK SUMMARY ===")
     print(f"Total tasks: {total}")
     print(f"Successful: {successful}")
     print(f"Failed: {failed}")
@@ -97,7 +98,7 @@ async def main():
         "cost_zero": total_cost == 0.0,
         "success_rate_70": successful / total >= 0.7,
     }
-    print(f"\nAcceptance criteria:")
+    print("\nAcceptance criteria:")
     for criterion, met in criteria_met.items():
         print(f"  {criterion}: {'PASS' if met else 'FAIL'}")
 
@@ -151,8 +152,8 @@ async def main():
             indent=2,
         )
 
-    print(f"\nResults saved to docs/v6.1/AI_RUNTIME/BENCHMARK_RESULTS.md")
-    print(f"JSON results saved to benchmark_results.json")
+    print("\nResults saved to docs/v6.1/AI_RUNTIME/BENCHMARK_RESULTS.md")
+    print("JSON results saved to benchmark_results.json")
 
 
 if __name__ == "__main__":

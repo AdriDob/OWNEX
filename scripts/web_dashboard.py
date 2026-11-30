@@ -12,10 +12,10 @@ Usage:
 import os
 import re
 from datetime import datetime, timedelta
+
+import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
-from fastapi.staticfiles import StaticFiles
-import uvicorn
 
 TRACKING_FILE = ".ai/PROGRESS_TRACKING_BOUNTY.md"
 BASE_DIR = os.path.dirname(os.path.abspath(TRACKING_FILE))
@@ -129,7 +129,7 @@ def compute_stats(sessions):
 async def dashboard():
     """Main dashboard page."""
     try:
-        with open(TRACKING_FILE, "r", encoding="utf-8") as f:
+        with open(TRACKING_FILE, encoding="utf-8") as f:
             content = f.read()
     except FileNotFoundError:
         content = "**No tracking file found.** Create `.ai/PROGRESS_TRACKING_BOUNTY.md` first."
@@ -246,7 +246,7 @@ async def dashboard():
 async def api_stats():
     """API endpoint for stats data."""
     try:
-        with open(TRACKING_FILE, "r", encoding="utf-8") as f:
+        with open(TRACKING_FILE, encoding="utf-8") as f:
             content = f.read()
     except FileNotFoundError:
         return {"error": "Tracking file not found"}
@@ -265,7 +265,7 @@ if __name__ == "__main__":
 
     # Quick check
     if os.path.exists(TRACKING_FILE):
-        with open(TRACKING_FILE, "r", encoding="utf-8") as f:
+        with open(TRACKING_FILE, encoding="utf-8") as f:
             content = f.read()
         sessions = parse_sessions(content)
         stats = compute_stats(sessions)

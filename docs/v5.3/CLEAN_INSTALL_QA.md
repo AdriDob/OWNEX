@@ -101,7 +101,8 @@ Pytest wrapper: `tests/test_v53_clean_install.py` (2 tests, subprocess —
 - **Repro**:
   ```python
   from core.investment.manager import InvestmentManager
-  InvestmentManager().is_paused()   # TypeError: 'bool' object is not callable
+
+  InvestmentManager().is_paused()  # TypeError: 'bool' object is not callable
   ```
 - **Fix** (one char, not applied — outside Agent E ownership):
   `mgr.is_paused()` → `mgr.is_paused` at `cores/economy/orchestrator.py:80`.

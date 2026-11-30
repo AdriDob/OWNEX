@@ -11,8 +11,6 @@ import json
 from datetime import datetime
 
 from cores.ai.runtime import ai_code
-from cores.ai.runtime.interfaces import RoutingContext, TaskType
-
 
 # T001-T010 definidas previamente
 TASKS = {
@@ -178,7 +176,7 @@ async def main():
         )
 
     print("=== Research completado ===")
-    print(f"Resultados guardados en income_engine_research.json\n")
+    print("Resultados guardados en income_engine_research.json\n")
 
     # Print synthesis
     print("=== Síntesis por categoría ===")

@@ -68,17 +68,13 @@ def test_classify_seed_data() -> None:
 
 
 def test_classify_paper() -> None:
-    v = classify_provenance(
-        _entry(LedgerEvent.PAYOUT_RECEIVED, 50, source="paper_trading", source_id="paper_1")
-    )
+    v = classify_provenance(_entry(LedgerEvent.PAYOUT_RECEIVED, 50, source="paper_trading", source_id="paper_1"))
     assert v.provenance == "paper"
     assert v.quarantined
 
 
 def test_classify_verified_external_api() -> None:
-    v = classify_provenance(
-        _entry(LedgerEvent.PAYOUT_RECEIVED, 500, source="external_api:hackerone", source_id="report_1")
-    )
+    v = classify_provenance(_entry(LedgerEvent.PAYOUT_RECEIVED, 500, source="external_api:hackerone", source_id="report_1"))
     assert v.provenance == "verified"
     assert not v.quarantined
     assert v.bucket == "PAID_VERIFIED"
@@ -116,9 +112,7 @@ def test_classify_fixture_markers() -> None:
 
 
 def test_classify_unverified_manual() -> None:
-    v = classify_provenance(
-        _entry(LedgerEvent.ADJUSTMENT_MANUAL, 25, source="manual_input", source_id="adj_1", platform="manual")
-    )
+    v = classify_provenance(_entry(LedgerEvent.ADJUSTMENT_MANUAL, 25, source="manual_input", source_id="adj_1", platform="manual"))
     assert v.provenance == "unverified"
     assert not v.quarantined
     assert v.bucket == "REFUND"
@@ -211,8 +205,9 @@ def test_metadata_roundtrip_preserves_other_keys() -> None:
 def test_untrusted_when_only_fixtures() -> None:
     entries = [
         _entry(LedgerEvent.PAYOUT_RECEIVED, 100.0, source="hackerone", source_id="test_x", platform="test_platform"),
-        _entry(LedgerEvent.BOUNTY_APPROVED, 200.0, source="revenue_ledger", source_id="final_test_1", platform="hackerone",
-               metadata={"revenue_state": "awarded"}),
+        _entry(
+            LedgerEvent.BOUNTY_APPROVED, 200.0, source="revenue_ledger", source_id="final_test_1", platform="hackerone", metadata={"revenue_state": "awarded"}
+        ),
     ]
     state = TruthLayer().get_state(entries=entries)
     assert state.data_trust == DATA_TRUST_UNTRUSTED
@@ -269,8 +264,7 @@ def test_real_ledger_rows_all_quarantined() -> None:
     con = sqlite3.connect(f"file:{DEV_DB}?mode=ro", uri=True)
     try:
         rows = con.execute(
-            "SELECT entry_id, event, amount, currency, description, source, source_id,"
-            " platform, timestamp, metadata_json FROM ledger_entries ORDER BY id"
+            "SELECT entry_id, event, amount, currency, description, source, source_id, platform, timestamp, metadata_json FROM ledger_entries ORDER BY id"
         ).fetchall()
     finally:
         con.close()
@@ -317,9 +311,7 @@ def test_real_ledger_rows_all_quarantined() -> None:
 
 
 def _load_script():
-    spec = importlib.util.spec_from_file_location(
-        "reconcile_financial_fixtures", REPO_ROOT / "scripts" / "reconcile_financial_fixtures.py"
-    )
+    spec = importlib.util.spec_from_file_location("reconcile_financial_fixtures", REPO_ROOT / "scripts" / "reconcile_financial_fixtures.py")
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
@@ -330,8 +322,7 @@ def test_manifest_builder_shape() -> None:
     mod = _load_script()
     entries = [
         _entry(LedgerEvent.PAYOUT_RECEIVED, 100.0, source="external_api:x", source_id="r1"),
-        _entry(LedgerEvent.BOUNTY_CREATED, 50.0, source="hackerone", source_id="h1_1",
-               metadata={"case_number": "case_1"}),
+        _entry(LedgerEvent.BOUNTY_CREATED, 50.0, source="hackerone", source_id="h1_1", metadata={"case_number": "case_1"}),
     ]
     manifest = mod.build_manifest(entries)
     assert manifest["total_entries"] == 2

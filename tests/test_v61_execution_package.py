@@ -43,6 +43,7 @@ def _item(**over) -> WorkItem:
 
 # ── Generación y honestidad UNKNOWN ─────────────────────────────
 
+
 def test_package_contains_validation_plan_and_checklist() -> None:
     pkg = build_package(_item())
     val = pkg["opportunity_validation"]
@@ -97,6 +98,7 @@ def test_argentina_compat_and_access_derivation() -> None:
 
 # ── Store: idempotencia y persistencia ──────────────────────────
 
+
 def test_upsert_idempotent_same_content(tmp_path) -> None:
     store = ExecutionPackageStore(tmp_path / "pkg.json")
     item = _item()
@@ -140,6 +142,7 @@ def test_content_change_resets_nonterminal_state(tmp_path) -> None:
 
 
 # ── State machine: puertas humanas y evidencia ──────────────────
+
 
 def test_full_honest_chain(tmp_path) -> None:
     store = ExecutionPackageStore(tmp_path / "pkg.json")
@@ -194,6 +197,7 @@ def test_paid_verified_requires_evidence(tmp_path) -> None:
 
 # ── Integración con WorkBank ────────────────────────────────────
 
+
 def test_build_all_ready_only_ready_items(tmp_path) -> None:
     bank_path = tmp_path / "workbank.json"
     bank = WorkBank(bank_path)
@@ -241,6 +245,7 @@ def test_daily_cycle_summary_includes_packages(tmp_path) -> None:
 
 
 # ── Live opportunities adapter (data/live_opportunities.json) ──
+
 
 def _live_item(**over) -> dict:
     base = {

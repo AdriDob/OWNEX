@@ -39,9 +39,12 @@ from cores.direct_work_engine.models import (  # noqa: E402
     OpportunityCategory,
     PaymentMethod,
 )
+from cores.direct_work_engine.program_rules import get_rules_gate  # noqa: E402
 from cores.direct_work_engine.scoring import score_opportunities  # noqa: E402
 
 logger = logging.getLogger("ownex.security_bounty_radar")
+
+_GATE = get_rules_gate()
 
 OUT_DIR = Path.home() / ".ownex" / "security_bounty_radar"
 CRYPTO_METHODS = {PaymentMethod.STABLECOIN, PaymentMethod.CRYPTO}
@@ -82,7 +85,16 @@ def _circuit(opp) -> str | None:
 
 def _brief(opp, score) -> dict:
     desc = opp.description or ""
+    # Automation eligibility: what OWNEX may do without a human in the loop.
+    # assist=study/plan/review (copilot); execute=autonomous end-to-end.
+    platform = str(opp.platform)
+    exec_decision = _GATE.check(platform, action="execute")
     return {
+        "automation": {
+            "execute_mode": exec_decision.execution_mode,
+            "classification": exec_decision.classification.value,
+            "assist_allowed": _GATE.check(platform, action="assist").allowed,
+        },
         "id": opp.id,
         "title": opp.title,
         "platform": str(opp.platform),
@@ -114,14 +126,15 @@ def _to_markdown(rows: list[dict], generated: str, by_reward: list[dict] | None 
         "",
         f"{len(rows)} crypto-paying opportunities ({sec} security · {dev} dev), ranked by Zero-Barrier score.",
         "",
-        "| Reward | Circuit | Platform | Program | KYC | Barrier | Score |",
-        "|---:|---|---|---|---|---|---:|",
+        "| Reward | Circuit | Platform | Auto | Program | KYC | Barrier | Score |",
+        "|---:|---|---|---|---|---|---|---:|",
     ]
     for r in rows:
         kyc = "yes" if r["kyc_required"] else "no"
         fee = f" · fee ${r['submission_fee_usd']:,.0f}" if r.get("submission_fee_usd") else ""
+        auto = (r.get("automation") or {}).get("execute_mode") or "-"
         lines.append(
-            f"| ${r['reward_usd']:,.0f} | {r.get('circuit') or '-'} | {r['platform']} | [{r['title'][:55]}]({r['url']}){fee} "
+            f"| ${r['reward_usd']:,.0f} | {r.get('circuit') or '-'} | {r['platform']} | {auto} | [{r['title'][:50]}]({r['url']}){fee} "
             f"| {kyc} | {r['barrier']} | {r['score']} |"
         )
     if by_reward:

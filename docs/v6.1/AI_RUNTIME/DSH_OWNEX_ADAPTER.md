@@ -275,20 +275,21 @@ import asyncio
 from cores.ai.runtime.registry import ProviderRegistry, get_registry, initialize_registry
 from deepseek_harness_adapter import DeepSeekHarnessAdapter  # After creation
 
+
 async def setup_harnes_adapter():
     """Initialize and register DeepSeek Harness adapter with OAR."""
     registry = await get_registry()
-    
+
     # Create adapter instance
     harness_adapter = DeepSeekHarnessAdapter()
-    
+
     # Register with registry
     registry.register_provider(harness_adapter)
     logger.info("DeepSeek Harness adapter registered with OAR ProviderRegistry")
-    
+
     # Now Harness is available for routing
     # SmartRouter will include it in candidate selection
-    
+
     return harness_adapter
 ```
 
@@ -323,9 +324,10 @@ from cores.ai.runtime import get_oar
 from cores.ai.runtime.interfaces import RoutingContext, TaskType
 import asyncio
 
+
 async def test_routing():
     oar = await get_oar()
-    
+
     # Route a code task - Harness may be selected
     context = RoutingContext(
         task_type=TaskType.CODE,
@@ -336,7 +338,7 @@ async def test_routing():
         speed_critical=False,
         max_cost_usd=0.0,  # Zero-cost mode
     )
-    
+
     decision = await oar.router.route(context)
     print(f"Routing decision provider: {decision.provider_id}")
     print(f"Routing decision model: {decision.model_id}")
@@ -393,7 +395,7 @@ Can be overridden:
 ```python
 OARConfig(
     health_check_interval_seconds=30,  # More frequent checks
-    health_check_timeout_seconds=5,    # Faster timeout
+    health_check_timeout_seconds=5,  # Faster timeout
 )
 ```
 
@@ -447,13 +449,14 @@ sequenceDiagram
 from cores.ai.runtime import get_oar
 import asyncio
 
+
 async def test_failover():
     oar = await get_oar()
-    
+
     # Circuit breaker state
     is_open = oar._failover.is_circuit_open("deepseek_harness")
     print(f"Circuit breaker for Harness: {'OPEN' if is_open else 'CLOSED'}")
-    
+
     # Get all provider health
     all_health = oar._health.get_all_health()
     for pid, h in all_health.items():
@@ -476,15 +479,16 @@ async def test_failover():
 ```python
 # After benchmark run, verify zero cost
 results = await run_full_benchmark(tasks)
-for r in results['results']:
-    assert r['cost_usd'] == 0.0, f"Cost violation: Task {r['task_id']} cost ${r['cost_usd']}"
+for r in results["results"]:
+    assert r["cost_usd"] == 0.0, f"Cost violation: Task {r['task_id']} cost ${r['cost_usd']}"
 
 # Or check observability log
 import json
+
 with open("data/ai_observability.jsonl") as f:
     for line in f:
         record = json.loads(line)
-        if record.get('cost_usd', 0) > 0:
+        if record.get("cost_usd", 0) > 0:
             print(f"VIOLATION: ${record['cost_usd']} in {record['task']} via {record['provider']}")
 ```
 
@@ -555,14 +559,14 @@ Before forwarding request to Harness:
 def _redact_secrets(messages):
     """Remove or mask API keys, tokens, credentials from messages."""
     import re
-    
+
     REDACT_PATTERNS = [
-        r'sk-[a-zA-Z0-9]{48}',  # OpenAI/API keys
-        r'Bearer [a-zA-Z0-9\-._]+',
+        r"sk-[a-zA-Z0-9]{48}",  # OpenAI/API keys
+        r"Bearer [a-zA-Z0-9\-._]+",
         r'api_key\s*=\s*["\'][^"\']+["\']',
         r'token\s*=\s*["\'][^"\']+["\']',
     ]
-    
+
     cleaned = []
     for msg in messages:
         content = msg.get("content", "")
@@ -570,8 +574,9 @@ def _redact_secrets(messages):
             content = re.sub(pattern, "[REDACTED]", content)
         msg = {**msg, "content": content}
         cleaned.append(msg)
-    
+
     return cleaned
+
 
 # Use in chat method
 redacted_messages = _redact_secrets(request.messages)
@@ -791,28 +796,33 @@ from deepseek_harness_adapter import DeepSeekHarnessAdapter
 
 adapter = DeepSeekHarnessAdapter()
 
+
 class MockRequest:
     def __init__(self, **kwargs):
-        self.provider = kwargs.get('provider')
-        self.model = kwargs.get('model')
-        self.messages = kwargs.get('messages', [])
-        self.max_tokens = kwargs.get('max_tokens', 4096)
-        self.temperature = kwargs.get('temperature', 0.3)
-        self.task_type = kwargs.get('task_type', 'chat')
+        self.provider = kwargs.get("provider")
+        self.model = kwargs.get("model")
+        self.messages = kwargs.get("messages", [])
+        self.max_tokens = kwargs.get("max_tokens", 4096)
+        self.temperature = kwargs.get("temperature", 0.3)
+        self.task_type = kwargs.get("task_type", "chat")
+
 
 @pytest.mark.asyncio
 async def test_provider_id():
     assert adapter.provider_id == "deepseek_harness"
 
-@pytest.mark.asyncio 
+
+@pytest.mark.asyncio
 async def test_name():
     assert adapter.name == "deepseek_harness"
+
 
 @pytest.mark.asyncio
 async def test_supported_models():
     models = adapter.supported_models
     assert "opencode/deepseek-v4-flash-free" in models
     assert "qwen3-coder:8b" in models
+
 
 @pytest.mark.asyncio
 async def test_get_model_capabilities_opencode():
@@ -821,10 +831,12 @@ async def test_get_model_capabilities_opencode():
     assert "code" in caps.supports
     assert "chat" in caps.supports
 
+
 @pytest.mark.asyncio
 async def test_get_model_capabilities_unknown():
     caps = adapter.get_model_capabilities("unknown-model")
     assert caps is None
+
 
 # Health test (requires Harness running)
 # @pytest.mark.asyncio
@@ -855,55 +867,54 @@ import pytest
 import asyncio
 from cores.ai.runtime import initialize_oar, ai_chat
 
+
 @pytest.mark.asyncio
 async def test_harnes_available_in_registry():
     """Test that DeepSeek Harness is registered and available."""
     oar = await initialize_oar()
-    
+
     # Check Harness in registry
     providers = oar.registry.list_providers()
-    harness_ids = [p['provider_id'] for p in providers]
-    assert "deepseek_harness" in harness_ids, \
-        "DeepSeek Harness not found in registry!"
-    
+    harness_ids = [p["provider_id"] for p in providers]
+    assert "deepseek_harness" in harness_ids, "DeepSeek Harness not found in registry!"
+
     # Check model capabilities
     caps = oar.registry.get_model_capabilities("opencode/deepseek-v4-flash-free")
     assert caps is not None, "Cannot get model capabilities!"
 
-@pytest.mark.asyncio 
+
+@pytest.mark.asyncio
 async def test_harness_chat_zero_cost():
     """Test chat through Harness with zero-cost mode."""
     oar = await initialize_oar()
-    
+
     response = await ai_chat(
         "Write a quick sort function in Python:",
         task_type="CODE",
     )
-    
+
     # Verify zero cost
-    assert response.cost_usd == 0.0, \
-        f"Expected cost 0.0, got {response.cost_usd}"
-    
+    assert response.cost_usd == 0.0, f"Expected cost 0.0, got {response.cost_usd}"
+
     # Verify we got a response
     assert response.provider_id is not None, "No provider assigned"
-    
+
     # Log results
-    print(f"✓ Harness chat: provider={response.provider_id}, "
-          f"model={response.model_id}, cost=#{response.cost_usd}, "
-          f"latency={response.latency_ms}ms")
+    print(f"✓ Harness chat: provider={response.provider_id}, model={response.model_id}, cost=#{response.cost_usd}, latency={response.latency_ms}ms")
+
 
 @pytest.mark.asyncio
 async def test_harness_fallback():
     """Test that fallback works when Harness unavailable."""
     oar = await initialize_oar()
-    
+
     # Disable Harness temporarily by making unhealthy
     # (or just test that direct providers still work)
     response = await ai_chat(
         "def hello(): pass",
         task_type="CODE",
     )
-    
+
     # Should succeed with some provider
     assert response.provider_id is not None
     assert response.cost_usd == 0.0
@@ -919,11 +930,12 @@ import asyncio
 import time
 from cores.ai.runtime import initialize_oar, ai_chat
 
+
 @pytest.mark.asyncio
 async def test_harness_latency():
     """Measure average latency for Harness chats."""
     oar = await initialize_oar()
-    
+
     tasks = [
         "Write a Python function to reverse a string.",
         "What is the capital of France?",
@@ -931,7 +943,7 @@ async def test_harness_latency():
         "Explain how TCP three-way handshake works.",
         "Create a quick API route handler.",
     ]
-    
+
     latencies = []
     for task in tasks:
         start = time.time()
@@ -939,17 +951,17 @@ async def test_harness_latency():
         elapsed = time.time() - start
         latencies.append(elapsed * 1000)  # ms
         assert response.cost_usd == 0.0
-    
+
     avg_latency = sum(latencies) / len(latencies)
     max_latency = max(latencies)
     min_latency = min(latencies)
-    
+
     print(f"Harness latency benchmark:")
     print(f"  Tasks: {len(tasks)}")
     print(f"  Avg: {avg_latency:.2f} ms")
     print(f"  Min: {min_latency:.2f} ms")
     print(f"  Max: {max_latency:.2f} ms")
-    
+
     # All within acceptable range
     assert avg_latency < 5000, f"Avg latency {avg_latency:.2f}ms exceeds 5000ms"
     assert max_latency < 10000, f"Max latency {max_latency:.2f}ms exceeds 10000ms"

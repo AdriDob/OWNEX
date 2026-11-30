@@ -176,10 +176,7 @@ class TestRebuildScript:
             assert entry["reasons"]
             assert entry["symbol"] == "U/USD"
 
-        verified_symbols = {
-            json.loads(line)["symbol"]
-            for line in (isolated_dir / "trades_verified.jsonl").read_text().splitlines()
-        }
+        verified_symbols = {json.loads(line)["symbol"] for line in (isolated_dir / "trades_verified.jsonl").read_text().splitlines()}
         assert "U/USD" not in verified_symbols
 
     def test_idempotent_byte_identical(self, isolated_dir):
@@ -254,6 +251,4 @@ class TestMetricsIntegration:
         last = json.loads(verified_lines[-1])
         assert last["strategy_id"] == "live_strat"
         # The original file gained nothing.
-        assert len((isolated_dir / "trades.jsonl").read_text().splitlines()) == (
-            PAPER_GOOD + PAPER_CORRUPT + TEST_RECORDS
-        )
+        assert len((isolated_dir / "trades.jsonl").read_text().splitlines()) == (PAPER_GOOD + PAPER_CORRUPT + TEST_RECORDS)

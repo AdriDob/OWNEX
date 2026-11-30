@@ -780,9 +780,7 @@ def _verify_record(provider: str, record: Any, key: bytes | None) -> tuple[dict[
 
 
 def _nonce_blocked(store: dict[str, Any], nonce: Any) -> bool:
-    return isinstance(nonce, str) and (
-        nonce in store.get("used_nonces", []) or nonce in store.get("retired_nonces", [])
-    )
+    return isinstance(nonce, str) and (nonce in store.get("used_nonces", []) or nonce in store.get("retired_nonces", []))
 
 
 def _intent_matches(claims: dict[str, Any], intent: dict[str, Any]) -> tuple[bool, str]:

@@ -7,8 +7,7 @@ No server needed - just open the HTML in a browser.
 
 import os
 import re
-import json
-from datetime import datetime, timedelta
+from datetime import datetime
 
 TRACKING_FILE = ".ai/PROGRESS_TRACKING_BOUNTY.md"
 HTML_OUTPUT = ".ai/dashboard_report.html"
@@ -218,7 +217,7 @@ def main():
         print(f"   Ubicación esperada: {os.path.abspath(TRACKING_FILE)}")
         return
 
-    with open(TRACKING_FILE, "r", encoding="utf-8") as f:
+    with open(TRACKING_FILE, encoding="utf-8") as f:
         content = f.read()
 
     if not content.strip():

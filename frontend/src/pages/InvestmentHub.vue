@@ -34,6 +34,7 @@ const activeTab = ref<'overview' | 'strategies' | 'ccxt' | 'stocks' | 'defi' | '
 
 const loading = ref(true)
 const error = ref('')
+const isDark = ref false
 
 const status = ref<InvestmentStatus | null>(null)
 // V5.2: /api/investment/status devuelve provenance_level + provenance_trades —
@@ -76,6 +77,17 @@ const totalTrades = computed(() => status.value?.summary?.total_trades ?? 0)
 const inDrawdown = computed(() => status.value?.summary?.in_drawdown ?? false)
 const isPaused = computed(() => status.value?.paused ?? false)
 const hasData = computed(() => totalCapital.value > 0)
+
+const toggleTheme = () => {
+  isDark.value = !isDark.value
+  if (isDark.value) {
+    document.documentElement.classList.add('dark')
+    localStorage.setItem('theme', 'dark')
+  } else {
+    document.documentElement.classList.remove('dark')
+    localStorage.setItem('theme', 'light')
+  }
+}
 
 const stratList = computed(() => Object.values(status.value?.strategies ?? {}))
 
@@ -123,7 +135,47 @@ async function fetchPolymarketStrategies() {
   } catch { /* silent */ }
 }
 
-onMounted(() => { fetchData(); fetchPolymarketStrategies() })
+let touchStartX = 0
+let touchEndX = 0
+
+onMounted(() => {
+    fetchData()
+    fetchPolymarketStrategies()
+    const savedTheme = localStorage.getItem('theme')
+    if (savedTheme === 'dark') {
+      isDark.value = true
+      document.documentElement.classList.add('dark')
+    } else {
+      isDark.value = false
+      document.documentElement.classList.remove('dark')
+    }
+    // Add touch event listeners for swipe navigation
+    const mainContainer = document.querySelector('.investment-page')
+    if (mainContainer) {
+      mainContainer.addEventListener('touchstart', (e) => {
+        touchStartX = e.changedTouches[0].screenX
+      }, { passive: true })
+      mainContainer.addEventListener('touchend', (e) => {
+        touchEndX = e.changedTouches[0].screenX
+        handleSwipe()
+      }, { passive: true })
+    }
+  })
+
+  const handleSwipe = () => {
+    const swipeDistance = touchEndX - touchStartX
+    const minSwipeDistance = 50 // minimum pixels to register as swipe
+    if (Math.abs(swipeDistance) < minSwipeDistance) return
+
+    if (swipeDistance > 0) {
+      // Swipe right - navigate to previous section
+      // Could emit an event or navigate via router
+      console.log('Swipe right - navigate prev')
+    } else {
+      // Swipe left - navigate to next section
+      console.log('Swipe left - navigate next')
+    }
+  }
 
 async function handleDeploy(sid: string) {
   const amt = deployAmount.value[sid] || 0
@@ -282,7 +334,13 @@ function formatUsd(v: number) {
           </span>
           <span class="lamp" :class="isPaused ? 'lamp-amber' : totalPnl > 0 ? 'lamp-green' : 'lamp-red'" />
         </div>
-        <h1 class="font-display text-xl sm:text-2xl font-bold text-foreground">Centro de Inversiones</h1>
+        <div class="flex items-center gap-2">
+  <h1 class="font-display text-xl sm:text-2xl font-bold text-foreground">Centro de Inversiones</h1>
+  <button @click="toggleTheme" class="rounded-lg border border-border/40 px-2 py-1.5 text-xs font-mono text-muted-foreground hover:text-foreground transition-colors" aria-label="Alternar modo oscuro">
+    <svg v-if="isDark" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path class="dark:hidden" d="M12 3v1m0 16v1m9-9h-1M4.27 5.8l3.5 3.5m7.52-5.1l-3.5 3.5M2.1 12l4.93 4.93m0 0-4.93 4.93M6.34 4.82l2.18 2.18m11.32 0 2.18-2.18M12 19.75a7.75 7.75 0 1 1 0-15.5 7.75 7.75 0 0 1 0 15.5z"/></svg>
+    <svg v-else class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path class="hidden:dark" d="M12 3v1m0 16v1m9-9h-1M4.27 5.8l3.5 3.5m7.52-5.1l-3.5 3.5M2.1 12l4.93 4.93m0 0-4.93 4.93M6.34 4.82l2.18 2.18m11.32 0 2.18-2.18M12 19.75a7.75 7.75 0 1 1 0-15.5 7.75 7.75 0 0 1 0 15.5z"/></svg>
+  </button>
+</div>
         <p class="text-xs text-muted-foreground">Operaciones automatizadas de trading, estrategias y monitoreo de capital</p>
       </div>
       <div class="flex items-center gap-2 flex-wrap shrink-0">

@@ -34,6 +34,7 @@ from typing import Any
 
 logger = logging.getLogger("orion.core.capabilities")
 
+
 # Default persistence path (overridable via env for tests). Resolved lazily
 # at construction — freezing it at import escaped OWNEX_DATA_DIR isolation
 # whenever the module was imported before the env var was set.

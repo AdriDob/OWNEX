@@ -3,9 +3,7 @@
 
 import os
 import re
-import json
 from datetime import datetime
-
 
 TRACKING_FILE = ".ai/PROGRESS_TRACKING_BOUNTY.md"
 HTML_OUTPUT = ".ai/dashboard_report.html"
@@ -237,7 +235,7 @@ def main():
         print("   Creá el archivo con sesiones de trabajo antes de generar el reporte.")
         return
 
-    with open(TRACKING_FILE, "r", encoding="utf-8") as f:
+    with open(TRACKING_FILE, encoding="utf-8") as f:
         content = f.read()
 
     if not content.strip():

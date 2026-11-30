@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import asyncio
-from cores.ai.runtime import initialize_oar, ai_code
+
+from cores.ai.runtime import ai_code, initialize_oar
 from cores.ai.runtime.interfaces import RoutingContext, TaskType
 
 

@@ -607,9 +607,7 @@ class TestIncomeSliceGates:
 
         # RevenueLedger refuses a 'paid' claim without verified evidence.
         ledger = rl.RevenueLedger(rl.ExecutionQueueStore(tmp_path / "eq2.json"))
-        refused = ledger.record_amount(
-            "live:algora:fixture_noev", "paid", 500.0, evidence={"note": "trust me"}
-        )
+        refused = ledger.record_amount("live:algora:fixture_noev", "paid", 500.0, evidence={"note": "trust me"})
         assert "error" in refused
         assert "evidence" in refused["error"]
         ok = ledger.record_amount(

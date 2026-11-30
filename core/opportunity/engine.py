@@ -11,13 +11,13 @@ logger = logging.getLogger("ownex.opportunity.engine")
 
 class OpportunityType(StrEnum):
     # Prioridad 1: Bounties de desarrollo
-    DEV_BOUNTY = "dev_bounty"        # Issues, features, bugs, integraciones, tests con presupuesto
+    DEV_BOUNTY = "dev_bounty"  # Issues, features, bugs, integraciones, tests con presupuesto
     # Prioridad 2: Contratos open source
     OPENSOURCE_CONTRACT = "open_source_contract"  # Desarrollo de módulos, integración, mantenimiento
     # Prioridad 3: Grants y financiación
-    GRANT = "grant"                  # Programas que financian entregables técnicos, herramientas e infraestructura
+    GRANT = "grant"  # Programas que financian entregables técnicos, herramientas e infraestructura
     # Prioridad 4: Ecosistemas y competencias
-    ECOSYSTEM = "ecosystem"          # Hackathons, challenges, programas de builders y recompensas por entregables
+    ECOSYSTEM = "ecosystem"  # Hackathons, challenges, programas de builders y recompensas por entregables
     # Prioridad 5: Seguridad y auditorías
     SECURITY_BOUNTY = "security_bounty"  # Bug bounties, auditorías de código y programas de vulnerabilidades
 
@@ -196,69 +196,69 @@ class OpportunityScorer:
         h["total_hours"] += actual_hours
 
 
-
-
 # ============================================================
 # 8-POINT FILTER MODEL - Integrated into engine
 # ============================================================
 
+
 @dataclass(slots=True)
 class OpportunityFilter:
     """Validation filter for every opportunity before presentation.
-    
+
     Every opportunity must pass all 8 points to be presented.
     See build Perfect system design for full details.
     """
-    
+
     # 1. Recompensa y presupuesto verificables
     reward_verified: bool = False
     reward_amount: float = 0.0
     reward_currency: str = "USD"
     budget_source: str = ""  # e.g., "platform", "grant", "contract"
-    
+
     # 2. Trabajo todavía disponible
     opportunity_active: bool = True
     expires_at: str = ""
     still_available: bool = False
-    
+
     # 3. Requisitos tecnicos y dificultad estimada
     technical_requirements: str = ""
     difficulty_estimated: float = 0.5  # 0.0 = facil, 1.0 = muy dificil
     required_skills: list = field(default_factory=list)
-    
+
     # 4. Competencia y posibilidad real de aceptacion
     competition_level: str = "medium"  # low, medium, high
     acceptance_probability: float = 0.5  # 0.0 - 1.0
     success_likelihood: float = 0.5
-    
+
     # 5. Elegibilidad desde Argentina
     argentina_eligible: bool = False
     argentina_restrictions: list = field(default_factory=list)
     acceptable_payout_methods: list = field(default_factory=list)
-    
+
     # 6. Metodo de cobro viable
     payout_method_viable: bool = False
     payout_methods: list = field(default_factory=list)
     minimum_payout_threshold: float = 10.0
-    
+
     # 7. Tiempo estimado y recompensa neta
     estimated_time_hours: float = 0.0
     net_reward_after_time: float = 0.0  # reward / hour estimate
     time_per_dollar: float = 0.0  # hours per dollar
-    
+
     # 8. Evidencia de que el pago existe y condiciones
     payment_evidence: str = ""  # URL, docs, references
     payment_conditions: str = ""  # What's needed to receive payment
     terms_url: str = ""
 
+
 @dataclass(slots=True)
 class EnhancedOpportunity:
     """Opportunity with full filter integration.
-    
+
     Wraps the existing Opportunity model with the 8-point filter.
     Opportunities failing any filter point are not presented.
     """
-    
+
     id: str
     type: OpportunityType
     title: str
@@ -271,35 +271,37 @@ class EnhancedOpportunity:
     estimated_hours: float = 2.0
     skills_required: list = field(default_factory=list)
     platform: str = ""
-    
+
     # The 8-point filter
     filter: OpportunityFilter = field(default_factory=OpportunityFilter)
-    
+
     # Metrics (from original OpportunityMetrics)
     metrics: Any = field(default_factory=lambda: None)
-    
+
     # Lifecycle
     discovered_at: datetime = field(default_factory=datetime.utcnow)
     decision: str = "explanatory"
     preparation_status: str = "pending"
     preparation_artifacts: dict = field(default_factory=dict)
     missing_info: list = field(default_factory=list)
-    
+
     # Additional metadata for new markets
     metadata: dict = field(default_factory=dict)
-    
+
     def is_valid_for_presentation(self) -> bool:
         """Check if opportunity passes all 8 filter points."""
         f = self.filter
         return (
-            f.reward_verified and f.reward_amount > 0 and
-            f.opportunity_active and f.still_available and
-            f.argentina_eligible and
-            f.payout_method_viable and
-            f.estimated_time_hours > 0 and
-            bool(f.payment_evidence)
+            f.reward_verified
+            and f.reward_amount > 0
+            and f.opportunity_active
+            and f.still_available
+            and f.argentina_eligible
+            and f.payout_method_viable
+            and f.estimated_time_hours > 0
+            and bool(f.payment_evidence)
         )
-    
+
     def get_filter_summary(self) -> str:
         """Human-readable filter status."""
         f = self.filter
@@ -323,27 +325,36 @@ class EnhancedOpportunity:
 
 def compute_filter_weighted_score(opp: EnhancedOpportunity) -> float:
     """Compute opportunity score weighted by filter compliance.
-    
+
     Returns 0.0 if filter fails (don't present invalid opportunities).
     Adds +0.05 bonus per passing filter point (max +0.40).
     Caps at 1.0 total.
     """
     base_score = opp.metrics.opportunity_score if opp.metrics else 0.0
     f = opp.filter
-    
+
     if not opp.is_valid_for_presentation():
         return 0.0  # Don't present invalid opportunities
-    
+
     compliance_bonus = 0.0
-    if f.reward_verified: compliance_bonus += 0.05
-    if f.opportunity_active: compliance_bonus += 0.05
-    if f.still_available: compliance_bonus += 0.05
-    if f.argentina_eligible: compliance_bonus += 0.05
-    if f.payout_method_viable: compliance_bonus += 0.05
-    if f.estimated_time_hours > 0: compliance_bonus += 0.05
-    if f.payment_evidence: compliance_bonus += 0.05
-    
+    if f.reward_verified:
+        compliance_bonus += 0.05
+    if f.opportunity_active:
+        compliance_bonus += 0.05
+    if f.still_available:
+        compliance_bonus += 0.05
+    if f.argentina_eligible:
+        compliance_bonus += 0.05
+    if f.payout_method_viable:
+        compliance_bonus += 0.05
+    if f.estimated_time_hours > 0:
+        compliance_bonus += 0.05
+    if f.payment_evidence:
+        compliance_bonus += 0.05
+
     return min(1.0, base_score + compliance_bonus)
+
+
 class OpportunityPreparator:
     def __init__(self, decision_mode: DecisionMode = DecisionMode.EXPLANATORY) -> None:
         self.decision_mode = decision_mode

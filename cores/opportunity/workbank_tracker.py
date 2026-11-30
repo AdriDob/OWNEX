@@ -71,9 +71,7 @@ def sync_ready_to_apply(bank: WorkBank) -> dict[str, Any]:
     """
     from cores.opportunity import job_tracker
 
-    existing_keys = {
-        _tracker_key(j.get("job") or {}) for j in job_tracker.list_jobs()
-    }
+    existing_keys = {_tracker_key(j.get("job") or {}) for j in job_tracker.list_jobs()}
 
     report: dict[str, Any] = {
         "scanned": 0,

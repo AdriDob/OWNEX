@@ -225,13 +225,10 @@ class RevenueLedger:
         if bucket == "paid":
             if not has_verified_evidence(evidence):
                 return {
-                    "error": "paid requires verifiable external evidence "
-                    f"(one of: {sorted(VERIFIED_EVIDENCE_KEYS)})",
+                    "error": f"paid requires verifiable external evidence (one of: {sorted(VERIFIED_EVIDENCE_KEYS)})",
                     "bucket": bucket,
                 }
-            verification = verify_payment_evidence(
-                payout_method, evidence, amount=float(amount), currency=currency
-            )
+            verification = verify_payment_evidence(payout_method, evidence, amount=float(amount), currency=currency)
             if verification.verified:
                 payment_state = PaymentLifecycleState.PAID_VERIFIED.value
             else:
@@ -293,8 +290,7 @@ class RevenueLedger:
                 if bucket not in AMOUNT_BUCKETS:
                     continue
                 if bucket == "paid" and not (
-                    has_verified_evidence(entry.get("evidence"))
-                    or entry.get("payment_state") == PaymentLifecycleState.PAID_VERIFIED.value
+                    has_verified_evidence(entry.get("evidence")) or entry.get("payment_state") == PaymentLifecycleState.PAID_VERIFIED.value
                 ):
                     # Paid claims without verifiable evidence are not
                     # verified income — record_amount refuses to write them,

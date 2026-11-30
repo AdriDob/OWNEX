@@ -1,4 +1,5 @@
-from typing import Dict, Any
+from typing import Any
+
 
 class SystemComponent:
     """Base class for system components with health checks."""
@@ -7,5 +8,5 @@ class SystemComponent:
         self.name = name
         self.health_status = "healthy"
 
-    def health_check(self) -> Dict[str, Any]:
+    def health_check(self) -> dict[str, Any]:
         return {"name": self.name, "status": self.health_status}

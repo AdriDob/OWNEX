@@ -269,12 +269,26 @@ class TestWorkBankRouting:
         import json
 
         path = tmp_path / "wb.json"
-        path.write_text(json.dumps({"items": [{
-            "id": "old-1", "title": "Legacy", "platform": "algora",
-            "category": "dev_bounty", "reward": 100.0, "barrier_score": 50.0,
-            "employment_type": "bounty", "status": "ready_to_deliver",
-            "ready_to_deliver": True, "deliverables": ["x"],
-        }]}))
+        path.write_text(
+            json.dumps(
+                {
+                    "items": [
+                        {
+                            "id": "old-1",
+                            "title": "Legacy",
+                            "platform": "algora",
+                            "category": "dev_bounty",
+                            "reward": 100.0,
+                            "barrier_score": 50.0,
+                            "employment_type": "bounty",
+                            "status": "ready_to_deliver",
+                            "ready_to_deliver": True,
+                            "deliverables": ["x"],
+                        }
+                    ]
+                }
+            )
+        )
         bank = self._bank(tmp_path)
         item = bank._items["old-1"]
         assert item.kind == "other"
@@ -315,14 +329,27 @@ class TestWorkItemGeographyAndProvenance:
         # correcto), pero si existe en storage debe recargar como False exacto.
         import json
 
-
         d = tmp_path / "wb-f.json"
-        d.write_text(json.dumps({"items": [{
-            "id": "onsite-1", "title": "Onsite", "platform": "x",
-            "category": "backend", "reward": 0.0, "barrier_score": 50.0,
-            "employment_type": "contract", "kind": "job", "remote": False,
-            "status": "ready_to_apply",
-        }]}))
+        d.write_text(
+            json.dumps(
+                {
+                    "items": [
+                        {
+                            "id": "onsite-1",
+                            "title": "Onsite",
+                            "platform": "x",
+                            "category": "backend",
+                            "reward": 0.0,
+                            "barrier_score": 50.0,
+                            "employment_type": "contract",
+                            "kind": "job",
+                            "remote": False,
+                            "status": "ready_to_apply",
+                        }
+                    ]
+                }
+            )
+        )
         item = WorkBank(store_path=d)._items["onsite-1"]
         assert item.remote is False
 
@@ -348,12 +375,26 @@ class TestWorkItemGeographyAndProvenance:
         import json
 
         path = tmp_path / "wb.json"
-        path.write_text(json.dumps({"items": [{
-            "id": "old-2", "title": "Legacy", "platform": "algora",
-            "category": "dev_bounty", "reward": 50.0, "barrier_score": 60.0,
-            "employment_type": "bounty", "status": "ready_to_deliver",
-            "ready_to_deliver": True, "deliverables": ["x"],
-        }]}))
+        path.write_text(
+            json.dumps(
+                {
+                    "items": [
+                        {
+                            "id": "old-2",
+                            "title": "Legacy",
+                            "platform": "algora",
+                            "category": "dev_bounty",
+                            "reward": 50.0,
+                            "barrier_score": 60.0,
+                            "employment_type": "bounty",
+                            "status": "ready_to_deliver",
+                            "ready_to_deliver": True,
+                            "deliverables": ["x"],
+                        }
+                    ]
+                }
+            )
+        )
         bank = self._bank(tmp_path)
         item = bank._items["old-2"]
         assert item.country is None
@@ -383,7 +424,9 @@ class TestRemoteAndPaymentTruth:
         from cores.direct_work_engine.models import Opportunity, OpportunityCategory, PaymentMethod, WorkPlatform
 
         opp = Opportunity(
-            id="p", title="t", platform=WorkPlatform.OTHER,
+            id="p",
+            title="t",
+            platform=WorkPlatform.OTHER,
             category=OpportunityCategory.BACKEND,
             payment_method=PaymentMethod.PAYPAL,
         )

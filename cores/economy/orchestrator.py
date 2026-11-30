@@ -122,10 +122,7 @@ def capital_available(income: dict[str, Any] | None = None) -> dict[str, float]:
         # normalized: the ledger convention prefixes live-pipeline items with
         # "live:" while PaymentTrail ids come from register_trail callers —
         # the SAME real-world payout must dedupe across both conventions.
-        ledger_refs = {
-            (_norm_payout_id(str(r.get("item_id"))), str(r.get("currency") or "USD").upper())
-            for r in (fin.get("paid_refs") or [])
-        }
+        ledger_refs = {(_norm_payout_id(str(r.get("item_id"))), str(r.get("currency") or "USD").upper()) for r in (fin.get("paid_refs") or [])}
         for trail in paid_trails:
             cur = str(trail.get("currency") or "USD").upper()
             if (_norm_payout_id(str(trail.get("id"))), cur) in ledger_refs:
@@ -164,9 +161,7 @@ def propose_allocation(
 
     proposal: dict[str, Any] = {}
     for cur, amount in investable.items():
-        proposal[cur] = {
-            label: round(amount * (w / total_weight), 2) for label, w in weights.items()
-        }
+        proposal[cur] = {label: round(amount * (w / total_weight), 2) for label, w in weights.items()}
 
     return {
         "status": "proposal_only_requires_human_approval",
@@ -174,10 +169,7 @@ def propose_allocation(
         "reserve_pct": reserve_pct,
         "investable": investable,
         "allocation": proposal,
-        "note": (
-            "Only evidence-backed paid income is deployable; advertised "
-            "rewards and pending payments are excluded by construction."
-        ),
+        "note": ("Only evidence-backed paid income is deployable; advertised rewards and pending payments are excluded by construction."),
     }
 
 

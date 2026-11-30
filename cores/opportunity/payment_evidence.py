@@ -202,9 +202,7 @@ _AMOUNT_TOLERANCE_ABS = 0.01
 
 
 def _amounts_match(claimed: float, evidenced: float) -> bool:
-    return abs(float(evidenced) - float(claimed)) <= max(
-        _AMOUNT_TOLERANCE_ABS, abs(float(claimed)) * _AMOUNT_TOLERANCE_REL
-    )
+    return abs(float(evidenced) - float(claimed)) <= max(_AMOUNT_TOLERANCE_ABS, abs(float(claimed)) * _AMOUNT_TOLERANCE_REL)
 
 
 def _verify_crypto(
@@ -264,8 +262,7 @@ def _verify_crypto(
 
     return _verified(
         method,
-        "structural crypto evidence present (tx/chain/confirmations/recipient); "
-        "on-chain confirmation lookup is a future oracle",
+        "structural crypto evidence present (tx/chain/confirmations/recipient); on-chain confirmation lookup is a future oracle",
     )
 
 
@@ -315,8 +312,7 @@ def _verify_processor(
     if signature and (webhook_ref or receipt_id):
         return _verified(
             method,
-            "signed webhook/API receipt reference present; signature NOT "
-            "cryptographically verified (future oracle)",
+            "signed webhook/API receipt reference present; signature NOT cryptographically verified (future oracle)",
         )
     if receipt_id and not signature:
         return _insufficient(method, "official receipt id present but signature field missing")
@@ -421,8 +417,7 @@ def _verify_platform(
     if not ref:
         return _insufficient(
             method,
-            "missing official adjudication/payout reference "
-            "(adjudication_ref|payout_ref|official_ref|payout_id|...)",
+            "missing official adjudication/payout reference (adjudication_ref|payout_ref|official_ref|payout_id|...)",
         )
     return _verified(method, "official adjudication/payout reference present")
 
@@ -518,9 +513,7 @@ def verify_payment_evidence(
             return _verify_unspecified(evidence, amount, currency)
         return _insufficient(str(canonical), f"no verifier registered for payment method '{canonical}'")
     if not isinstance(evidence, dict):
-        return _insufficient(
-            str(canonical), "evidence is not a dict", level="structural"
-        )
+        return _insufficient(str(canonical), "evidence is not a dict", level="structural")
     return verifier(evidence, amount, currency)
 
 

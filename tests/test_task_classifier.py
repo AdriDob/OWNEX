@@ -32,35 +32,30 @@ class TestClassify:
         assert is_autonomous(meta)
 
     def test_security_program_is_program_listing(self):
-        meta = classify(_opp(platform="hackerone", adapter="hackerone", category="bug_bounty",
-                             url="https://hackerone.com/programs/acme", reward=10000.0))
+        meta = classify(_opp(platform="hackerone", adapter="hackerone", category="bug_bounty", url="https://hackerone.com/programs/acme", reward=10000.0))
         assert meta["kind"] == "security_program"
         assert meta["reward_basis"] == "program_max_payout"
         assert not is_autonomous(meta)
         assert "live_target_testing" in meta["autonomy_blockers"]
 
     def test_audit_contest_is_autonomous(self):
-        meta = classify(_opp(platform="code4rena", adapter="code4rena", category="bug_bounty",
-                             url="https://code4rena.com/audits/2026-01-acme", reward=20000.0))
+        meta = classify(_opp(platform="code4rena", adapter="code4rena", category="bug_bounty", url="https://code4rena.com/audits/2026-01-acme", reward=20000.0))
         assert meta["kind"] == "audit_contest"
         assert meta["reward_basis"] == "task_amount"
         assert is_autonomous(meta)
 
     def test_sponsors_out_of_scope(self):
-        meta = classify(_opp(platform="github_sponsors", adapter="github_sponsors",
-                             category="dev_bounty", url="https://github.com/sponsors/foo"))
+        meta = classify(_opp(platform="github_sponsors", adapter="github_sponsors", category="dev_bounty", url="https://github.com/sponsors/foo"))
         assert meta["kind"] == "out_of_scope"
         assert meta["reward_basis"] == "not_task_reward"
         assert not is_autonomous(meta)
 
     def test_freelancer_out_of_scope(self):
-        meta = classify(_opp(platform="freelancer", adapter="freelancer",
-                             category="freelance", url="https://www.freelancer.com/projects/1"))
+        meta = classify(_opp(platform="freelancer", adapter="freelancer", category="freelance", url="https://www.freelancer.com/projects/1"))
         assert meta["kind"] == "out_of_scope"
 
     def test_synack_blocked(self):
-        meta = classify(_opp(platform="synack", adapter="synack", category="bug_bounty",
-                             url="https://www.synack.com/red-team"))
+        meta = classify(_opp(platform="synack", adapter="synack", category="bug_bounty", url="https://www.synack.com/red-team"))
         assert meta["autonomy_score"] == 0.0
         assert "invite_only" in meta["autonomy_blockers"]
 
@@ -79,8 +74,7 @@ class TestBuildPlan:
         assert plan["reward_basis"] == "task_amount"
 
     def test_security_program_plan_marks_human_testing(self):
-        plan = build_plan(_opp(platform="bugcrowd", adapter="bugcrowd", category="bug_bounty",
-                               url="https://bugcrowd.com/acme", reward=5000.0))
+        plan = build_plan(_opp(platform="bugcrowd", adapter="bugcrowd", category="bug_bounty", url="https://bugcrowd.com/acme", reward=5000.0))
         assert any(s["step"] == "test_and_report" and s["owner"] == "human" for s in plan["steps"])
 
 
@@ -88,16 +82,31 @@ class TestAutonomousTaskQueue:
     def _store(self, tmp_path) -> LiveStore:
         store = LiveStore(tmp_path / "live.json")
         store._items["algora:i1"] = LiveOpportunity(
-            id="i1", platform="algora", adapter="algora", title="OSS bounty",
-            url="https://github.com/a/b/issues/1", reward=100.0, category="dev_bounty",
+            id="i1",
+            platform="algora",
+            adapter="algora",
+            title="OSS bounty",
+            url="https://github.com/a/b/issues/1",
+            reward=100.0,
+            category="dev_bounty",
         )
         store._items["bugcrowd:p1"] = LiveOpportunity(
-            id="p1", platform="bugcrowd", adapter="bugcrowd", title="Program",
-            url="https://bugcrowd.com/x", reward=8000.0, category="bug_bounty",
+            id="p1",
+            platform="bugcrowd",
+            adapter="bugcrowd",
+            title="Program",
+            url="https://bugcrowd.com/x",
+            reward=8000.0,
+            category="bug_bounty",
         )
         store._items["sponsors:s1"] = LiveOpportunity(
-            id="s1", platform="github_sponsors", adapter="github_sponsors", title="Sponsor",
-            url="https://github.com/sponsors/x", reward=0.0, category="dev_bounty",
+            id="s1",
+            platform="github_sponsors",
+            adapter="github_sponsors",
+            title="Sponsor",
+            url="https://github.com/sponsors/x",
+            reward=0.0,
+            category="dev_bounty",
         )
         return store
 
@@ -118,8 +127,13 @@ class TestAutonomousTaskQueue:
     def test_queue_sorted_by_score_then_reward(self, tmp_path):
         store = self._store(tmp_path)
         store._items["algora:i2"] = LiveOpportunity(
-            id="i2", platform="algora", adapter="algora", title="Bigger",
-            url="https://github.com/a/b/issues/2", reward=500.0, category="dev_bounty",
+            id="i2",
+            platform="algora",
+            adapter="algora",
+            title="Bigger",
+            url="https://github.com/a/b/issues/2",
+            reward=500.0,
+            category="dev_bounty",
         )
         result = autonomous_task_queue(store=store)
         assert result["queue"][0]["reward"] == 500.0
@@ -202,8 +216,7 @@ class TestQueueEligibilityGate:
         # github-issue URL and a reward it must not become executable.
         store = _store_with(
             tmp_path,
-            [_live("t1", platform="taskmarket", adapter="taskmarket",
-                   url="https://github.com/a/b/issues/9", reward=500.0)],
+            [_live("t1", platform="taskmarket", adapter="taskmarket", url="https://github.com/a/b/issues/9", reward=500.0)],
         )
         result = autonomous_task_queue(store=store)
         assert result["queue"] == []
@@ -212,8 +225,7 @@ class TestQueueEligibilityGate:
     def test_unknown_platform_incomplete_data_not_queued(self, tmp_path):
         store = _store_with(
             tmp_path,
-            [_live("u1", platform="mystery", adapter="mystery",
-                   url="https://example.com/x", reward=50.0)],
+            [_live("u1", platform="mystery", adapter="mystery", url="https://example.com/x", reward=50.0)],
         )
         result = autonomous_task_queue(store=store)
         assert result["queue"] == []
@@ -236,9 +248,7 @@ class TestQueueEligibilityGate:
         assert entry["eligibility"] == "UNKNOWN"
         assert "eligibility" in entry and "rank_score" in entry
 
-    def test_fully_eligible_requires_fully_resolved_no_account_report(
-        self, tmp_path, monkeypatch
-    ):
+    def test_fully_eligible_requires_fully_resolved_no_account_report(self, tmp_path, monkeypatch):
         import cores.opportunity.live_pipeline as lp
 
         src = SimpleNamespace(

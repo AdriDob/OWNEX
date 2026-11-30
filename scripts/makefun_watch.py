@@ -109,12 +109,7 @@ def watch(min_reward: float = 10.0, show_all: bool = False) -> dict:
         harness = str(m.get("harnessKind") or "")
         is_new = slug not in state
         crowded = subs >= JOKE_SUBS_THRESHOLD
-        worth = (
-            is_new
-            or reward >= min_reward
-            or (harness not in ("", "program/v1") and reward >= 1)
-            or (reward >= 1 and not crowded)
-        )
+        worth = is_new or reward >= min_reward or (harness not in ("", "program/v1") and reward >= 1) or (reward >= 1 and not crowded)
         if is_new:
             fresh.append(slug)
             if reward >= min_reward:
@@ -124,8 +119,7 @@ def watch(min_reward: float = 10.0, show_all: bool = False) -> dict:
             tag = "NEW " if is_new else "    "
             note = "low-competition" if not crowded else "crowded"
             notable.append(
-                f"{tag}${reward:>8.2f} subs={subs:<6} {note:<15} dl={str(x.get('deadline'))[:16]} "
-                f"{harness or '?':<18} {(x.get('title') or slug)[:60]}"
+                f"{tag}${reward:>8.2f} subs={subs:<6} {note:<15} dl={str(x.get('deadline'))[:16]} {harness or '?':<18} {(x.get('title') or slug)[:60]}"
             )
 
     # prune slugs no longer open
@@ -150,8 +144,7 @@ def watch(min_reward: float = 10.0, show_all: bool = False) -> dict:
             tag = "first snapshot" if prev is None else "update"
             notable.append(
                 f"SUB {label} [{tag}]: W{snap.get('wins')}-D{snap.get('draws')}-L{snap.get('losses')} "
-                f"of {snap.get('matches')} rate={snap.get('rate')} judge={snap.get('judge_state')}"
-                + ("  <-- RECORD BROKE" if broke else "")
+                f"of {snap.get('matches')} rate={snap.get('rate')} judge={snap.get('judge_state')}" + ("  <-- RECORD BROKE" if broke else "")
             )
     SUB_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
     SUB_STATE_PATH.write_text(json.dumps(sub_state, indent=1, sort_keys=True))

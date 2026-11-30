@@ -235,53 +235,54 @@ from cores.ai.runtime.interfaces import (
     AIResponse,
 )
 
+
 class DeepSeekHarnessAdapter(AIProviderProtocol):
     """Adapter that connects DeepSeek Harness to OAR provider interface."""
-    
+
     @property
     def provider_id(self) -> str:
         return "deepseek_harness"
-    
+
     @property
     def name(self) -> str:
         return "deepseek_harness"
-    
+
     @property
     def supported_models(self) -> list[str]:
         return [
             "opencode/deepseek-v4-flash-free",
             "qwen3-coder:8b",  # Ollama local
         ]
-    
+
     def get_model_capabilities(self, model_id: str) -> ModelCapabilities | None:
         """Get capabilities for a model via Harness."""
         # Delegate to Harness, map capabilities
         # Return ModelCapabilities with supported set
         ...
-    
+
     async def check_health(self) -> ProviderHealth:
         """Check DeepSeek Harness process health."""
         # Query Harness health endpoint (127.0.0.1:3080)
         # Return ProviderHealth with status, latency, etc.
         ...
-    
+
     async def chat(self, request: AIRequest) -> AIResponse:
         """Send chat completion via DeepSeek Harness."""
         # Forward request to Harness web API
         # Harness relays to underlying model (OpenCode, Ollama, etc.)
         # Return AIResponse with content, cost, latency
         ...
-    
+
     async def chat_stream(self, request: AIRequest) -> AsyncGenerator[str, None]:
         """Stream chat completion via DeepSeek Harness."""
         # Forward to Harness with streaming
         ...
-    
+
     async def embed(self, texts: list[str], model: str | None = None) -> list[list[float]]:
         """Generate embeddings (if supported)."""
         # May not be supported by all Harness plugins
         raise NotImplementedError("Embeddings not supported by current Harness config")
-    
+
     async def close(self) -> None:
         """Cleanup Harness resources."""
         # Close any open connections, release resources

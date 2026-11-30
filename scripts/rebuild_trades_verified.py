@@ -90,10 +90,7 @@ CLASS_UNKNOWN = "UNKNOWN"
 
 def _is_paper_shaped(record: dict) -> bool:
     metadata = record.get("metadata") or {}
-    return (
-        record.get("strategy_id") == "global_arbitrage"
-        and metadata.get("type") == "paper"
-    )
+    return record.get("strategy_id") == "global_arbitrage" and metadata.get("type") == "paper"
 
 
 def _paper_corruption_reasons(record: dict) -> list[str]:
@@ -267,10 +264,7 @@ def main() -> int:
         return 0
 
     manifest = rebuild(investment_dir)
-    print(
-        f"rebuilt {manifest['verified_records']} paper-confirmed records "
-        f"from {manifest['original_records']} -> {investment_dir / VERIFIED_TRADES_FILENAME}"
-    )
+    print(f"rebuilt {manifest['verified_records']} paper-confirmed records from {manifest['original_records']} -> {investment_dir / VERIFIED_TRADES_FILENAME}")
     print(f"counts: {manifest['counts']}")
     print(f"manifest: {investment_dir / VERIFIED_MANIFEST_FILENAME}")
     return 0

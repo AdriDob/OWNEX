@@ -5,10 +5,8 @@ Purpose: Define the adapter module that integrates DeepSeek Harness as a first-c
 
 from __future__ import annotations
 
-from typing import AsyncGenerator, Any, Dict, Optional
-
-import httpx
 import logging
+from collections.abc import AsyncGenerator
 
 logger = logging.getLogger("deepseek_harness_adapter")
 
@@ -199,30 +197,32 @@ class DeepSeekHarnessAdapter:
                 "stream": True,
             }
 
-            async with httpx.AsyncClient(timeout=120) as client:
-                async with client.stream(
+            async with (
+                httpx.AsyncClient(timeout=120) as client,
+                client.stream(
                     "POST",
                     "http://127.0.0.1:3080/v1/chat/completions",
                     json=payload,
                     headers={"Content-Type": "application/json"},
-                ) as resp:
-                    if resp.status_code != 200:
-                        logger.error(f"Harness stream error: {resp.status_code}")
-                        return
+                ) as resp,
+            ):
+                if resp.status_code != 200:
+                    logger.error(f"Harness stream error: {resp.status_code}")
+                    return
 
-                    async for line in resp.iter_lines():
-                        if not line.strip() or line.startswith(":"):
+                async for line in resp.iter_lines():
+                    if not line.strip() or line.startswith(":"):
+                        continue
+                    if line.strip() == "data: [DONE]":
+                        continue
+                    if line.startswith("data: "):
+                        try:
+                            data = json.loads(line[6:])
+                            delta = data.get("choices", [{}])[0].get("delta", {})
+                            if content := delta.get("content"):
+                                yield content
+                        except Exception:
                             continue
-                        if line.strip() == "data: [DONE]":
-                            continue
-                        if line.startswith("data: "):
-                            try:
-                                data = json.loads(line[6:])
-                                delta = data.get("choices", [{}])[0].get("delta", {})
-                                if content := delta.get("content"):
-                                    yield content
-                            except Exception:
-                                continue
 
         except Exception as e:
             logger.error(f"Harness stream failed: {e}")

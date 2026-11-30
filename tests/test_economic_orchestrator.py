@@ -41,8 +41,7 @@ class TestCapitalAvailable:
 
 class TestProposeAllocation:
     def test_proposal_never_executes(self):
-        result = propose_allocation(_income(), reserve_pct=0.2,
-                                    targets={"crypto": 0.6, "stocks": 0.4})
+        result = propose_allocation(_income(), reserve_pct=0.2, targets={"crypto": 0.6, "stocks": 0.4})
         assert result["status"] == "proposal_only_requires_human_approval"
         assert result["investable"]["USD"] == 80.0
         assert result["allocation"]["USD"]["crypto"] == 48.0

@@ -179,15 +179,9 @@ def _guard_real_stores_untouched():
     before = _snapshot()
     yield
     after = _snapshot()
-    changed = sorted(
-        p for p in set(before) | set(after)
-        if before.get(p) != after.get(p)
-    )
+    changed = sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p))
     if changed:
-        raise AssertionError(
-            "Test suite modified real user stores (~/.ownex, ~/.orion, "
-            "~/.local/share/OWNEX):\n" + "\n".join(changed[:50])
-        )
+        raise AssertionError("Test suite modified real user stores (~/.ownex, ~/.orion, ~/.local/share/OWNEX):\n" + "\n".join(changed[:50]))
 
 
 # ── Path fixtures ─────────────────────────────────────────────────

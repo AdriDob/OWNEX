@@ -8,11 +8,9 @@ Esto es el "Discovery" del Income Engine — paso previo a Income Engine Expansi
 """
 
 import asyncio
-from datetime import datetime
 
-from cores.ai.runtime import initialize_oar, ai_code
+from cores.ai.runtime import ai_code
 from cores.ai.runtime.interfaces import RoutingContext, TaskType
-
 
 # Tareas T001-T010 definidas en benchmark
 TASKS = {
@@ -32,7 +30,7 @@ TASKS = {
 async def discover_tasks():
     """Ejecutar todas las T001-T010 sobre el repositorio real."""
     print("=== OWNEX Discovery Mínima ===\n")
-    print(f"Repositorio: /home/adriel/projects/Rastro\n")
+    print("Repositorio: /home/adriel/projects/Rastro\n")
 
     results = []
     for task_id, prompt in TASKS.items():
@@ -73,7 +71,7 @@ async def discover_tasks():
         print(f"  {marker} {task_id}: cost=${cost}, latency={latency:.0f}ms, provider={provider}, model={model}")
 
     # Resumen
-    print(f"\n=== Discovery Resumen ===")
+    print("\n=== Discovery Resumen ===")
     total = len(results)
     successful = sum(1 for r in results if r["success"])
     total_cost = sum(r["cost"] for r in results)
@@ -91,7 +89,7 @@ async def discover_tasks():
 async def main():
     results = await discover_tasks()
 
-    print(f"\nCada task fue ejecutada por el OAR router con costo $0.0.")
+    print("\nCada task fue ejecutada por el OAR router con costo $0.0.")
     print("Estas tasks sobre el repositorio Rastro son la base para")
     print("Income Engine Expansion — mapear a oportunidades reales de pago.\n")
 

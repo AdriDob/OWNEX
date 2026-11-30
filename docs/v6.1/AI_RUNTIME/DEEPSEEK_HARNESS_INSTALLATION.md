@@ -247,19 +247,20 @@ from cores.ai.runtime.registry import ProviderRegistry, get_registry
 from cores.ai.runtime.interfaces import RoutingContext, TaskType
 import asyncio
 
+
 async def test_harness_integration():
     registry = await initialize_registry()
-    
+
     # Register DeepSeek Harness adapter
     # (to be implemented in Phase 2)
     # registry.register_factory("deepseek_harness", lambda: DeepSeekHarnessAdapter())
-    
+
     # Test routing to Harness
     context = RoutingContext(
         task_type=TaskType.CODE,
         messages=[{"role": "user", "content": "def hello(): pass"}],
     )
-    
+
     # Route will include Harness if configured
     decision = await registry.get_registry().router.route(context)
     print(f"Routing decision: {decision.provider_id}")

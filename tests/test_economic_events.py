@@ -21,8 +21,7 @@ def _isolated(tmp_path, monkeypatch):
 
 class TestEconomicEvents:
     def test_record_and_read(self):
-        e = ev.record_event("PAYMENT_CONFIRMED", "income", "trail_1",
-                            payload={"amount": 50.0}, evidence={"hash": "0xabc"})
+        e = ev.record_event("PAYMENT_CONFIRMED", "income", "trail_1", payload={"amount": 50.0}, evidence={"hash": "0xabc"})
         assert e.status == "recorded"
         assert e.schema_version == "1.0"
         found = ev.get_events(event_type="PAYMENT_CONFIRMED")
@@ -43,6 +42,7 @@ class TestEconomicEvents:
     def test_write_failure_rolls_back(self, monkeypatch):
         def boom(*a, **k):
             raise OSError("disk full")
+
         monkeypatch.setattr(ev.os, "replace", boom)
         with pytest.raises(ev.EventPersistenceError):
             ev.record_event("PAYMENT_CONFIRMED", "income")
@@ -67,11 +67,13 @@ class TestInvestmentPersistence:
     def test_manager_uses_ownex_data_dir(self, tmp_path, monkeypatch):
         monkeypatch.setenv("OWNEX_DATA_DIR", str(tmp_path))
         from core.investment._paths import data_dir
+
         assert data_dir() == tmp_path / "investment"
 
     def test_legacy_fallback_without_env(self, monkeypatch):
         monkeypatch.delenv("OWNEX_DATA_DIR", raising=False)
         from core.investment._paths import data_dir
+
         assert data_dir().name == "investment"
         assert ".orion" in str(data_dir())
 
@@ -82,6 +84,7 @@ class TestInvestmentPersistence:
         monkeypatch.setattr("core.investment._paths._legacy_dir", lambda: legacy / "investment")
         monkeypatch.setenv("OWNEX_DATA_DIR", str(tmp_path / "ownex"))
         from core.investment._paths import data_dir
+
         new = data_dir()
         assert (new / "manager_state.json").exists()
         # Second call must not fail even though legacy still exists.

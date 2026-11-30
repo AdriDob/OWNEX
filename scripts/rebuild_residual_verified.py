@@ -152,9 +152,7 @@ def _baseline_manager(rebuilt_at: str) -> dict:
             "rebuilt_by": "scripts/rebuild_residual_verified.py",
             "classification": "REBUILT_BASELINE",
             "note": (
-                "Clean baseline: the forensic original carried test-mutated "
-                "flags (drawdown_protection=false, deployed=29678.94). "
-                "Rollback: delete this file."
+                "Clean baseline: the forensic original carried test-mutated flags (drawdown_protection=false, deployed=29678.94). Rollback: delete this file."
             ),
         },
         "updated_at": rebuilt_at,
@@ -216,9 +214,7 @@ def rebuild(investment_dir: Path) -> dict:
 
             if not isinstance(record, dict):
                 counts[CLASS_AMBIGUOUS] += 1
-                ambiguous.append(
-                    {"line": line_no, "classification": CLASS_AMBIGUOUS, "reasons": [f"unparseable_json: {parse_error}"]}
-                )
+                ambiguous.append({"line": line_no, "classification": CLASS_AMBIGUOUS, "reasons": [f"unparseable_json: {parse_error}"]})
                 continue
 
             timestamp = str(record.get("timestamp") or "")
@@ -227,9 +223,7 @@ def rebuild(investment_dir: Path) -> dict:
                 continue
             if not timestamp:
                 counts[CLASS_AMBIGUOUS] += 1
-                ambiguous.append(
-                    {"line": line_no, "classification": CLASS_AMBIGUOUS, "reasons": ["missing_timestamp"], "timestamp": timestamp}
-                )
+                ambiguous.append({"line": line_no, "classification": CLASS_AMBIGUOUS, "reasons": ["missing_timestamp"], "timestamp": timestamp})
                 continue
 
             counts[CLASS_APP] += 1
@@ -251,10 +245,7 @@ def rebuild(investment_dir: Path) -> dict:
             "counts": counts,
             "ambiguous": ambiguous,
             "preserved_app_appends": len(preserved),
-            "note": (
-                "APP_OBSERVED rows derive from the same contaminated "
-                "allocation state — observational only, never performance."
-            ),
+            "note": ("APP_OBSERVED rows derive from the same contaminated allocation state — observational only, never performance."),
         }
 
     # ── 2./3. JSON state files → clean baselines ──
@@ -274,9 +265,7 @@ def rebuild(investment_dir: Path) -> dict:
             data = json.loads(raw_text)
         except json.JSONDecodeError:
             data = {}
-        forensic = (
-            _classify_allocation_state(data) if label == "allocation_state" else {"raw_keys": sorted(data) if isinstance(data, dict) else []}
-        )
+        forensic = _classify_allocation_state(data) if label == "allocation_state" else {"raw_keys": sorted(data) if isinstance(data, dict) else []}
         if verified.exists():
             # Already baselined (and possibly holding live post-rebuild
             # state): never clobber it. Delete the verified file to re-baseline.
@@ -299,9 +288,7 @@ def rebuild(investment_dir: Path) -> dict:
             "note": "Verified file is a clean baseline; original left untouched (read-only).",
         }
 
-    manifest["rebuilt_at"] = (
-        datetime.fromtimestamp(newest_mtime, UTC).isoformat() if newest_mtime else datetime.now(UTC).isoformat()
-    )
+    manifest["rebuilt_at"] = datetime.fromtimestamp(newest_mtime, UTC).isoformat() if newest_mtime else datetime.now(UTC).isoformat()
     manifest["note"] = (
         "Derived verified stores for OWNEX V5.3 residual reconciliation. "
         "Rollback: delete the verified files listed under stores.*.verified_file "

@@ -412,13 +412,7 @@ def classify_provenance(entry) -> ProvenanceVerdict:
         or bool(_FIXTURE_CASE_RE.match(case_number))
     ):
         return verdict("fixture", f"test/fixture marker (source_id={source_id!r}, platform={platform!r})")
-    if (
-        "simulat" in haystack
-        or bool(tokens & _SIMULATED_TOKENS)
-        or "generated" in meta
-        or meta.get("revenue_state")
-        or src.startswith("sim")
-    ):
+    if "simulat" in haystack or bool(tokens & _SIMULATED_TOKENS) or "generated" in meta or meta.get("revenue_state") or src.startswith("sim"):
         return verdict("simulated", "synthetic/revenue-state echo — no external evidence")
 
     # ── Verified external provenance ──────────────────────────────
@@ -462,9 +456,7 @@ def unquarantine_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
 def _compute_data_trust(provenance_counts: dict[str, int], contributing: int) -> tuple[str, list[str]]:
     """FINANCIAL_DATA_UNTRUSTED until every contributing entry is externally verified."""
     if contributing == 0:
-        return DATA_TRUST_UNTRUSTED, [
-            "no unquarantined ledger entries — all figures derive from fixtures/quarantined rows or an empty ledger"
-        ]
+        return DATA_TRUST_UNTRUSTED, ["no unquarantined ledger entries — all figures derive from fixtures/quarantined rows or an empty ledger"]
     reasons: list[str] = []
     for prov in sorted(provenance_counts):
         if prov != "verified":

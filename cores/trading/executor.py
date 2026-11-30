@@ -428,9 +428,7 @@ class PaperTradingExecutor(ExecutionEngine):
         # Snapshot wallet state so a persistence failure can roll back the
         # in-memory mutations _simulate_execution already applied — the
         # caller must never see FILLED state for a trade that was not saved.
-        wallet_snapshot = copy.deepcopy(
-            (self._wallet._balances, self._wallet._ledger, self._wallet._performance)
-        )
+        wallet_snapshot = copy.deepcopy((self._wallet._balances, self._wallet._ledger, self._wallet._performance))
 
         try:
             result = self._simulate_execution(order)

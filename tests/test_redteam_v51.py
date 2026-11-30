@@ -25,10 +25,7 @@ class TestSingletonIsolationEscape:
 
         store_path = rl.revenue_ledger._store._path
         session_dir = Path(os.environ["OWNEX_DATA_DIR"])
-        assert Path(store_path).is_relative_to(session_dir), (
-            f"revenue_ledger singleton store path {store_path} escaped "
-            f"session OWNEX_DATA_DIR={session_dir}."
-        )
+        assert Path(store_path).is_relative_to(session_dir), f"revenue_ledger singleton store path {store_path} escaped session OWNEX_DATA_DIR={session_dir}."
 
 
 # ── 2. Evidence bypass: "paid" → verified income with trivial evidence ───────
@@ -59,9 +56,7 @@ class TestEvidenceBypass:
         assert "error" in res
         assert ledger.get_financial_summary()["verified_income"] == {}
 
-    def test_update_payload_injection_with_scalar_evidence_not_counted(
-        self, tmp_path, monkeypatch
-    ):
+    def test_update_payload_injection_with_scalar_evidence_not_counted(self, tmp_path, monkeypatch):
         monkeypatch.setenv("OWNEX_DATA_DIR", str(tmp_path))
         from core.execution_queue.models import ExecutionQueueStore
         from cores.opportunity.revenue_ledger import RevenueLedger
@@ -154,9 +149,7 @@ class TestCrossSystemDedupeGap:
         trail.record_payment(amount=90.0, payment_hash="0xdup")
         trail.verify_payment_on_chain(payment_hash="0xdup", verified=True)
 
-        RevenueLedger(shared_store).record_amount(
-            "live:bounty-real-1", "paid", 90.0, evidence={"receipt": "r"}
-        )
+        RevenueLedger(shared_store).record_amount("live:bounty-real-1", "paid", 90.0, evidence={"receipt": "r"})
 
         income = orch._income_side()
         available = orch.capital_available(income)
@@ -271,10 +264,7 @@ class TestPermissionStoreIsolation:
 
         state_path = permissions._state_path()
         session_dir = Path(os.environ["OWNEX_DATA_DIR"])
-        assert Path(state_path).is_relative_to(session_dir), (
-            f"permissions state resolves to {state_path} — outside session "
-            f"OWNEX_DATA_DIR={session_dir}."
-        )
+        assert Path(state_path).is_relative_to(session_dir), f"permissions state resolves to {state_path} — outside session OWNEX_DATA_DIR={session_dir}."
 
 
 class TestPermissionTampering:
@@ -290,16 +280,12 @@ class TestPermissionTampering:
 
         permissions.reset_state_for_tests()
         assert not permissions.allows("jupiter", permissions.Capability.LIVE_ORDER)
-        (tmp_path / "permissions.json").write_text(
-            '{"jupiter": {"mode": "LIVE_TRADING_AUTHORIZED", "acknowledged": false}}'
-        )
+        (tmp_path / "permissions.json").write_text('{"jupiter": {"mode": "LIVE_TRADING_AUTHORIZED", "acknowledged": false}}')
         assert not permissions.allows("jupiter", permissions.Capability.LIVE_ORDER)
         with pytest.raises(permissions.PermissionDeniedError):
             permissions.require("jupiter", permissions.Capability.LIVE_ORDER)
 
-    def test_hand_edited_acknowledged_live_json_denied_without_signed_grant(
-        self, tmp_path, monkeypatch
-    ):
+    def test_hand_edited_acknowledged_live_json_denied_without_signed_grant(self, tmp_path, monkeypatch):
         """FIXED (V5.2): a tampered entry WITH ``acknowledged: true`` no longer
         grants LIVE_ORDER. The mode file is forgeable, but ``LIVE_ORDER`` now
         requires a signed grant (HMAC-SHA256, key in ``.grant_key`` outside the
@@ -312,9 +298,7 @@ class TestPermissionTampering:
         monkeypatch.setattr(permissions, "_base_dir", lambda: tmp_path)
 
         permissions.reset_state_for_tests()
-        (tmp_path / "permissions.json").write_text(
-            '{"jupiter": {"mode": "LIVE_TRADING_AUTHORIZED", "acknowledged": true}}'
-        )
+        (tmp_path / "permissions.json").write_text('{"jupiter": {"mode": "LIVE_TRADING_AUTHORIZED", "acknowledged": true}}')
         # Mode record parses, but LIVE_ORDER stays denied: no signed grant.
         assert not permissions.allows("jupiter", permissions.Capability.LIVE_ORDER)
         assert not permissions.live_orders_allowed("jupiter")
@@ -334,9 +318,7 @@ class TestPermissionTampering:
         monkeypatch.setattr(permissions, "_base_dir", lambda: tmp_path)
 
         permissions.reset_state_for_tests()
-        (tmp_path / "permissions.json").write_text(
-            '{"jupiter": {"mode": "LIVE_TRADING_AUTHORIZED", "acknowledged": true}}'
-        )
+        (tmp_path / "permissions.json").write_text('{"jupiter": {"mode": "LIVE_TRADING_AUTHORIZED", "acknowledged": true}}')
         permissions.set_mode("jupiter", "LIVE_TRADING_AUTHORIZED")  # no ack → no grant
         assert not permissions.live_orders_allowed("jupiter")
 
