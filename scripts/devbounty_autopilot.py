@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import re
 import subprocess
 import sys
 import urllib.request
@@ -35,6 +36,16 @@ BOUNTIES_URL = "https://collaborators.build/api/bounties"
 DEVIN_BIN = "/home/adriel/.local/bin/devin"
 MAX_ACTIVE = 1
 MIN_REWARD_USD = 20.0
+GH_MIN_REWARD_USD = 30.0
+GH_SEARCH_QUERIES = [
+    "opire.dev in:comments state:open",
+    "algora.io in:comments state:open",
+    "boss.dev in:comments state:open",
+]
+BOUNTY_CTX_RE = re.compile(r"bounty|reward|algora|opire|boss\.dev|/bounty|💎", re.I)
+GH_PER_QUERY = 10
+BOUNTY_AMOUNT_RE = re.compile(r"\$(\d[\d,]*(?:\.\d+)?)")
+TITLE_BOUNTY_RE = re.compile(r"\[\$?(\d[\d,]*(?:\.\d+)?)\]?\s*$|\[BOUNTY\].*?\[\$?(\d[\d,]*)\]", re.I)
 
 PROMPT = """You are solving a paid GitHub issue bounty. Work ONLY inside this repo clone.
 
@@ -104,6 +115,71 @@ def fetch_bounties() -> list[dict]:
         if reward < MIN_REWARD_USD:
             continue
         out.append({**b, "_reward": reward})
+    return out
+
+
+def _gh_json(args: list[str], timeout: int = 30):
+    r = subprocess.run(["gh", "api"] + args, capture_output=True, text=True, timeout=timeout)
+    if r.returncode != 0:
+        logger.debug("gh api failed: %s", r.stderr[:200])
+        return None
+    try:
+        return json.loads(r.stdout)
+    except json.JSONDecodeError:
+        return None
+
+
+def _extract_reward(title: str, body: str, comments: list[dict]) -> float:
+    m = TITLE_BOUNTY_RE.search(title or "")
+    if m:
+        try:
+            return float((m.group(1) or m.group(2)).replace(",", ""))
+        except (TypeError, ValueError):
+            pass
+    # Comments carry the bounty commands (/bounty $X, opire/algora badges).
+    texts = [c.get("body") or "" for c in comments[:30] if BOUNTY_CTX_RE.search(c.get("body") or "")]
+    if BOUNTY_CTX_RE.search(body or ""):
+        texts.append(body or "")
+    best = 0.0
+    for t in texts:
+        for mm in BOUNTY_AMOUNT_RE.finditer(t):
+            best = max(best, float(mm.group(1).replace(",", "")))
+    return best
+
+
+def fetch_github_bounties() -> list[dict]:
+    """Discover funded GitHub issues via bounty-platform mentions in comments."""
+    seen_urls: set[str] = set()
+    out: list[dict] = []
+    for q in GH_SEARCH_QUERIES:
+        data = _gh_json(
+            [f"search/issues?q={q.replace(' ', '+')}&per_page={GH_PER_QUERY}&sort=updated"]
+        )
+        for item in (data or {}).get("items", []):
+            url = item.get("html_url") or ""
+            if "/pull/" in url or url in seen_urls:
+                continue
+            seen_urls.add(url)
+            repo_url = item.get("repository_url") or ""  # .../repos/owner/name
+            parts = repo_url.rstrip("/").split("/")
+            if len(parts) < 2:
+                continue
+            owner, name = parts[-2], parts[-1]
+            num = url.rstrip("/").rsplit("/", 1)[-1]
+            # Comments needed for reward extraction.
+            comments = (_gh_json([f"repos/{owner}/{name}/issues/{num}/comments?per_page=30"]) or [])
+            reward = _extract_reward(item.get("title") or "", item.get("body") or "", comments)
+            if reward < GH_MIN_REWARD_USD:
+                continue
+            out.append({
+                "id": f"gh-{owner}-{name}-{num}",
+                "title": item.get("title") or "",
+                "githubIssueUrl": url,
+                "githubRepoOwner": owner,
+                "githubRepoName": name,
+                "bountyAmount": str(int(reward)) if reward == int(reward) else str(reward),
+                "_reward": reward,
+            })
     return out
 
 
@@ -194,7 +270,9 @@ def tick(dry_run: bool = False) -> dict:
     if _active_builds() >= MAX_ACTIVE:
         return stats
     seen = _seen_ids()
-    for b in fetch_bounties():
+    sources = fetch_bounties() + fetch_github_bounties()
+    sources.sort(key=lambda b: -b.get("_reward", 0))
+    for b in sources:
         bid = str(b["id"])
         if bid in seen:
             continue
