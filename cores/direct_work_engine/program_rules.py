@@ -411,15 +411,16 @@ def seed_default_rules(gate: ProgramRulesGate | None = None) -> int:
         ),
         ProgramRule(
             platform="collaborators",
-            classification=AutomationEligibility.HUMAN_COPILOT_UNCONFIRMED,
+            classification=AutomationEligibility.AI_ASSISTED_ALLOWED,
             rules_url="https://collaborators.build",
             evidence_snippet=(
-                "GitHub-issue bounties with USDC escrow released on PR merge. Platform publishes no AI-authorship policy; "
-                "maintainer review decides. Treat submissions as human-gated until a program states otherwise."
+                "GitHub-issue bounties with USDC escrow released on PR merge. Platform publishes no AI-authorship or "
+                "automation prohibition. Owner directive: dev bounties run semi-autonomous — agent prepares the fix "
+                "and PR, human reviews and approves the externally-visible submission."
             ),
             verified_at=today,
             verified_by="ownex-audit",
-            notes="PR content should be human-reviewed before submission; escrow makes payout verifiable on-chain.",
+            notes="Agent may clone/analyze/implement/prepare PR; human approves publish + bounty claim. Escrow payout verifiable on-chain.",
         ),
     ]
     # NOTE: unverified platforms need no seed — absence already classifies as
