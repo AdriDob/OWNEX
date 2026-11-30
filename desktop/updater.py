@@ -29,6 +29,16 @@ GITHUB_REPO = os.environ.get("OWNEX_UPDATE_REPO", "AdriDob/OWNEX")
 # Windows-like background polling: re-check for new releases while the app runs.
 UPDATE_CHECK_INTERVAL_SECONDS = 6 * 60 * 60
 
+# Executable names recognised inside an update bundle (current and legacy).
+EXE_CANDIDATES = (
+    "OWNEX-Desktop-Alpha.exe",
+    "OWNEX-Desktop-Alpha",
+    "CATEYE.exe",
+    "CATEYE",
+    "run.exe",
+    "run",
+)
+
 
 # Production paths resolved at import time
 def _get_data_dir() -> Path:
@@ -363,7 +373,7 @@ def apply_update(release: ReleaseInfo, downloaded_path: str) -> bool:
 
     # Find the binary inside the extracted ZIP
     extracted_exe = None
-    for candidate in ["CATEYE.exe", "CATEYE", "run.exe", "run"]:
+    for candidate in EXE_CANDIDATES:
         p = extract_dir / candidate
         if p.exists():
             extracted_exe = p
@@ -372,7 +382,7 @@ def apply_update(release: ReleaseInfo, downloaded_path: str) -> bool:
     if not extracted_exe:
         for item in extract_dir.iterdir():
             if item.is_dir():
-                for candidate in ["CATEYE.exe", "CATEYE", "run.exe", "run"]:
+                for candidate in EXE_CANDIDATES:
                     p = item / candidate
                     if p.exists():
                         extracted_exe = p
