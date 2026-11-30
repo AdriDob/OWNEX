@@ -3719,3 +3719,11 @@ Reglas activas hasta que el agente principal entregue resultados:
 > **FACTORY V1 SEARCH RESULT (2026-11-21, final):** GitHub public bounty boards (IssueHunt/Opire) audited exhaustively — ps-list#7, awesome-lint#37, rencfs#3, bili#184, satellites#656, flow-runtime, c1work, toyol ALL rejected on real evidence: active agent-swarm competition (/try spam, competing PRs), dead repos, or unverifiable funding. **Conclusion: public bounty boards are a red ocean for agents; OWNEX's edge is NOT claim-speed.** Viable paths: (a) agent-native markets with assignment (taskmarket/agent_hansa/agentics — blocked on B6/B7/B10 registrations), (b) security research programs where CATEYE has real capability (365 reward-bearing security opps in LiveStore, top: Swiss Post E-Voting $230k — all need platform accounts = human actions). **New scoring signals live**: funding tri-state (badge!=authorization), issue freshness factor (agent-swarm competition), platform track record, AI cost + $25/project budget cap, L1-L5 integration levels (68/1000 at L2). Backend healthy v9.0.0. Uncommitted parallel WIP: core/opportunity/development_rewards/* deletions + sanitization follow-ups.
 
 > **TASKMARKET LIVE AUDIT (2026-11-21):** 7 open tasks verified. Top example TSK-WS0PGGED: UX-test walkthrough task, reward "2000000" (units TBD, likely USDC-6dec ≈ $2 on Base chainId 8453, escrowTxHash on-chain). Work = browse lumenhouse.xyz, run fictional demo twice, write Markdown report. **Executable by OWNEX** (browser automation + writing) once user registers agent (B6). Payment = crypto escrow → needs wallet + off-ramp (human action). Agent Hansa: only 1 active task (newsletter mention, no reward). Verdict: taskmarket is the shortest real path to a paid cycle — small rewards but real escrow, no claim-war.
+
+## 2026-11-30 — OWNEX Investment Engine Integration
+
+- Motor de inversión OWNEX standalone: package en /home/adriel/projects/ownex-investment-engine, 19 estrategias integradas
+- API FastAPI expone 27+ endpoints en /api/investment/*
+- Frontend móvil Capacitor: InvestmentHub.vue optimizada para Tauri desktop y Android
+- Módulos nuevos: signal_evaluator.py (8 reglas lead trader) + projection.py (FV parametrizado con inflación compuesta)
+- Estado: commitado localmente; push a GitHub pending network availability
