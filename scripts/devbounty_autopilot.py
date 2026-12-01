@@ -254,6 +254,11 @@ def _collect(bid: str) -> None:
     if branch:
         r = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=repo_dir, capture_output=True, text=True, timeout=15)
         on_branch = r.stdout.strip() == branch
+    # Non-GitHub-issue sources (e.g. superteam listings) have no PR flow:
+    # success = project scaffold + submission notes exist.
+    if not job.get("githubIssueUrl"):
+        has_pr_body = (repo_dir / "SUBMISSION.md").exists() or (repo_dir / "README.md").exists()
+        on_branch = True
     if has_pr_body and on_branch:
         _set_job(bid, job_dir, status="awaiting_approval",
                  next_steps=[
