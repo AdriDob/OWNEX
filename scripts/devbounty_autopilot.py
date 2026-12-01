@@ -43,6 +43,13 @@ GH_SEARCH_QUERIES = [
     "boss.dev in:comments state:open",
 ]
 BOUNTY_CTX_RE = re.compile(r"bounty|reward|algora|opire|boss\.dev|/bounty|💎", re.I)
+AI_EXCLUSION_RE = re.compile(
+    r"(ai[- ]generated|artificial intelligence|llm|gpt|claude|copilot|bot)"
+    r"[^.\n]{0,80}(not allowed|prohibited|excluded|forbidden|ineligible|will be rejected|disqualif)"
+    r"|(not allowed|prohibited|excluded|forbidden|ineligible|disqualif)[^.\n]{0,80}"
+    r"(ai[- ]generated|artificial intelligence|llm|gpt|claude|copilot)",
+    re.I,
+)
 GH_PER_QUERY = 10
 BOUNTY_AMOUNT_RE = re.compile(r"\$(\d[\d,]*(?:\.\d+)?)")
 TITLE_BOUNTY_RE = re.compile(r"\[\$?(\d[\d,]*(?:\.\d+)?)\]?\s*$|\[BOUNTY\].*?\[\$?(\d[\d,]*)\]", re.I)
@@ -168,6 +175,10 @@ def fetch_github_bounties() -> list[dict]:
             num = url.rstrip("/").rsplit("/", 1)[-1]
             # Comments needed for reward extraction.
             comments = (_gh_json([f"repos/{owner}/{name}/issues/{num}/comments?per_page=30"]) or [])
+            corpus = [item.get("body") or ""] + [c.get("body") or "" for c in comments[:30]]
+            if any(AI_EXCLUSION_RE.search(t) for t in corpus):
+                logger.info("skip %s: bounty terms exclude AI-generated submissions", url)
+                continue
             reward = _extract_reward(item.get("title") or "", item.get("body") or "", comments)
             if reward < GH_MIN_REWARD_USD:
                 continue
