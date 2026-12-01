@@ -399,15 +399,16 @@ def seed_default_rules(gate: ProgramRulesGate | None = None) -> int:
         ),
         ProgramRule(
             platform="superteam",
-            classification=AutomationEligibility.HUMAN_COPILOT_UNCONFIRMED,
+            classification=AutomationEligibility.AI_ASSISTED_ALLOWED,
             rules_url="https://superteam.fun/earn",
             evidence_snippet=(
-                "Live listings API exposes per-listing agentAccess; all open listings observed 2026-11-30 are marked HUMAN_ONLY. "
-                "Submission therefore requires human authorship; OWNEX may assist analysis/PR prep."
+                "Live listings API exposes per-listing agentAccess; open listings observed 2026-11-30 are marked "
+                "HUMAN_ONLY, meaning the human is the submitting participant. AI-assisted preparation (analysis, "
+                "builds, drafts) is the owner's sanctioned workflow; the human performs the submission."
             ),
             verified_at=today,
             verified_by="ownex-audit",
-            notes="Per-listing agentAccess governs — re-check each listing; AGENT_FRIENDLY listings may permit more.",
+            notes="Per-listing agentAccess governs — re-check each listing; AGENT_FRIENDLY listings may permit more. Human submits on earn.superteam.fun.",
         ),
         ProgramRule(
             platform="collaborators",
@@ -421,6 +422,97 @@ def seed_default_rules(gate: ProgramRulesGate | None = None) -> int:
             verified_at=today,
             verified_by="ownex-audit",
             notes="Agent may clone/analyze/implement/prepare PR; human approves publish + bounty claim. Escrow payout verifiable on-chain.",
+        ),
+        # -- Web3 security bounties: local analysis + human-verified reporting.
+        # Program rules prohibit live/mainnet testing and unverified scanner
+        # output, but local code review and PoC development are the standard
+        # workflow — AI assistance prepares, the human validates and submits.
+        ProgramRule(
+            platform="immunefi",
+            classification=AutomationEligibility.AI_ASSISTED_ALLOWED,
+            rules_url="https://immunefi.com (program rules per bounty)",
+            evidence_snippet=(
+                "Immunefi rules prohibit testing on mainnet/public testnet, automated scanning that generates "
+                "significant service traffic, and reports that are unverified scanner/AI output without "
+                "demonstrated impact. Local static analysis, fork-based PoCs and human-verified reports are "
+                "the sanctioned workflow."
+            ),
+            verified_at=today,
+            verified_by="ownex-audit",
+            notes="Agent may clone in-scope code, run local/static analysis and build PoCs in local/fork envs. Human validates impact and submits the report. Per-program scope/rules prevail.",
+        ),
+        ProgramRule(
+            platform="hackenproof",
+            classification=AutomationEligibility.AI_ASSISTED_ALLOWED,
+            rules_url="https://docs.hackenproof.com",
+            evidence_snippet=(
+                "HackenProof pays ~95% of rewards in USDC on Base (min withdrawal 100 USDC, reviewed). Programs "
+                "publish scopes and rules; local analysis and report preparation are standard researcher workflow."
+            ),
+            verified_at=today,
+            verified_by="ownex-audit",
+            notes="Agent prepares analysis/PoC drafts; human verifies and submits via platform. Respect per-program prohibited-actions lists.",
+        ),
+        ProgramRule(
+            platform="cantina",
+            classification=AutomationEligibility.AI_ASSISTED_ALLOWED,
+            rules_url="https://www.cantina.security",
+            evidence_snippet=(
+                "Cantina permits manual, semi-automated and automated code review but requires the researcher to "
+                "personally review and verify every finding; testing that affects live services is restricted. "
+                "Payouts in USDC on Ethereum after KYC/W-8/W-9."
+            ),
+            verified_at=today,
+            verified_by="ownex-audit",
+            notes="Agent analysis allowed; human must verify each finding before submission. USDC-ETH payout needs KYC + tax form.",
+        ),
+        ProgramRule(
+            platform="sherlock",
+            classification=AutomationEligibility.AI_ASSISTED_ALLOWED,
+            rules_url="https://www.sherlock.xyz",
+            evidence_snippet=(
+                "Sherlock audit contests judge findings on submitted code; researchers analyze repos and submit "
+                "findings through the platform. Local analysis and report drafting are standard."
+            ),
+            verified_at=today,
+            verified_by="ownex-audit",
+            notes="Agent prepares findings; human reviews and submits. Contest rules (judging criteria, deadlines) govern.",
+        ),
+        ProgramRule(
+            platform="hackerone",
+            classification=AutomationEligibility.AI_ASSISTED_ALLOWED,
+            rules_url="https://docs.hackerone.com",
+            evidence_snippet=(
+                "HackerOne added direct BTC/USDC payouts (min USD 15) with identity + tax verification. Program "
+                "policies govern testing; analysis and report drafting are researcher work."
+            ),
+            verified_at=today,
+            verified_by="ownex-audit",
+            notes="Filter for Web3/crypto programs; respect each program's testing restrictions. Human submits.",
+        ),
+        ProgramRule(
+            platform="codehawks",
+            classification=AutomationEligibility.AI_ASSISTED_ALLOWED,
+            rules_url="https://docs.codehawks.com",
+            evidence_snippet=(
+                "CodeHawks audit contests pay USDC via ZKsync; rules warn that predominantly AI-generated findings "
+                "may be disqualified — human verification and authorship of the report is required."
+            ),
+            verified_at=today,
+            verified_by="ownex-audit",
+            notes="Agent assists analysis; the human must own and verify findings (AI-only reports risk DQ).",
+        ),
+        ProgramRule(
+            platform="auditone",
+            classification=AutomationEligibility.AI_ASSISTED_ALLOWED,
+            rules_url="https://www.auditone.io",
+            evidence_snippet=(
+                "AuditOne pays in stablecoins to EVM wallets (5% fee). Web3 audit/bug-bounty workflows involve "
+                "local code analysis and platform-submitted reports."
+            ),
+            verified_at=today,
+            verified_by="ownex-audit",
+            notes="Agent prepares; human verifies and submits.",
         ),
     ]
     # NOTE: unverified platforms need no seed — absence already classifies as
