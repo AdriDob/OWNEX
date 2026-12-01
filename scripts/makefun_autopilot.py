@@ -43,7 +43,7 @@ MAKEFUN_BASE = "https://make.fun"
 MIN_REWARD_USD = 10.0
 MIN_DEADLINE_HOURS = 24.0
 MAX_BUILDS_PER_DAY = 2
-MAX_CONCURRENT_BUILDS = 1
+MAX_CONCURRENT_BUILDS = 2
 BUILD_TIMEOUT_H = 3.0
 COOLDOWN_DAYS = 3
 MAX_REPO_NAME = 50
@@ -170,7 +170,7 @@ def _download_kit(slug: str, dest: Path) -> bool:
         shell=True,
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=300,
     )
     return cli.exists() or any(dest.rglob("makefun.mjs"))
 
@@ -400,6 +400,8 @@ def _in_cooldown(slug: str) -> bool:
     nb = _parse_dt(job.get("not_before"))
     if nb and _now() < nb:
         return True
+    if job.get("status") == "queued_retry":
+        return False  # queued_retry means "retry me" — only not_before gates it
     updated = _parse_dt(job.get("updated_at"))
     return bool(updated and _now() - updated < timedelta(days=COOLDOWN_DAYS))
 
@@ -439,6 +441,26 @@ def tick() -> dict:
         )
         queued_slugs.add(slug)
         summary["enqueued"] += 1
+
+    # 1b) recovery: re-enqueue orphaned queued_retry jobs (e.g. dropped by the
+    # old cooldown bug or missed while the machine was asleep)
+    if JOBS_DIR.exists():
+        for jf in JOBS_DIR.glob("*/job.json"):
+            job = _load_json(jf, {})
+            slug = job.get("slug") or jf.parent.name
+            if job.get("status") != "queued_retry" or slug in queued_slugs:
+                continue
+            queue.append(
+                {
+                    "slug": slug,
+                    "title": job.get("title"),
+                    "reward": job.get("reward"),
+                    "deadline": job.get("deadline"),
+                    "queued_at": _now().isoformat(),
+                }
+            )
+            queued_slugs.add(slug)
+            summary["enqueued"] += 1
     _save_json(QUEUE_PATH, queue)
     summary["candidates"] = len(queue)
 
@@ -469,20 +491,37 @@ def tick() -> dict:
 
     # 4) launch next build if capacity allows
     running = sum(1 for jf in JOBS_DIR.glob("*/job.json") if (_load_json(jf, {}) or {}).get("status") == "building")
-    while queue and running < MAX_CONCURRENT_BUILDS and _recent_builds_today() < MAX_BUILDS_PER_DAY:
+    builds_today = _recent_builds_today()
+    deferred = []
+    while queue and running < MAX_CONCURRENT_BUILDS:
         cand = queue.pop(0)
         slug = cand["slug"]
         if _in_cooldown(slug):
+            deferred.append(cand)  # keep for a later tick, don't drop
+            continue
+        dl = _parse_dt(cand.get("deadline"))
+        urgent = bool(dl and dl < _now() + timedelta(hours=36))
+        if builds_today >= MAX_BUILDS_PER_DAY and not urgent:
+            deferred.append(cand)  # daily cap reached; deadline-critical comps override
             continue
         job_dir = JOBS_DIR / slug
         try:
             _launch_build(slug, cand, job_dir)
             running += 1
+            builds_today += 1
             summary["launched"] += 1
             print(f"makefun autopilot: launched build for {slug} (reward=${cand.get('reward')}, deadline={str(cand.get('deadline'))[:10]})")
         except Exception as exc:  # noqa: BLE001
-            _set_job(slug, status="failed", notes=[f"launch error: {exc}"])
+            # Transient launch errors (kit download timeouts, network) get a
+            # retry in ~1h via queued_retry instead of permanent failure.
+            _set_job(
+                slug,
+                status="queued_retry",
+                not_before=(_now() + timedelta(hours=1)).isoformat(),
+                notes=[f"launch error (will retry): {exc}"],
+            )
             print(f"makefun autopilot: launch failed for {slug}: {exc}")
+    queue = deferred + queue  # cooled-down candidates stay queued for later ticks
     _save_json(QUEUE_PATH, queue)
 
     pending = _load_json(PENDING_PATH, [])
