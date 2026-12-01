@@ -149,3 +149,4 @@ graft/
 # Tauri updater signing keys — never commit the private key
 src-tauri/*.key
 *.key.priv
+*.zip
