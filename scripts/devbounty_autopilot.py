@@ -41,8 +41,16 @@ GH_SEARCH_QUERIES = [
     "opire.dev in:comments state:open",
     "algora.io in:comments state:open",
     "boss.dev in:comments state:open",
+    "polar.sh in:comments state:open",
+    "issuehunt.io in:comments state:open",
+    "onlydust in:comments state:open",
+    "gitcoin.co/bounty in:comments state:open",
+    '"BOUNTY" in:title "$" state:open',
 ]
-BOUNTY_CTX_RE = re.compile(r"bounty|reward|algora|opire|boss\.dev|/bounty|💎", re.I)
+BOUNTY_CTX_RE = re.compile(
+    r"bounty|reward|algora|opire|boss\.dev|polar\.sh|issuehunt|onlydust|gitcoin|/bounty|💎",
+    re.I,
+)
 AI_EXCLUSION_RE = re.compile(
     r"(ai[- ]generated|artificial intelligence|llm|gpt|claude|copilot|bot)"
     r"[^.\n]{0,80}(not allowed|prohibited|excluded|forbidden|ineligible|will be rejected|disqualif)"
