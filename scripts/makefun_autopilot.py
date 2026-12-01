@@ -17,11 +17,15 @@ Pending human approvals: ``~/.ownex/makefun_pending_approvals.json``.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
+import tarfile
+import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -277,6 +281,89 @@ def _ensure_license(repo_dir: Path, kit_dir: Path) -> None:
         )
 
 
+def _filter_bundle_in_window(bundle: Path, opens_at: datetime | None) -> bool:
+    """Drop session rows that predate the competition opening.
+
+    `makefun check` fails `thinking_in_window` when the bundled harness DB
+    contains sessions from before the comp opened (e.g. a pre-open build
+    attempt sharing the same repo working dir). Rebuilds keep only
+    in-window sessions and refresh manifest hashes.
+    """
+    if opens_at is None:
+        return False
+    epoch = opens_at.timestamp()
+    changed = False
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        with tarfile.open(bundle) as tf:
+            tf.extractall(root, filter="data")
+        manifest_path = root / "manifest.json"
+        manifest = _load_json(manifest_path, {})
+        sessions_meta = manifest.get("sessions") or []
+        for db in root.rglob("*.db"):
+            rel = db.relative_to(root).as_posix()
+            try:
+                con = sqlite3.connect(db)
+                tables = {r[0] for r in con.execute("select name from sqlite_master where type='table'")}
+                if "sessions" not in tables:
+                    con.close()
+                    continue
+                cols = {r[1] for r in con.execute("pragma table_info(sessions)")}
+                ts_col = "created_at" if "created_at" in cols else ("createdAt" if "createdAt" in cols else None)
+                if not ts_col:
+                    con.close()
+                    continue
+                stale = [
+                    r[0]
+                    for r in con.execute(f"select id from sessions where {ts_col} < ?", (epoch,))
+                ]
+                if not stale:
+                    con.close()
+                    continue
+                keep = con.execute("select count(*) from sessions").fetchone()[0] - len(stale)
+                if keep <= 0:
+                    con.close()
+                    continue  # never empty the bundle
+                for sid in stale:
+                    for t in ("message_nodes", "tool_call_state", "rendered_commits", "subagent_heads", "prompt_history"):
+                        if t in tables:
+                            with contextlib.suppress(Exception):
+                                con.execute(f"delete from {t} where session_id=?", (sid,))
+                    con.execute("delete from sessions where id=?", (sid,))
+                con.commit()
+                con.execute("vacuum")
+                con.close()
+                changed = True
+                # refresh manifest entry for this file
+                for meta in sessions_meta:
+                    if meta.get("path") == rel:
+                        data = db.read_bytes()
+                        meta["sha256"] = hashlib.sha256(data).hexdigest()
+                        meta["bytes"] = len(data)
+            except sqlite3.Error:
+                continue
+        if not changed:
+            return False
+        _save_json(manifest_path, manifest)
+        # rebuild tarball preserving member names
+        tmp_out = bundle.with_suffix(".tmp.tar.gz")
+        with tarfile.open(tmp_out, "w:gz") as tf:
+            for p in sorted(root.rglob("*")):
+                tf.add(p, arcname="./" + p.relative_to(root).as_posix())
+        tmp_out.replace(bundle)
+    return True
+
+
+def _comp_opens_at(slug: str) -> datetime | None:
+    try:
+        with MakeFunConnector() as conn:
+            comp = conn._client.get_competition(slug)
+        raw = comp.get("competition") if isinstance(comp.get("competition"), dict) else comp
+        return _parse_dt(raw.get("opensAt") or raw.get("opens_at") or raw.get("publishedAt"))
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _collect_build(slug: str, job: dict) -> None:
     repo_dir = Path(job["repo_dir"])
     kit_dir = Path(job["kit_dir"])
@@ -326,6 +413,8 @@ def _collect_build(slug: str, job: dict) -> None:
             str(bundle),
         )
         if b.returncode == 0 and bundle.exists():
+            with contextlib.suppress(Exception):
+                _filter_bundle_in_window(bundle, _comp_opens_at(slug))
             final = _kit_cli(
                 kit_dir,
                 "check",
