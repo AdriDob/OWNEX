@@ -675,3 +675,102 @@ POLYAWESOME_LEARNING_RESOURCES: str = "learning_resources"
 POLYMARKET_OPENSOURCE_5_PROJECTS: str = "5_open_source_projects"
 POLYMARKET_OPENSOURCE_6_PROJECTS: str = "6_open_source_projects_nov2026"
 POLYMARKET_PLATFORM_GUIDE: str = "platform_guide_nov2026"
+
+# ── StrawHatBerry / NattMohanjit Dec 2026 Advanced Polymarket Guide ────────
+# https://x.com/NattMohanjit/status/2127240735934058681
+# Polymarket advanced operation guide: from beginner to stable profitability
+# Key details that separate serious traders:
+
+ADVANCED_UNDERSTAND_PRICE_MEANING: str = "price_contains_liquidity_timevalue_emotion"
+ADVANCED_PRICE_CLOSES_SETTLEMENT: str = "price_easier_emotion_close_to_settlement"
+ADVANCED_EARLY_ENTRY_OPPORTUNITY: str = "early_entry_capture_pricing_error"
+ADVANCED_LATE_ENTRY_RISK: str = "consider_remaining_time_risk_coverage"
+ADVANCED_POSITION_SIZING: str = "max_5_10_percent_of_capital"
+ADVANCED_LONG_TERM_PROFIT: str = "rely_on_compound_not_single_hit"
+ADVANCED_BUY_IMPORTANT_SELL_MORE: str = "selling_is_more_important"
+ADVANCED_PRICE_TARGET_PROFIT_TAKING: str = "partial_profit_when_price_moves"
+ADVANCED_NEW_INFORMATION_EXIT: str = "reduce_position_when_logic_invalid"
+ADVANCED_POLYMARKET_EXIT_FLEXIBLE: str = "exit_anytime_not_hold_to_settlement"
+ADVANCED_WATCH_VOLUME_DEPTH: str = "priority_high_volume_deep_markets"
+ADVANCED_LOW_VOLUME_RISK: str = "price_easily_manipulated_small_capital"
+ADVANCED_HIGH_LIQUIDITY: str = "easier_ideal_price_execution"
+ADVANCED_ESTABLISH_INFO_ADVANTAGE: str = "information_advantage_beyond_price"
+ADVANCED_LOOK_REALTIME_SCORES: str = "real_time_scores_and_lineups"
+ADVANCED_LOOK_POLITICAL_POLLS: str = "polls_and_key_timepoints"
+ADVANCED_LOOK_CHAIN_DATA: str = "onchain_data_and_news"
+ADVANCED_PRICE_IS_RESULT: str = "information_is_cause_not_result"
+ADVANCED_WEEKLY_REVIEW: str = "weekly_30min_review"
+ADVANCED_REVIEW_LOGIC_CORRECT_BUT_LOSS: str = "logic_correct_but_result_loss"
+ADVANCED_REVIEW_EMOTIONAL_ENTRY: str = "emotional_entry"
+ADVANCED_REVIEW_DELAYED_STOP_LOSS: str = "delayed_stop_expands_loss"
+ADVANCED_CONTINUOUS_IMPROVEMENT: str = "continuous_review_faster_progress"
+ADVANCED_COPY_TRADING_ENTRY: str = "tme_PolyCop_BOT_ref_Poly123"
+ADVANCED_LAST_REMINDER: str = "polymarket_not_casino_discipline_logic_position_salary"
+
+# ── New Twitter Posts Integration (Dec 2026) ─────────────────────
+
+# Jasper BΞll Dec 2026 PM Overview
+# https://x.com/jasperbellx/status/2127748593754743264
+# Structured overview: what you need to understand to make money on PMs
+JASPER_PM_STRUCTURED_OVERVIEW: str = "structured_pm_overview"
+JASPER_PM_READING_REQUIRED: str = "must_read_before_trading"
+
+# brams PM: PM best use case for AI trading
+# https://x.com/bramsPM/status/2127575407696216520
+# Why PMs are best use case for AI trading (more compatible than crypto/stocks)
+BRAMS_PM_AI_COMPATIBLE: str = "pm_ai_compatible"
+BRAMS_PM_VS_Crypto: str = "more_compatible_than_crypto"
+BRAMS_PM_VS_Stocks: str = "more_compatible_than_stocks"
+
+# helicerat0x: $3.1M crypto bot reverse engineering
+# https://x.com/helicerat0x/status/2127501065402691652
+# Bot strategy: CLOSE TARGETS, FAR TARGETS, FAIR PRICE SELL
+HELICERAT_BOT_PROFIT: float = 3100000.0
+HELICERAT_BITCOIN_TARGET: str = "6%_away"
+HELICERAT_CLOSE_TARGET_PAYOUT: float = 56.0  # 56c average
+HELICERAT_FAR_TARGET_BUY_NO: float = 83.0  # 83c when fair is 86c
+HELICERAT_FAIR_PRICE_FORMULA: str = "binance_price * deribit_move"
+HELICERAT_STRATEGY: str = "close_fair_price_arbitrage"
+HELICERAT_FREE_TOOLS: str = "4_free_tools"
+
+# TommyP5 / 0xAkky: Airline pricing ex-employee bot
+# https://x.com/TommyP5/status/2127240189638549976
+# https://x.com/AKKY33157665/status/2127220562787172844
+# 4.2¢ → $1 daily, former airline employee
+AIRLINE_PRICING_EX_EMPLOYEE: str = "ex_airline_pricing_employee"
+BOT_4P2_TO_1: str = "4.2c_to_1_daily"
+BOT_27DAYS_MARKETS: int = 29071
+BOT_27DAYS_PNL: float = 85000.0
+BOT_27DAYS_AVG_DAY: float = 3100.0
+BOT_STRATEGY: str = "yes_no_less_than_1"
+BOT_RULE: str = "yes_no_lt_1_when_calc_shows_higher"
+AIRLINE_INSIGHT: str = "last_minute_price_volatility"
+
+# karcharodon: Copytrade bitcoin trader
+# https://x.com/kar4arodon/status/2127319791648268608
+# Copytrade $628 monthly profits from bitcoin trader
+COPYTRADE_628_MONTHLY: float = 628.0
+COPYTRADE_16K_WEEK: float = 16000.0
+COPYTRADE_1WEEK_PROFIT: float = 16000.0
+COPYTRADE_57_5_WIN_RATE: float = 0.575
+COPYTRADE_BACKTEST_GRAVIA: str = "used_graviahq_backtest"
+COPYTRADE_CAPITAL: float = 400.0
+
+# Lin-: 8 months, $39,065, 97.7% win rate
+# https://x.com/IBadirli21592/status/2127271262263427197
+ADVANCED_8MONTH_PROFIT: float = 39065.0
+ADVANCED_97_7_WIN_RATE: float = 0.977
+ADVANCED_137_WINNING: int = 137
+ADVANCED_3_LOSING: int = 3
+ADVANCED_STRATEGY: str = "wait_settlement_high_confidence"
+ADVANCED_POSITION_STYLE: str = "large_position_97-99.9c"
+ADVANCED_MAX_LOSS: float = 25.5
+ADVANCED_MONTHLY_PROFIT: str = "consistent_monthly"
+
+# LIN_STRATEGY_KEYWORDS
+LIN_NO_FOMO: str = "no_chasing_high_odds"
+LIN_WAIT_SETTLEMENT: str = "wait_until_close"
+LIN_97_TO_99_CENTS: str = "97_to_99.9_percent"
+LIN_PATIENT_STYLE: str = "patience_settlement_judgment"
+NEW_TWITTER_POSTS_DEC_2026: str = "7_posts_dec_2026"
+TWITTER_TOTAL_POSTS: int = 16  # 9 earlier + 7 new

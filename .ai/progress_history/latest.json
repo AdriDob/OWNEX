@@ -1,20 +1,22 @@
 {
   "schema": 3,
-  "ts": "2026-11-27T07:35:15.589019+00:00",
-  "commit": "00edfa13",
+  "ts": "2026-12-01T18:53:42.651525+00:00",
+  "commit": "de5bf755",
   "product_completeness": 53.3,
   "operational_readiness": 0.0,
   "revenue_pipeline_progress": 53.8,
   "revenue_validation": 53.8,
   "verified_revenue": {
-    "verified_revenue_usd": 0.0,
-    "verified_revenue_by_currency": {},
-    "verified_paid_cycles": 0,
+    "verified_revenue_usd": 200.0,
+    "verified_revenue_by_currency": {
+      "USD": 200.0
+    },
+    "verified_paid_cycles": 1,
     "paid_without_evidence": [
       "test-item-001",
       "test-evidence-integration"
     ],
-    "reward_realization_rate": null,
+    "reward_realization_rate": 1.0,
     "time_to_first_payout": null
   },
   "modules": {

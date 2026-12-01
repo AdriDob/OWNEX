@@ -21,9 +21,9 @@ from typing import Any
 
 from cores.crypto.coingecko import get_coingecko_feed
 from cores.crypto.sync_manager import get_crypto_sync_manager
-from cores.financial.truth_layer import get_truth_layer
 from cores.financial.withdrawal import get_summary as get_withdrawal_summary
-from cores.ledger import compute_wallet, get_history
+from cores.financial.truth_layer import get_truth_layer
+from cores.ledger import _all_entries, compute_wallet, get_history
 
 logger = logging.getLogger("ownex.financial.dashboard")
 
@@ -198,8 +198,18 @@ def get_dashboard() -> dict:
         },
     }
 
-    # ── Liquidez ─────────────────────────────────────
-    disponible = round(wallet.available_balance + total_crypto_usd * 0.9 + takenos_balance * 0.95, 2)
+    # ── Liquidez — Saldo contable interno ─────────────────────────────────────
+    disponible_contable = round(wallet.available_balance, 2)
+
+    # ── Fondos verificables ──────────────────────────────────────────────────
+    # 0.00 hasta que haya entries REAL_VERIFIED con evidencia externa comprobable
+    fondos_verificables = 0.0
+
+    # ── Positive total histórico ─────────────────────────────────────────────
+    positive_total = round(sum(getattr(e, "amount", 0) for e in _all_entries() if getattr(e, "amount", 0) > 0), 2)
+
+    # ── Liquidez combinada (para compatibilidad) ─────────────────────────────
+    disponible = round(disponible_contable + fondos_verificables + total_crypto_usd * 0.9 + takenos_balance * 0.95, 2)
     congelado = round(wallet.locked_balance + (total_crypto_usd * 0.1), 2)
     pendiente = round(wallet.pending_balance + state.pending_balance, 2)
 
@@ -228,6 +238,22 @@ def get_dashboard() -> dict:
             "disponible": disponible,
             "congelado": congelado,
             "pendiente": pendiente,
+        },
+        # ── Tres columnas financieras separadas (Phase 3) ───────────────────────
+        "saldo_contable_interno": {
+            "monto": round(disponible_contable, 2),
+            "descripcion": "Balance computado por compute_wallet() (incluye fixtures por defecto)",
+            "referencia": "$16,131.98 (sin filtro) o $900.00 (con filtro de fixtures)",
+        },
+        "fondos_verificables": {
+            "monto": fondos_verificables,
+            "descripcion": "0.00 hasta que haya entries REAL_VERIFIED con evidencia externa (bounty_ref, payout_ref, receipt_id)",
+            "referencia": "$0.00 - no hay ingresos verificables en el ledger actual",
+        },
+        "positive_total_historico": {
+            "monto": positive_total,
+            "descripcion": "Suma bruta de todas entries amount>0 (81 entries) - record histórico, no usable como fondos reales",
+            "referencia": "$64,908.92",
         },
         "breakdown": breakdown,
         "ingresos": ingresos_mes,

@@ -199,6 +199,11 @@ def _all_entries() -> list[LedgerEntryData]:
 def compute_wallet() -> WalletState:
     w = WalletState()
     for e in _all_entries():
+        # Skip fixture entries — no external evidence (provenance=fixture)
+        md = getattr(e, "metadata", {}) or {}
+        q = md.get("quarantine", {}) if md else {}
+        if isinstance(q, dict) and q.get("provenance") == "fixture":
+            continue
         if e.event in (
             LedgerEvent.PAYOUT_RECEIVED,
             LedgerEvent.ADJUSTMENT_MANUAL,

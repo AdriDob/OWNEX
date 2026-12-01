@@ -349,7 +349,8 @@ def _filter_bundle_in_window(bundle: Path, opens_at: datetime | None) -> bool:
         tmp_out = bundle.with_suffix(".tmp.tar.gz")
         with tarfile.open(tmp_out, "w:gz") as tf:
             for p in sorted(root.rglob("*")):
-                tf.add(p, arcname="./" + p.relative_to(root).as_posix())
+                if p.is_file():
+                    tf.add(p, arcname="./" + p.relative_to(root).as_posix())
         tmp_out.replace(bundle)
     return True
 

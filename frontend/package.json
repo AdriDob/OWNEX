@@ -51,5 +51,16 @@
     "vite": "^6.3.5",
     "vitest": "^4.1.12",
     "vue-tsc": "^3.3.14"
+  },
+  "overrides": {
+    "editorconfig": {
+      "minimatch": "10.0.0"
+    },
+    "glob": {
+      "minimatch": "10.0.0"
+    }
+  },
+  "resolutions": {
+    "minimatch": "10.0.0"
   }
 }
