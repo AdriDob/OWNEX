@@ -414,6 +414,12 @@ def _collect_build(slug: str, job: dict) -> None:
             "none",
             "--instructions",
             "none",
+            "--prompt-file",
+            str(repo_dir.parent / "prompt.txt"),
+            "--prompt-origin",
+            "other",
+            "--prompt-via",
+            "OWNEX makefun autopilot devin session",
             "--out",
             str(bundle),
         )
