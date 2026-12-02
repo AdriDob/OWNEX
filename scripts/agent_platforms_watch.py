@@ -7,6 +7,7 @@ State: ~/.ownex/agent_platforms/watch_state.json
 """
 
 import json
+import re
 import sys
 import urllib.request
 from datetime import UTC, datetime
@@ -20,6 +21,12 @@ PLATFORMS = {
     "stratly": "https://stratly.us/v1/bounties",
     "omniology": "https://omniology-engine.fly.dev/v1/contests/active?track=ALL",
 }
+SUPERTEAM_URL = "https://earn.superteam.fun/api/listings?take=500"
+# Content/social bounties have hundreds of submissions — negative EV, skip.
+CONTENT_RE = re.compile(
+    r"content|thread|video|writing|animation|tweet|x post|cover|article|meme|review",
+    re.I,
+)
 
 
 def _get(url: str, timeout: int = 15) -> dict | list | None:
@@ -50,6 +57,30 @@ def _omniology_open() -> list[dict]:
     return [c for c in cs if isinstance(c, dict)]
 
 
+def _superteam_open() -> list[dict]:
+    """Open Superteam Earn listings, filtered to non-content work."""
+    data = _get(SUPERTEAM_URL)
+    if not isinstance(data, list):
+        return []
+    out = []
+    for x in data:
+        if x.get("status") != "OPEN":
+            continue
+        title = x.get("title") or ""
+        if CONTENT_RE.search(title):
+            continue
+        try:
+            if float(x.get("rewardAmount") or 0) < 100:
+                continue
+        except (TypeError, ValueError):
+            continue
+        subs = (x.get("_count") or {}).get("Submission", "?")
+        x["reward"] = f"{x.get('rewardAmount')} {x.get('token') or ''} ({subs} subs)"
+        x["title"] = f"{title} — {x.get('sponsor', {}).get('name', '')}"
+        out.append(x)
+    return out
+
+
 def _load_state() -> dict:
     if STATE_PATH.exists():
         try:
@@ -74,7 +105,11 @@ def main() -> int:
     now = datetime.now(UTC).isoformat()
     new_items = []
 
-    for platform, fetch in (("stratly", _stratly_open), ("omniology", _omniology_open)):
+    for platform, fetch in (
+        ("stratly", _stratly_open),
+        ("omniology", _omniology_open),
+        ("superteam", _superteam_open),
+    ):
         items = fetch()
         ids = {_key(b) for b in items if _key(b)}
         prev = set(seen.get(platform, []))

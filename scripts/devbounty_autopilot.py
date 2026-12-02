@@ -37,6 +37,7 @@ DEVIN_BIN = "/home/adriel/.local/bin/devin"
 MAX_ACTIVE = 1
 MIN_REWARD_USD = 20.0
 GH_MIN_REWARD_USD = 30.0
+GH_MAX_REWARD_USD = 50_000.0
 GH_SEARCH_QUERIES = [
     "opire.dev in:comments state:open",
     "algora.io in:comments state:open",
@@ -51,6 +52,16 @@ BOUNTY_CTX_RE = re.compile(
     r"bounty|reward|algora|opire|boss\.dev|polar\.sh|issuehunt|onlydust|gitcoin|/bounty|💎",
     re.I,
 )
+# Someone else already took it: claim commands or "working on this" signals.
+# Platform bots post the instructions (/attempt, /claim) — only human comments count.
+CLAIM_RE = re.compile(
+    r"/(attempt|claim)\s+#?\d*\b"
+    r"|\b(i(?:'m| am)\s+(?:working on|taking|claiming)|claimed by|already claimed"
+    r"|submitted\s+(?:a\s+)?pr|pr\s+submitted)\b",
+    re.I,
+)
+AWARDED_RE = re.compile(r"has been awarded|bounty (?:of|for).{0,40}paid|rewarded.{0,30}bounty", re.I)
+BOT_USER_RE = re.compile(r"\[bot\]$|algora|opire|boss\.dev|polar|onlydust|gitcoin", re.I)
 AI_EXCLUSION_RE = re.compile(
     r"(ai[- ]generated|artificial intelligence|llm|gpt|claude|copilot|bot)"
     r"[^.\n]{0,80}(not allowed|prohibited|excluded|forbidden|ineligible|will be rejected|disqualif)"
@@ -148,17 +159,26 @@ def _extract_reward(title: str, body: str, comments: list[dict]) -> float:
     m = TITLE_BOUNTY_RE.search(title or "")
     if m:
         try:
-            return float((m.group(1) or m.group(2)).replace(",", ""))
+            amt = float((m.group(1) or m.group(2)).replace(",", ""))
+            if GH_MIN_REWARD_USD <= amt <= GH_MAX_REWARD_USD:
+                return amt
         except (TypeError, ValueError):
             pass
     # Comments carry the bounty commands (/bounty $X, opire/algora badges).
+    # Only count amounts on lines that mention the bounty itself — otherwise
+    # fundraising goals and TVL figures get picked up as rewards.
     texts = [c.get("body") or "" for c in comments[:30] if BOUNTY_CTX_RE.search(c.get("body") or "")]
     if BOUNTY_CTX_RE.search(body or ""):
         texts.append(body or "")
     best = 0.0
     for t in texts:
-        for mm in BOUNTY_AMOUNT_RE.finditer(t):
-            best = max(best, float(mm.group(1).replace(",", "")))
+        for line in t.splitlines():
+            if not BOUNTY_CTX_RE.search(line):
+                continue
+            for mm in BOUNTY_AMOUNT_RE.finditer(line):
+                amt = float(mm.group(1).replace(",", ""))
+                if GH_MIN_REWARD_USD <= amt <= GH_MAX_REWARD_USD:
+                    best = max(best, amt)
     return best
 
 
@@ -186,6 +206,23 @@ def fetch_github_bounties() -> list[dict]:
             corpus = [item.get("body") or ""] + [c.get("body") or "" for c in comments[:30]]
             if any(AI_EXCLUSION_RE.search(t) for t in corpus):
                 logger.info("skip %s: bounty terms exclude AI-generated submissions", url)
+                continue
+            # Skip bounties already claimed, attempted or paid out.
+            human_comments = [
+                c for c in comments[:30]
+                if not BOT_USER_RE.search((c.get("user") or {}).get("login") or "")
+            ]
+            human_text = "\n".join(c.get("body") or "" for c in human_comments)
+            all_text = "\n".join(c.get("body") or "" for c in comments[:30])
+            if AWARDED_RE.search(all_text):
+                logger.info("skip %s: bounty already awarded/paid", url)
+                continue
+            if CLAIM_RE.search(human_text):
+                logger.info("skip %s: bounty already claimed/attempted", url)
+                continue
+            # Skip if a PR already references this issue (someone submitted).
+            if re.findall(r"github\.com/[\w.-]+/[\w.-]+/pull/\d+", all_text):
+                logger.info("skip %s: PR already linked in thread", url)
                 continue
             reward = _extract_reward(item.get("title") or "", item.get("body") or "", comments)
             if reward < GH_MIN_REWARD_USD:

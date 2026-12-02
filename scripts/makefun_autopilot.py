@@ -72,6 +72,10 @@ Steps:
 1. Read {kit_dir}/RULES.txt COMPLETELY — every gate is exact (board schema, dashboard source <64KB, no URLs, screenshot sizes/dimensions, dossier.json byte-exact via buildDossier).
 2. Inspect {kit_dir}/input/snapshot.json and {kit_dir}/starter/ for the required entry shape.
 3. Implement the entry in {repo_dir}: the required model/board per RULES.txt, dashboard/ (index.html + app.css + app.js, total source <64KB), main.ts entrypoint that produces board.json + dossier.json (use the kit's buildDossier), and screenshots/ (3-4 JPEGs, each 300-350KB, 1440x>=800px — take REAL screenshots of your dashboard with headless chromium; playwright browsers are under ~/.cache/ms-playwright).
+   TRANSCRIPT RULES (the submission check enforces these — violations fail the entry):
+   - Create and modify every entry file with your file write/edit tools IN THIS SESSION. Files copied from elsewhere or written before this session do not count as authored.
+   - Build each non-trivial file through MULTIPLE write/edit passes (draft, then refine), not a single giant write — the check wants each file's final content to come from 2+ messages.
+   - If RULES.txt or the kit requires a packed/compressed entrypoint (e.g. `makefun compress`), the packed bytes must be produced by running the kit's compress command in THIS session AFTER your last edit to its source file — never write packed/binary bytes directly, and never copy a pre-packed file from another directory.
 4. Add .makefun/owner.json containing {{"wallet": "H7RA5LDFSCaqbRWW1aXDMEGvVUahdqAA9n9DLvdMymDM"}}, copy the starter's LICENSE file verbatim to the repo ROOT as LICENSE (the license_osi gate requires a root LICENSE*/COPYING file with an SPDX-License-Identifier line), and write a README.md.
 5. Iterate until: cd {kit_dir} && {node} cli/makefun.mjs check --repo {repo_dir} --worktree shows 0 failed rows (the transcripts_present row may fail locally — ignore only that one).
 6. git add -A && git commit. Report the commit sha.
