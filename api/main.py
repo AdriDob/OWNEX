@@ -87,6 +87,7 @@ from api.routers import (
     intelligence,
     investigations,
     investment,
+    investments,  # OWNEX Investment Engine (standalone package)
     knowledge_bridge,
     license,
     life,
@@ -679,6 +680,7 @@ from cores.api.routers import router as core_router  # noqa: E402
 
 app.include_router(core_router)
 app.include_router(investment.router)
+app.include_router(investments.router)  # OWNEX Investment Engine (standalone package)
 _reg_inv_caps()
 from core.app_registry import get_app_registry  # noqa: E402
 

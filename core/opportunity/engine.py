@@ -89,6 +89,7 @@ class Opportunity:
     metadata: dict[str, Any] = field(default_factory=dict)
     metrics: OpportunityMetrics = field(default_factory=OpportunityMetrics)
     discovered_at: datetime = field(default_factory=datetime.utcnow)
+    status: str = "discovered"
     decision: DecisionMode = DecisionMode.EXPLANATORY
     preparation_status: PreparationStatus = PreparationStatus.PENDING
     preparation_artifacts: dict[str, Any] = field(default_factory=dict)
@@ -97,6 +98,21 @@ class Opportunity:
     @property
     def score(self) -> float:
         return self.metrics.opportunity_score
+
+    def transition_status(self, new_status: str) -> bool:
+        """Transition opportunity status."""
+        valid_transitions = {
+            ("discovered", "verified"): True,
+            ("verified", "active"): True,
+            ("discovered", "rejected"): True,
+            ("verified", "rejected"): True,
+            ("active", "rejected"): True,
+        }
+        key = (self.status, new_status)
+        if key in valid_transitions:
+            self.status = new_status
+            return True
+        return False
 
     def to_decision_dict(self) -> dict[str, Any]:
         return {
@@ -280,6 +296,7 @@ class EnhancedOpportunity:
 
     # Lifecycle
     discovered_at: datetime = field(default_factory=datetime.utcnow)
+    status: str = "discovered"
     decision: str = "explanatory"
     preparation_status: str = "pending"
     preparation_artifacts: dict = field(default_factory=dict)
