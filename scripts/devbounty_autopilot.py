@@ -239,6 +239,60 @@ def fetch_github_bounties() -> list[dict]:
     return out
 
 
+# Repos that exist to host bounties — every open issue is a candidate task.
+GH_BOUNTY_REPOS = [
+    "warpspeedopen-source/warpspeed-bounties",
+    "claude-builders-bounty/claude-builders-bounty",
+    "AstralDeep/AstralDeep",
+    "AstralDeep/AstralPlane",
+    "IES-BoilerRoom/asyncpg-savepoint-harness",
+    "IES-BoilerRoom/Furnace",
+    "IES-BoilerRoom/protocol-conformance-relay",
+    "IES-BoilerRoom/mcp-sse-frame-conformance",
+    "WholeTroutMedia/agent-conformance-quarantine",
+    "WholeTroutMedia/protocol-conformance-relay",
+    "PhanKhoa95/oss-bot-trap-benchmark",
+    "relayhop/sn-monetization-runtime",
+    "zhangjiayang6835-cyber/bounty-plaza",
+]
+
+
+def fetch_bounty_repo_issues() -> list[dict]:
+    """Open issues in dedicated bounty repos — each issue is a funded task."""
+    out: list[dict] = []
+    for repo in GH_BOUNTY_REPOS:
+        owner, name = repo.split("/", 1)
+        items = _gh_json(
+            [f"repos/{owner}/{name}/issues?state=open&per_page=30"]
+        ) or []
+        for item in items:
+            if "pull_request" in item:
+                continue
+            url = item.get("html_url") or ""
+            num = url.rstrip("/").rsplit("/", 1)[-1]
+            body = item.get("body") or ""
+            title = item.get("title") or ""
+            corpus = title + "\n" + body[:4000]
+            if AI_EXCLUSION_RE.search(corpus):
+                continue
+            # Light claim check on title+body only (comment fetch per issue is costly).
+            if CLAIM_RE.search(corpus):
+                continue
+            reward = _extract_reward(title, body, [])
+            if reward < GH_MIN_REWARD_USD or reward > GH_MAX_REWARD_USD:
+                continue
+            out.append({
+                "id": f"gh-{owner}-{name}-{num}",
+                "title": title,
+                "githubIssueUrl": url,
+                "githubRepoOwner": owner,
+                "githubRepoName": name,
+                "bountyAmount": str(int(reward)) if reward == int(reward) else str(reward),
+                "_reward": reward,
+            })
+    return out
+
+
 def _launch(b: dict) -> dict:
     bid = str(b["id"])
     title = str(b.get("title") or bid)
@@ -331,7 +385,7 @@ def tick(dry_run: bool = False) -> dict:
     if _active_builds() >= MAX_ACTIVE:
         return stats
     seen = _seen_ids()
-    sources = fetch_bounties() + fetch_github_bounties()
+    sources = fetch_bounties() + fetch_github_bounties() + fetch_bounty_repo_issues()
     sources.sort(key=lambda b: -b.get("_reward", 0))
     for b in sources:
         bid = str(b["id"])
