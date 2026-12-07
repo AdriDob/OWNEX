@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
-    "@capacitor/cli": "^8.6.3",
+    "@capacitor/cli": "^9.0.0",
     "@capacitor/core": "^8.6.3",
     "@lucide/vue": "^1.22.0",
     "@supabase/supabase-js": "^2.39.0",
