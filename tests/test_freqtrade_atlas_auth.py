@@ -137,3 +137,22 @@ def test_connector_reads_daily_weekly_realized_pnl_and_can_stop_trader(monkeypat
         assert any(path == "/stop" for path, _ in fake_client.login_calls)
 
     asyncio.run(scenario())
+
+
+
+def test_connector_refuses_plain_http_to_non_loopback_host(monkeypatch: Any) -> None:
+    connector = connector_module.FreqtradeConnector()
+    monkeypatch.setattr(connector_module, "FREQTRADE_URL", "http://remote.example:8091/api/v1")
+
+    assert asyncio.run(connector.connect()) is False
+    assert connector._client is None
+
+
+def test_connector_allows_loopback_http_and_remote_https() -> None:
+    safe = connector_module.FreqtradeConnector()
+    assert safe._api_url_has_safe_transport("http://127.0.0.1:8091/api/v1")
+    assert safe._api_url_has_safe_transport("http://[::1]:8091/api/v1")
+    assert safe._api_url_has_safe_transport("https://freqtrade.example.com/api/v1")
+    assert not safe._api_url_has_safe_transport("http://freqtrade.example.com/api/v1")
+    assert not safe._api_url_has_safe_transport("ftp://127.0.0.1/api/v1")
+    assert not safe._api_url_has_safe_transport("http://user:pass@localhost:8091/api/v1")
