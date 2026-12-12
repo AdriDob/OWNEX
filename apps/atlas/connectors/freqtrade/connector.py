@@ -239,15 +239,25 @@ class FreqtradeConnector(AtlasConnector):
         return response
 
     async def get_profit_windows(self) -> dict[str, dict[str, float]] | None:
-        """Return current realized daily and weekly PnL from Freqtrade.
-
-        Freqtrade's daily/weekly endpoints report closed-trade PnL only.
-        Open/unrealized PnL remains protected by per-trade stoploss and
-        MaxDrawdown's closed-trade protection, not by this period monitor.
-        """
+        """Return realized daily/weekly PnL plus the current open-trade PnL."""
         if self._client is None:
             return None
         try:
+            open_response = await self._authenticated_get("/status")
+            if open_response is None or open_response.status_code != 200:
+                return None
+            open_trades = open_response.json()
+            if not isinstance(open_trades, list):
+                return None
+            unrealized_profit = 0.0
+            for trade in open_trades:
+                if not isinstance(trade, dict):
+                    return None
+                profit_abs = float(trade["profit_abs"])
+                if not math.isfinite(profit_abs):
+                    return None
+                unrealized_profit += profit_abs
+
             output: dict[str, dict[str, float]] = {}
             for period, endpoint in (("daily", "/daily"), ("weekly", "/weekly")):
                 response = await self._authenticated_get(endpoint, params={"timescale": 1})
@@ -257,26 +267,26 @@ class FreqtradeConnector(AtlasConnector):
                 if not isinstance(records, list) or not records or not isinstance(records[0], dict):
                     return None
                 record = records[0]
-                profit = float(record["abs_profit"])
+                realized_profit = float(record["abs_profit"])
                 starting_balance = float(record["starting_balance"])
-                relative_raw = record.get("rel_profit")
-                relative_profit = (
-                    float(relative_raw)
-                    if relative_raw is not None
-                    else (profit / starting_balance if starting_balance > 0 else float("nan"))
-                )
-                if (
-                    not all(math.isfinite(value) for value in (profit, starting_balance, relative_profit))
-                    or starting_balance <= 0
+                if starting_balance <= 0:
+                    return None
+                period_profit = realized_profit + unrealized_profit
+                relative_profit = period_profit / starting_balance
+                if not all(
+                    math.isfinite(value)
+                    for value in (realized_profit, unrealized_profit, starting_balance, relative_profit)
                 ):
                     return None
                 output[period] = {
-                    "abs_profit": profit,
+                    "realized_abs_profit": realized_profit,
+                    "open_unrealized_abs_profit": unrealized_profit,
+                    "abs_profit": period_profit,
                     "starting_balance": starting_balance,
                     "rel_profit": relative_profit,
                 }
             return output
-        except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
+        except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError, ZeroDivisionError):
             return None
 
     async def stop_new_entries(self) -> bool:
