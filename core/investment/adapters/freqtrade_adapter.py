@@ -328,11 +328,20 @@ class FreqtradeAdapter:
             return {"error": str(e)}
 
     def _read_risk_lock(self) -> dict[str, Any] | None:
+        if not self._risk_lock_file.exists():
+            return None
         try:
             payload = json.loads(self._risk_lock_file.read_text(encoding="utf-8"))
-            return payload if isinstance(payload, dict) else None
+            if isinstance(payload, dict) and payload.get("locked") is True:
+                return payload
         except (OSError, json.JSONDecodeError):
-            return None
+            pass
+        # A present but unreadable/invalid lock must never silently unlock trading.
+        return {
+            "locked": True,
+            "reason": "risk_lock_state_unreadable",
+            "requires_human_reset": True,
+        }
 
     def _write_risk_lock(self, reason: str, metrics: dict[str, Any] | None = None) -> None:
         payload = {
@@ -617,6 +626,15 @@ class FreqtradeAdapter:
 
         state = self._read_process_state()
         if state is None:
+            if self._pid_file.exists():
+                return {
+                    "running": True,
+                    "pid": None,
+                    "recovered": False,
+                    "managed": False,
+                    "error": "pid_state_unreadable_or_mismatched",
+                    **lock_fields,
+                }
             return {"running": False, "pid": None, **lock_fields}
         pid = int(state["pid"])
         if not self._pid_exists(pid):
