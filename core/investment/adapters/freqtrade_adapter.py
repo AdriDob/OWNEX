@@ -364,7 +364,7 @@ class FreqtradeAdapter:
         return True
 
     async def _risk_supervisor_loop(self, process_key: str) -> None:
-        """Monitor realized daily/weekly PnL and latch a graceful Freqtrade stop."""
+        """Monitor realized daily/weekly PnL and latch a graceful Freqtrade stop-entry lock."""
         from apps.atlas.connectors.freqtrade.connector import FreqtradeConnector
 
         connector = FreqtradeConnector()
@@ -401,13 +401,13 @@ class FreqtradeAdapter:
                                 "weekly_limit_pct": 0.03,
                             },
                         )
-                        stopped = await connector.stop_trader()
+                        stopped = await connector.stop_new_entries()
                         if not stopped:
                             # API stop failed; terminate only the PID whose identity
                             # is verified by the persisted PID record.
                             await self.stop_bot()
                         logger.critical(
-                            "OWNEX FreqAI risk lock triggered: %s; manual reset required",
+                            "OWNEX FreqAI risk lock triggered: %s; new entries blocked; manual reset required",
                             decision.reason,
                         )
                         return
@@ -425,10 +425,10 @@ class FreqtradeAdapter:
                             "risk_monitor_unavailable",
                             {"consecutive_failures": consecutive_failures},
                         )
-                        stopped = await connector.stop_trader()
+                        stopped = await connector.stop_new_entries()
                         if not stopped:
                             await self.stop_bot()
-                        logger.critical("FreqAI stopped because its risk monitor became unavailable")
+                        logger.critical("FreqAI new entries locked because its risk monitor became unavailable")
                         return
 
                 await asyncio.sleep(_RISK_POLL_INTERVAL_SECONDS)
