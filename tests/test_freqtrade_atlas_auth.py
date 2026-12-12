@@ -36,6 +36,8 @@ class FakeFreqtradeClient:
         if path == "/token/refresh":
             assert headers == {"Authorization": "Bearer refresh-test"}
             return FakeResponse(200, {"access_token": "access-refreshed"})
+        if path == "/stop":
+            return FakeResponse(200, {"status": "stopping trader"})
         return FakeResponse(404, {})
 
     async def get(self, path: str, **kwargs: Any) -> FakeResponse:
@@ -45,6 +47,14 @@ class FakeFreqtradeClient:
         if path == "/trades":
             assert self.headers.get("Authorization") == "Bearer access-test"
             return FakeResponse(200, {"trades": []})
+        if path == "/daily":
+            return FakeResponse(200, {
+                "data": [{"abs_profit": -0.2, "starting_balance": 25.0, "rel_profit": -0.008}]
+            })
+        if path == "/weekly":
+            return FakeResponse(200, {
+                "data": [{"abs_profit": -0.3, "starting_balance": 25.0, "rel_profit": -0.012}]
+            })
         return FakeResponse(404, {})
 
     async def aclose(self) -> None:
@@ -106,3 +116,24 @@ def test_connector_fails_closed_when_api_credentials_are_missing(monkeypatch: An
     monkeypatch.setattr(connector, "_read_api_credentials", lambda: None)
 
     assert asyncio.run(connector._ensure_authenticated()) is False
+
+
+
+def test_connector_reads_daily_weekly_realized_pnl_and_can_stop_trader(monkeypatch: Any) -> None:
+    connector = connector_module.FreqtradeConnector()
+    fake_client = FakeFreqtradeClient()
+    connector._client = fake_client  # type: ignore[assignment]
+    monkeypatch.setattr(connector, "_read_api_credentials", lambda: ("ownex-user", "secret"))
+
+    async def scenario() -> None:
+        windows = await connector.get_profit_windows()
+        assert windows is not None
+        assert windows["daily"]["rel_profit"] == -0.008
+        assert windows["weekly"]["rel_profit"] == -0.012
+        stopped = await connector.stop_trader()
+        assert stopped is True
+        assert any(path == "/daily" for path, _ in fake_client.get_calls)
+        assert any(path == "/weekly" for path, _ in fake_client.get_calls)
+        assert any(path == "/stop" for path, _ in fake_client.login_calls)
+
+    asyncio.run(scenario())
