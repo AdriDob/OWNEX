@@ -14,6 +14,43 @@ from typing import Any
 DEFAULT_PAPER_CAPITAL_USDT = 25.0
 DEFAULT_MAX_STAKE_USDT = 10.0
 
+# 5-minute candles: 288/day, 2,016/week, 8,640/30 days.
+# MaxDrawdown evaluates closed trades; these protections lock new entries.
+DEFAULT_PAPER_PROTECTIONS: list[dict[str, Any]] = [
+    {
+        "method": "StoplossGuard",
+        "lookback_period_candles": 48,
+        "trade_limit": 2,
+        "stop_duration_candles": 48,
+        "required_profit": 0.0,
+        "only_per_pair": False,
+    },
+    {
+        "method": "MaxDrawdown",
+        "calculation_mode": "equity",
+        "lookback_period_candles": 288,
+        "trade_limit": 1,
+        "stop_duration_candles": 288,
+        "max_allowed_drawdown": 0.015,
+    },
+    {
+        "method": "MaxDrawdown",
+        "calculation_mode": "equity",
+        "lookback_period_candles": 2016,
+        "trade_limit": 1,
+        "stop_duration_candles": 2016,
+        "max_allowed_drawdown": 0.03,
+    },
+    {
+        "method": "MaxDrawdown",
+        "calculation_mode": "equity",
+        "lookback_period_candles": 8640,
+        "trade_limit": 1,
+        "stop_duration_candles": 8640,
+        "max_allowed_drawdown": 0.08,
+    },
+]
+
 
 def _deep_merge(target: dict[str, Any], source: dict[str, Any]) -> dict[str, Any]:
     for key, value in source.items():
@@ -152,6 +189,8 @@ def build_freqtrade_config(
             config["exchange"][field] = {}
         config["exchange"][field]["enableRateLimit"] = True
     config["pairlists"] = [{"method": "StaticPairList"}]
+    # Safety policy is immutable for the paper pilot; caller overrides cannot disable it.
+    config["protections"] = deepcopy(DEFAULT_PAPER_PROTECTIONS)
 
     config["freqai"] = config.get("freqai")
     if not isinstance(config["freqai"], dict):
