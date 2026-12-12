@@ -9,6 +9,8 @@ Kept for backward compatibility and test suites.
 from __future__ import annotations
 
 import logging
+import shutil
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -745,3 +747,60 @@ async def run_backtest(body: BacktestRequest) -> dict[str, Any]:
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+# ─── OWNEX FreqAI pilot (paper-only) ─────────────────────────────────────────
+
+
+@router.get("/freqai/status")
+async def freqai_status() -> dict[str, Any]:
+    """Report FreqAI readiness without exposing local credentials or secrets."""
+    from core.investment.adapters.freqtrade_adapter import FreqtradeAdapter
+
+    adapter = FreqtradeAdapter()
+    strategy_path = (
+        Path(__file__).resolve().parents[2]
+        / "core"
+        / "investment"
+        / "freqtrade_user_data"
+        / "strategies"
+        / "OwnexFreqAIStrategy.py"
+    )
+    return {
+        "success": True,
+        "mode": "PAPER_ONLY",
+        "live_trading_enabled": False,
+        "freqtrade_available": shutil.which("freqtrade") is not None,
+        "config_initialized": adapter._config_file.is_file(),
+        "strategy_available": strategy_path.is_file(),
+        "strategy": "OwnexFreqAIStrategy",
+        "model": "LightGBMRegressor",
+        "paper_capital_usdt_default": 25.0,
+        "maximum_stake_usdt": 10.0,
+        "exchange": "binance",
+        "market": "BTC/USDT",
+    }
+
+
+@router.post("/freqai/initialize")
+async def freqai_initialize() -> dict[str, Any]:
+    """Create/repair the paper-only Freqtrade config and install the OWNEX strategy."""
+    from core.investment.adapters.freqtrade_adapter import FreqtradeAdapter
+
+    adapter = FreqtradeAdapter()
+    success = await adapter.initialize()
+    if not success:
+        raise HTTPException(status_code=500, detail="FreqAI paper initialization failed; inspect OWNEX logs")
+    return {"success": True, "mode": "PAPER_ONLY", "strategy": "OwnexFreqAIStrategy", "model": "LightGBMRegressor"}
+
+
+@router.post("/freqai/paper/start")
+async def freqai_paper_start() -> dict[str, Any]:
+    """Start paper trading only. This route has no live-order option."""
+    from core.investment.adapters.freqtrade_adapter import FreqtradeAdapter
+
+    adapter = FreqtradeAdapter()
+    result = await adapter.start_bot("OwnexFreqAIStrategy", dry_run=True)
+    if not result.get("success"):
+        raise HTTPException(status_code=503, detail=result.get("error", "FreqAI paper bot could not start"))
+    return result

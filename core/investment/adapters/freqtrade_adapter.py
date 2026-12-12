@@ -8,10 +8,14 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
 from core.investment._paths import adapter_dir
+from core.investment.freqai.config import build_freqtrade_config
 
 logger = logging.getLogger("orion.investment.freqtrade")
 
@@ -46,89 +50,70 @@ class FreqtradeAdapter:
         self._data_dir.mkdir(parents=True, exist_ok=True)
 
     def _get_default_config(self) -> dict[str, Any]:
-        """Generate default Freqtrade configuration."""
-        return {
-            "stake_currency": "USDT",
-            "stake_amount": 100,
-            "tradable_balance_ratio": 0.99,
-            "fiat_display_currency": "USD",
-            "dry_run": True,
-            "dry_run_wallet": 1000,
-            "cancel_open_orders_on_exit": False,
-            "unfilledtimeout": {
-                "entry": 10,
-                "exit": 30,
-                "unit": "minutes",
-            },
-            "entry_pricing": {
-                "price_side": "same",
-                "use_order_book": True,
-                "order_book_top": 1,
-                "price_last_balance": 0.0,
-                "check_depth_of_market": {
-                    "enabled": False,
-                    "bids_to_ask_delta": 1,
-                },
-            },
-            "exit_pricing": {
-                "price_side": "same",
-                "use_order_book": True,
-                "order_book_top": 1,
-            },
-            "exchange": {
-                "name": "binance",
-                "key": "${BINANCE_API_KEY}",
-                "secret": "${BINANCE_API_SECRET}",
-                "ccxt_config": {"enableRateLimit": True},
-                "ccxt_async_config": {"enableRateLimit": True},
-                "pair_whitelist": [
-                    "BTC/USDT",
-                    "ETH/USDT",
-                    "BNB/USDT",
-                    "SOL/USDT",
-                ],
-                "pair_blacklist": [],
-            },
-            "pairlists": [
-                {"method": "StaticPairList"},
-            ],
-            "telegram": {
-                "enabled": False,
-            },
-            "api_server": {
-                "enabled": True,
-                "listen_ip_address": "127.0.0.1",
-                "listen_port": 8080,
-                "verbosity": "error",
-                "enable_openapi": False,
-                "jwt_secret_key": "somethingrandom",
-            },
-            "bot_name": "ownex-freqtrade",
-            "initial_state": "running",
-            "force_entry_enable": False,
-            "internals": {
-                "process_throttle_secs": 5,
-            },
-        }
+        """Return the immutable Spot/paper pilot config with FreqAI enabled."""
+        return build_freqtrade_config(
+            overrides=self._config.get("overrides", {}),
+            paper_capital_usdt=self._config.get("paper_capital_usdt", 25.0),
+            max_stake_usdt=self._config.get("max_stake_usdt", 10.0),
+        )
+
+    def _install_builtin_strategy(self) -> None:
+        """Copy the versioned OWNEX strategy into Freqtrade's user_data folder."""
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "freqtrade_user_data"
+            / "strategies"
+            / "OwnexFreqAIStrategy.py"
+        )
+        if not source.is_file():
+            raise FileNotFoundError(f"OWNEX FreqAI strategy missing: {source}")
+        self._strategies_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, self._strategies_dir / source.name)
+
+    def _freqtrade_env(self) -> dict[str, str]:
+        """Make the OWNEX risk policy importable by the isolated Freqtrade process."""
+        env = os.environ.copy()
+        project_root = str(Path(__file__).resolve().parents[3])
+        existing = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = os.pathsep.join(part for part in (project_root, existing) if part)
+        return env
 
     async def initialize(self) -> bool:
-        """Initialize Freqtrade environment."""
+        """Prepare a paper-only FreqAI user_data directory without network side effects."""
         try:
             self._ensure_dirs()
+            existing: dict[str, Any] = {}
+            if self._config_file.exists():
+                try:
+                    loaded = json.loads(self._config_file.read_text(encoding="utf-8"))
+                    existing = loaded if isinstance(loaded, dict) else {}
+                except (OSError, json.JSONDecodeError) as exc:
+                    logger.error("Refusing to overwrite unreadable Freqtrade config: %s", exc)
+                    return False
 
-            # Write default config if not exists
-            if not self._config_file.exists():
-                config = self._get_default_config()
-                config.update(self._config.get("overrides", {}))
-                self._config_file.write_text(json.dumps(config, indent=2))
+            config = build_freqtrade_config(
+                existing,
+                overrides=self._config.get("overrides", {}),
+                paper_capital_usdt=self._config.get("paper_capital_usdt", 25.0),
+                max_stake_usdt=self._config.get("max_stake_usdt", 10.0),
+            )
+            config["user_data_dir"] = str(self._freqtrade_dir)
+            self._config_file.write_text(json.dumps(config, indent=2), encoding="utf-8")
+            try:
+                os.chmod(self._config_file, 0o600)
+            except OSError:
+                # Windows ACLs govern access there; POSIX mode bits may not apply.
+                pass
 
-            # Download sample data if needed
-            await self._download_data()
+            self._install_builtin_strategy()
 
-            logger.info("Freqtrade initialized at %s", self._freqtrade_dir)
+            if self._config.get("download_data") is True:
+                await self._download_data()
+
+            logger.info("Freqtrade paper environment initialized at %s", self._freqtrade_dir)
             return True
-        except Exception as e:
-            logger.error("Freqtrade initialization failed: %s", e)
+        except Exception as exc:
+            logger.error("Freqtrade initialization failed: %s", exc)
             return False
 
     async def _download_data(self) -> None:
@@ -185,6 +170,10 @@ class FreqtradeAdapter:
                 timerange,
                 "--timeframe",
                 timeframe,
+                "--strategy-path",
+                str(self._strategies_dir),
+                "--freqaimodel",
+                "LightGBMRegressor",
                 "--export",
                 "trades",
                 "--export-filename",
@@ -323,39 +312,58 @@ class FreqtradeAdapter:
             return {"error": str(e)}
 
     async def start_bot(self, strategy: str, dry_run: bool = True) -> dict[str, Any]:
-        """Start the trading bot. Live mode (dry_run=False) requires LIVE_ORDER."""
+        """Start the OWNEX FreqAI paper bot. Live mode is disabled in this pilot."""
         if not dry_run:
-            from cores.connections import permissions
-
-            try:
-                permissions.require("freqtrade", permissions.Capability.LIVE_ORDER)
-            except permissions.PermissionDeniedError as exc:
-                return {"success": False, "error": f"order blocked: {exc}"}
+            return {
+                "success": False,
+                "error": "Live trading is disabled: this OWNEX FreqAI pilot is paper-only.",
+            }
         try:
-            import subprocess
+            if not await self.initialize():
+                return {"success": False, "error": "Freqtrade paper environment initialization failed"}
+
+            config = json.loads(self._config_file.read_text(encoding="utf-8"))
+            config["initial_state"] = "running"
+            self._config_file.write_text(json.dumps(config, indent=2), encoding="utf-8")
+            try:
+                os.chmod(self._config_file, 0o600)
+            except OSError:
+                pass
 
             cmd = [
                 "freqtrade",
                 "trade",
                 "--strategy",
                 strategy,
+                "--strategy-path",
+                str(self._strategies_dir),
+                "--freqaimodel",
+                "LightGBMRegressor",
                 "--config",
                 str(self._config_file),
+                "--dry-run",
             ]
-            if dry_run:
-                cmd.append("--dry-run")
-
-            # Run in background
-            process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-
+            process = subprocess.Popen(
+                cmd,
+                cwd=str(self._freqtrade_dir),
+                env=self._freqtrade_env(),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
             return {
                 "success": True,
                 "pid": process.pid,
-                "message": f"Bot started with strategy {strategy}",
+                "mode": "PAPER_TRADING",
+                "strategy": strategy,
+                "model": "LightGBMRegressor",
+                "message": f"FreqAI paper bot started with strategy {strategy}",
             }
-        except Exception as e:
-            logger.error("Bot start failed: %s", e)
-            return {"error": str(e)}
+        except FileNotFoundError:
+            return {"success": False, "error": "Freqtrade executable not found; install the isolated FreqAI runtime first"}
+        except Exception as exc:
+            logger.error("Freqtrade paper bot start failed: %s", exc)
+            return {"success": False, "error": str(exc)}
+
 
 
 def build_freqtrade_adapter(config: dict[str, Any] | None = None) -> FreqtradeAdapter:

@@ -1,0 +1,47 @@
+# OWNEX FreqAI pilot
+
+This package adds a conservative, long-only Binance Spot research strategy to the
+existing OWNEX Investment Hub. It is a paper-trading baseline, not a return
+guarantee or a production-ready strategy.
+
+## Runtime contract
+
+- Freqtrade runs in its own environment/container with the FreqAI dependencies.
+- The OWNEX Python environment is not upgraded or modified by this integration.
+- The generated configuration is always Spot + dry-run, one open trade, BTC/USDT
+  only, a 25 USDT simulated wallet and a 10 USDT stake ceiling by default.
+- Live orders are blocked by `FreqtradeAdapter.start_bot()` in this pilot.
+- The generated Freqtrade config is stored under OWNEX data and chmod'd to 0600
+  on POSIX systems. Freqtrade API credentials are generated per config and bound
+  to localhost. Exchange API keys are not copied into this config.
+- Data download is opt-in through the adapter's `download_data: true` option;
+  initialization does not silently download large historical datasets.
+
+## Install Freqtrade with FreqAI
+
+Use the official Freqtrade installation instructions and choose the FreqAI
+dependencies. For Docker, use the official `freqtradeorg/freqtrade:stable_freqai`
+image. Freqtrade currently documents Python 3.12+ for its standard installation.
+See:
+
+- https://www.freqtrade.io/en/stable/freqai/
+- https://www.freqtrade.io/en/latest/installation/
+- https://www.freqtrade.io/en/2026.7/freqai-feature-engineering/
+
+The Freqtrade executable must be available to the OWNEX backend process (or be
+configured through a future isolated-service runner). Install it separately;
+do not add Freqtrade's dependency stack to OWNEX's main Python environment.
+
+## Research and validation
+
+The initial model is `LightGBMRegressor`. The strategy emits features using the
+current FreqAI feature-engineering API, predicts a 12-candle forward return,
+rejects invalid/outlier predictions, and requires a 0.5% predicted edge before
+entering. Position sizing budgets 0.5% of equity for the stop distance plus
+round-trip fees and slippage assumptions. If the exchange minimum exceeds this
+risk budget, the trade is rejected.
+
+Before any live mode is considered, run a walk-forward evaluation, Freqtrade
+lookahead-analysis, backtesting with measured fees/slippage, and at least 30 days
+of forward paper trading with a meaningful sample. The current pilot has no live
+execution path.
