@@ -136,6 +136,7 @@ class FreqtradeConnector(AtlasConnector):
         try:
             resp = await self._client.get("/ping")
             if resp.status_code != 200:
+                await self.disconnect()
                 return False
             if not await self._ensure_authenticated():
                 await self.disconnect()
@@ -252,8 +253,12 @@ class FreqtradeConnector(AtlasConnector):
 
     async def stop_trader(self) -> bool:
         """Ask Freqtrade to stop its trading worker through the authenticated API."""
-        response = await self._authenticated_post("/stop")
-        return response is not None and response.status_code == 200
+        try:
+            response = await self._authenticated_post("/stop")
+            return response is not None and response.status_code == 200
+        except httpx.HTTPError as exc:
+            logger.warning("Freqtrade stop request failed: %s", type(exc).__name__)
+            return False
 
     async def get_transactions(self, since_days: int = 30) -> list[NormalizedTransaction]:
         return []
