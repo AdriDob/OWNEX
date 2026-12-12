@@ -9,6 +9,8 @@ import math
 from datetime import datetime
 from typing import Any
 
+import numpy as np
+import pandas as pd
 import talib.abstract as ta
 from pandas import DataFrame
 
@@ -26,6 +28,7 @@ class OwnexFreqAIStrategy(IStrategy):
     stoploss = -0.02
     minimal_roi = {"0": 0.010, "60": 0.006, "180": 0.003, "360": 0.0}
 
+    # Minimum expected net return after conservative round-trip fee/slippage estimates.
     minimum_expected_edge = 0.005
     risk_per_trade_pct = 0.005
     maximum_position_pct = 0.40
@@ -75,17 +78,27 @@ class OwnexFreqAIStrategy(IStrategy):
         return self.freqai.start(dataframe, metadata, self)
 
     def populate_entry_trend(self, dataframe: DataFrame, metadata: dict[str, Any]) -> DataFrame:
-        predicted_return = dataframe["&-future_return"]
-        valid_prediction = dataframe["do_predict"].fillna(0).astype(int) == 1
-        edge = predicted_return.notna() & (predicted_return >= self.minimum_expected_edge)
+        predicted_return = pd.to_numeric(dataframe["&-future_return"], errors="coerce")
+        do_predict = pd.to_numeric(dataframe["do_predict"], errors="coerce")
+        valid_prediction = np.isfinite(do_predict) & (do_predict == 1)
+        finite_prediction = np.isfinite(predicted_return)
+        round_trip_cost = 2 * (self.assumed_fee_rate + self.assumed_slippage_rate)
+        minimum_gross_edge = self.minimum_expected_edge + round_trip_cost
+        edge = finite_prediction & (predicted_return >= minimum_gross_edge)
         enter = edge & valid_prediction & (dataframe["volume"] > 0)
         dataframe.loc[enter, ["enter_long", "enter_tag"]] = (1, "freqai_positive_net_edge")
         return dataframe
 
     def populate_exit_trend(self, dataframe: DataFrame, metadata: dict[str, Any]) -> DataFrame:
-        valid_prediction = dataframe["do_predict"].fillna(0).astype(int) == 1
-        exit_long = valid_prediction & (dataframe["&-future_return"] <= 0.001)
-        dataframe.loc[exit_long, ["exit_long", "exit_tag"]] = (1, "freqai_edge_lost")
+        predicted_return = pd.to_numeric(dataframe["&-future_return"], errors="coerce")
+        do_predict = pd.to_numeric(dataframe["do_predict"], errors="coerce")
+        valid_prediction = np.isfinite(do_predict) & (do_predict == 1)
+        finite_prediction = np.isfinite(predicted_return)
+        round_trip_cost = 2 * (self.assumed_fee_rate + self.assumed_slippage_rate)
+        minimum_gross_edge = self.minimum_expected_edge + round_trip_cost
+        # Exit on an invalid/outlier prediction rather than keeping exposure on unknown data.
+        exit_long = ~(finite_prediction & valid_prediction) | (predicted_return <= minimum_gross_edge)
+        dataframe.loc[exit_long, ["exit_long", "exit_tag"]] = (1, "freqai_edge_lost_or_invalid")
         return dataframe
 
     def custom_stake_amount(
