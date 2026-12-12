@@ -283,3 +283,23 @@ def test_risk_supervisor_latches_daily_limit_and_blocks_new_entries(
     assert risk_lock["reason"] == "daily_loss_limit"
     assert risk_lock["requires_human_reset"] is True
     assert calls == ["stopbuy", "disconnect"]
+
+
+
+def test_adapter_fails_closed_on_corrupt_risk_lock_and_pid_state(tmp_path: Path) -> None:
+    from core.investment.adapters.freqtrade_adapter import FreqtradeAdapter
+
+    risk_adapter = FreqtradeAdapter({"freqtrade_dir": str(tmp_path / "risk")})
+    risk_adapter._risk_lock_file.parent.mkdir(parents=True, exist_ok=True)
+    risk_adapter._risk_lock_file.write_text("{broken", encoding="utf-8")
+    result = asyncio.run(risk_adapter.start_bot("OwnexFreqAIStrategy", dry_run=True))
+    assert result["success"] is False
+    assert result["risk_lock"]["reason"] == "risk_lock_state_unreadable"
+
+    pid_adapter = FreqtradeAdapter({"freqtrade_dir": str(tmp_path / "pid")})
+    pid_adapter._pid_file.parent.mkdir(parents=True, exist_ok=True)
+    pid_adapter._pid_file.write_text("{broken", encoding="utf-8")
+    status = pid_adapter.get_bot_status()
+    assert status["running"] is True
+    assert status["managed"] is False
+    assert status["error"] == "pid_state_unreadable_or_mismatched"
