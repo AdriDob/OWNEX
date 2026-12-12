@@ -48,3 +48,39 @@ Before any live mode is considered, run a walk-forward evaluation, Freqtrade
 lookahead-analysis, backtesting with measured fees/slippage, and at least 30 days
 of forward paper trading with a meaningful sample. The current pilot has no live
 execution path.
+
+## Risk controls and operational behavior
+
+- Per-trade sizing targets 0.5% of equity at risk, with a 2% strategy stop,
+  round-trip fee/slippage assumptions, and a 40% maximum position allocation.
+- Freqtrade protections are immutable in the generated paper config:
+  StoplossGuard, plus equity-based MaxDrawdown locks at 1.5% (1 day), 3% (7
+  days), and 8% (30 days). These protections pause new entries after closed
+  trades; they do not liquidate positions or kill the Freqtrade process.
+- OWNEX's risk supervisor polls the authenticated Freqtrade `/daily` and
+  `/weekly` endpoints every 30 seconds. A realized daily loss of 1.5% or
+  weekly loss of 3% requests the Freqtrade `/stop` endpoint and creates a
+  persistent `freqtrade.risk-lock.json`. The lock blocks adapter restarts
+  until a human reviews the event and manually removes the lock file.
+- The daily/weekly endpoint reports **closed-trade realized PnL only**. Open
+  trade floating losses are not included in those windows. The strategy's
+  individual stoploss remains the per-position guard; MaxDrawdown also uses
+  closed trades. This pilot therefore does not claim an exchange-side
+  guaranteed daily loss cap.
+- If the risk API/authentication becomes unavailable for 10 consecutive
+  30-second checks (after startup grace), OWNEX latches a monitor-unavailable
+  risk lock and tries to stop trading. If the API stop fails, OWNEX terminates
+  the process only when its persisted PID, process start time, and command line
+  can be verified. An unverified PID is never signalled.
+- Process identity is persisted in `freqtrade.pid.json` with restrictive
+  permissions on POSIX and rechecked after OWNEX API restart. Automatic
+  recovery of process identity currently relies on Linux `/proc`; other
+  platforms fail closed rather than signal an unknown process.
+- Atlas uses generated Freqtrade API credentials from the mode-0600 config
+  (or explicit environment overrides), obtains JWT access/refresh tokens, and
+  sends credentials only to loopback over HTTP or to a remote endpoint over
+  HTTPS. Credentials and tokens are not logged.
+
+These thresholds are conservative pilot defaults, not optimized strategy
+parameters. Confirm their behavior in dry-run and inspect the risk-lock record
+before any manual reset.
