@@ -23,7 +23,15 @@ _ACTIVE_PROCESSES: dict[str, subprocess.Popen] = {}
 
 
 class FreqtradeAdapter:
-    """Freqtrade strategy runner and backtesting adapter."""
+    """Freqtrade strategy runner and backtesting adapter.
+
+    Provides:
+    - Strategy execution (dry-run/live)
+    - Backtesting engine
+    - Hyperopt optimization
+    - Performance analytics
+    - Pair management
+    """
 
     def __init__(self, config: dict[str, Any] | None = None) -> None:
         self._config = config or {}
@@ -38,6 +46,7 @@ class FreqtradeAdapter:
         return "freqtrade"
 
     def _ensure_dirs(self) -> None:
+        """Ensure required directories exist."""
         self._freqtrade_dir.mkdir(parents=True, exist_ok=True)
         self._strategies_dir.mkdir(parents=True, exist_ok=True)
         self._data_dir.mkdir(parents=True, exist_ok=True)
@@ -64,7 +73,7 @@ class FreqtradeAdapter:
         shutil.copy2(source, self._strategies_dir / source.name)
 
     def _freqtrade_env(self) -> dict[str, str]:
-        """Expose the repository root to the Freqtrade process for local tooling."""
+        """Make the OWNEX risk policy importable by the isolated Freqtrade process."""
         env = os.environ.copy()
         project_root = str(Path(__file__).resolve().parents[3])
         existing = env.get("PYTHONPATH", "")
@@ -95,9 +104,11 @@ class FreqtradeAdapter:
             try:
                 os.chmod(self._config_file, 0o600)
             except OSError:
+                # Windows ACLs govern access there; POSIX mode bits may not apply.
                 pass
 
             self._install_builtin_strategy()
+
             if self._config.get("download_data") is True:
                 await self._download_data()
 
@@ -110,8 +121,11 @@ class FreqtradeAdapter:
     async def _download_data(self) -> None:
         """Download historical data for backtesting."""
         try:
+            import subprocess
+
             pairs = self._config.get("pairs", ["BTC/USDT"])
             timerange = self._config.get("timerange", "20240101-")
+
             for pair in pairs:
                 cmd = [
                     "freqtrade",
@@ -128,8 +142,8 @@ class FreqtradeAdapter:
                 result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
                 if result.returncode != 0:
                     logger.warning("Data download failed for %s: %s", pair, result.stderr)
-        except Exception as exc:
-            logger.warning("Data download error: %s", exc)
+        except Exception as e:
+            logger.warning("Data download error: %s", e)
 
     async def run_backtest(
         self,
@@ -138,10 +152,13 @@ class FreqtradeAdapter:
         timerange: str | None = None,
         timeframe: str = "5m",
     ) -> dict[str, Any]:
-        """Run a FreqAI backtest for a strategy."""
+        """Run backtest for a strategy."""
         try:
+            import subprocess
+
             pairs = pairs or self._config.get("pairs", ["BTC/USDT"])
             timerange = timerange or self._config.get("timerange", "20240101-")
+
             cmd = [
                 "freqtrade",
                 "backtesting",
@@ -164,18 +181,27 @@ class FreqtradeAdapter:
                 "--export-filename",
                 f"backtest_{strategy}",
             ]
+
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+
+            # Parse results
             return self._parse_backtest_result(result.stdout, result.stderr, result.returncode)
-        except Exception as exc:
-            logger.error("Backtest failed: %s", exc)
-            return {"success": False, "error": str(exc)}
+        except Exception as e:
+            logger.error("Backtest failed: %s", e)
+            return {"error": str(e)}
 
     def _parse_backtest_result(self, stdout: str, stderr: str, returncode: int) -> dict[str, Any]:
+        """Parse backtest output."""
         if returncode != 0:
             return {"success": False, "error": stderr}
-        result: dict[str, Any] = {"success": True, "raw_output": stdout}
+
+        # Try to extract key metrics from output
+        result = {"success": True, "raw_output": stdout}
+
+        # Look for summary table
         if "BACKTESTING REPORT" in stdout:
-            for line in stdout.splitlines():
+            lines = stdout.split("\n")
+            for line in lines:
                 if "Profit" in line and "%" in line:
                     result["profit_pct"] = line.strip()
                 if "Total/Daily" in line:
@@ -184,6 +210,7 @@ class FreqtradeAdapter:
                     result["max_drawdown"] = line.strip()
                 if "Sharpe" in line:
                     result["sharpe"] = line.strip()
+
         return result
 
     async def run_hyperopt(
@@ -194,7 +221,10 @@ class FreqtradeAdapter:
     ) -> dict[str, Any]:
         """Run hyperopt optimization."""
         try:
+            import subprocess
+
             spaces = spaces or ["buy", "sell", "roi", "stoploss", "trailing"]
+
             cmd = [
                 "freqtrade",
                 "hyperopt",
@@ -209,76 +239,79 @@ class FreqtradeAdapter:
                 "--hyperopt-loss",
                 "SharpeHyperOptLoss",
             ]
+
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
+
             return {
                 "success": result.returncode == 0,
-                "stdout": result.stdout or "",
+                "stdout": stdout if (stdout := result.stdout) else "",
                 "stderr": result.stderr,
             }
-        except Exception as exc:
-            logger.error("Hyperopt failed: %s", exc)
-            return {"error": str(exc)}
+        except Exception as e:
+            logger.error("Hyperopt failed: %s", e)
+            return {"error": str(e)}
 
     async def list_strategies(self) -> list[dict[str, Any]]:
+        """List available strategies."""
         strategies = []
         for py_file in self._strategies_dir.glob("*.py"):
-            if not py_file.name.startswith("_"):
-                strategies.append({"name": py_file.stem, "file": py_file.name, "path": str(py_file)})
+            if py_file.name.startswith("_"):
+                continue
+            strategies.append(
+                {
+                    "name": py_file.stem,
+                    "file": py_file.name,
+                    "path": str(py_file),
+                }
+            )
         return strategies
 
     async def create_strategy_template(self, name: str, template: str = "sample") -> bool:
+        """Create a new strategy from template."""
         try:
-            cmd = ["freqtrade", "new-strategy", "--strategy", name, "--template", template]
+            import subprocess
+
+            cmd = [
+                "freqtrade",
+                "new-strategy",
+                "--strategy",
+                name,
+                "--template",
+                template,
+            ]
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+
             if result.returncode == 0:
+                # Move to our strategies dir
                 src = Path(f"user_data/strategies/{name}.py")
                 if src.exists():
-                    src.rename(self._strategies_dir / f"{name}.py")
+                    dst = self._strategies_dir / f"{name}.py"
+                    src.rename(dst)
             return result.returncode == 0
-        except Exception as exc:
-            logger.error("Strategy creation failed: %s", exc)
+        except Exception as e:
+            logger.error("Strategy creation failed: %s", e)
             return False
 
     async def get_performance(self) -> dict[str, Any]:
+        """Get performance metrics from live/dry-run."""
         try:
-            cmd = ["freqtrade", "show-performance", "--config", str(self._config_file)]
+            import subprocess
+
+            cmd = [
+                "freqtrade",
+                "show-performance",
+                "--config",
+                str(self._config_file),
+            ]
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
-            return {"success": result.returncode == 0, "output": result.stdout}
-        except Exception as exc:
-            logger.error("Performance fetch failed: %s", exc)
-            return {"error": str(exc)}
 
-    def get_bot_status(self) -> dict[str, Any]:
-        """Return status for a paper process launched by this OWNEX API process."""
-        process_key = str(self._freqtrade_dir.resolve())
-        process = _ACTIVE_PROCESSES.get(process_key)
-        if process is None:
-            return {"running": False, "pid": None}
-        return_code = process.poll()
-        if return_code is not None:
-            _ACTIVE_PROCESSES.pop(process_key, None)
-            return {"running": False, "pid": None, "exit_code": return_code}
-        return {"running": True, "pid": process.pid}
-
-    async def stop_bot(self) -> dict[str, Any]:
-        """Stop only the paper process created by this running OWNEX API process."""
-        process_key = str(self._freqtrade_dir.resolve())
-        process = _ACTIVE_PROCESSES.get(process_key)
-        if process is None or process.poll() is not None:
-            _ACTIVE_PROCESSES.pop(process_key, None)
-            return {"success": False, "error": "No active FreqAI paper process managed by this API process"}
-        try:
-            process.terminate()
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
-            _ACTIVE_PROCESSES.pop(process_key, None)
-            return {"success": True, "stopped": True, "pid": process.pid}
-        except Exception as exc:
-            logger.error("Freqtrade paper stop failed: %s", exc)
-            return {"success": False, "error": str(exc)}
+            return {
+                "success": result.returncode == 0,
+                "output": result.stdout,
+            }
+        except Exception as e:
+            logger.error("Performance fetch failed: %s", e)
+            return {"error": str(e)}
 
     async def start_bot(self, strategy: str, dry_run: bool = True) -> dict[str, Any]:
         """Start the OWNEX FreqAI paper bot. Live mode is disabled in this pilot."""
@@ -291,7 +324,6 @@ class FreqtradeAdapter:
         try:
             if not await self.initialize():
                 return {"success": False, "error": "Freqtrade paper environment initialization failed"}
-
             config = json.loads(self._config_file.read_text(encoding="utf-8"))
             config["initial_state"] = "running"
             self._config_file.write_text(json.dumps(config, indent=2), encoding="utf-8")
@@ -340,6 +372,39 @@ class FreqtradeAdapter:
             logger.error("Freqtrade paper bot start failed: %s", exc)
             return {"success": False, "error": str(exc)}
 
+
+
+    def get_bot_status(self) -> dict[str, Any]:
+        """Return status for a paper process launched by this OWNEX API process."""
+        process_key = str(self._freqtrade_dir.resolve())
+        process = _ACTIVE_PROCESSES.get(process_key)
+        if process is None:
+            return {"running": False, "pid": None}
+        return_code = process.poll()
+        if return_code is not None:
+            _ACTIVE_PROCESSES.pop(process_key, None)
+            return {"running": False, "pid": None, "exit_code": return_code}
+        return {"running": True, "pid": process.pid}
+
+    async def stop_bot(self) -> dict[str, Any]:
+        """Stop only the paper process created by this running OWNEX API process."""
+        process_key = str(self._freqtrade_dir.resolve())
+        process = _ACTIVE_PROCESSES.get(process_key)
+        if process is None or process.poll() is not None:
+            _ACTIVE_PROCESSES.pop(process_key, None)
+            return {"success": False, "error": "No active FreqAI paper process managed by this API process"}
+        try:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+            _ACTIVE_PROCESSES.pop(process_key, None)
+            return {"success": True, "stopped": True, "pid": process.pid}
+        except Exception as exc:
+            logger.error("Freqtrade paper stop failed: %s", exc)
+            return {"success": False, "error": str(exc)}
 
 def build_freqtrade_adapter(config: dict[str, Any] | None = None) -> FreqtradeAdapter:
     """Factory function to create Freqtrade adapter."""
