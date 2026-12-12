@@ -229,3 +229,57 @@ def test_adapter_risk_lock_blocks_restart_until_human_reset(tmp_path: Path) -> N
     assert status["risk_lock"]["requires_human_reset"] is True
     assert result["success"] is False
     assert "human must review" in result["error"]
+
+
+
+def test_risk_supervisor_latches_daily_limit_and_blocks_new_entries(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from apps.atlas.connectors.freqtrade import connector as connector_module
+    from core.investment.adapters import freqtrade_adapter as adapter_module
+
+    calls: list[str] = []
+
+    class FakeConnector:
+        def __init__(self) -> None:
+            self._client = object()
+
+        async def connect(self) -> bool:
+            return True
+
+        async def get_profit_windows(self):
+            return {
+                "daily": {
+                    "abs_profit": -0.5,
+                    "starting_balance": 25.0,
+                    "rel_profit": -0.02,
+                },
+                "weekly": {
+                    "abs_profit": -0.5,
+                    "starting_balance": 25.0,
+                    "rel_profit": -0.02,
+                },
+            }
+
+        async def stop_new_entries(self) -> bool:
+            calls.append("stopbuy")
+            return True
+
+        async def disconnect(self) -> None:
+            calls.append("disconnect")
+
+    monkeypatch.setattr(connector_module, "FreqtradeConnector", FakeConnector)
+    adapter = adapter_module.FreqtradeAdapter({"freqtrade_dir": str(tmp_path / "freqtrade")})
+    monkeypatch.setattr(
+        adapter,
+        "get_bot_status",
+        lambda: {"running": True, "pid": 456, "managed": True},
+    )
+
+    asyncio.run(adapter._risk_supervisor_loop(str(adapter._freqtrade_dir.resolve())))
+
+    risk_lock = adapter._read_risk_lock()
+    assert risk_lock is not None
+    assert risk_lock["reason"] == "daily_loss_limit"
+    assert risk_lock["requires_human_reset"] is True
+    assert calls == ["stopbuy", "disconnect"]
