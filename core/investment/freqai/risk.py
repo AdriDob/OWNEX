@@ -94,7 +94,7 @@ def prediction_has_edge(predicted_return: float, do_predict: int | float, *, min
 
 @dataclass(frozen=True)
 class PeriodLossDecision:
-    """Result of the paper bot's realized daily/weekly loss circuit breaker."""
+    """Result of the paper bot's daily/weekly mark-to-market loss circuit breaker."""
 
     approved: bool
     triggered: bool
@@ -110,11 +110,11 @@ def evaluate_period_loss_limits(
     daily_loss_limit_pct: float = 0.015,
     weekly_loss_limit_pct: float = 0.03,
 ) -> PeriodLossDecision:
-    """Trigger a hard stop when realized PnL breaches either period loss cap.
+    """Trigger a stop-entry lock when daily/weekly mark-to-market PnL breaches a cap.
 
     PnL inputs are relative returns in decimal form (e.g. -0.015 = -1.5%).
-    These inputs must come from Freqtrade's authenticated /daily and /weekly
-    endpoints. Non-finite or invalid policy data fails closed.
+    The caller combines Freqtrade /daily and /weekly realized PnL with open
+    trade PnL from /status. Non-finite or invalid policy data fails closed.
     """
     values = (
         daily_relative_profit,
