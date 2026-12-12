@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import math
@@ -9,6 +10,7 @@ import os
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -26,6 +28,24 @@ _ACCESS_TOKEN_TTL_SECONDS = 14 * 60
 class FreqtradeConnector(AtlasConnector):
     connector_id = "freqtrade"
     display_name = "Freqtrade"
+
+    @staticmethod
+    def _api_url_has_safe_transport(url: str) -> bool:
+        """Allow plain HTTP only for loopback; require HTTPS for remote hosts."""
+        try:
+            parsed = urlsplit(url)
+            if parsed.username or parsed.password or not parsed.hostname:
+                return False
+            if parsed.scheme == "https":
+                return True
+            if parsed.scheme != "http":
+                return False
+            host = parsed.hostname.lower()
+            if host == "localhost":
+                return True
+            return ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            return False
 
     def __init__(self) -> None:
         self._client: httpx.AsyncClient | None = None
@@ -132,6 +152,9 @@ class FreqtradeConnector(AtlasConnector):
         return response
 
     async def connect(self) -> bool:
+        if not self._api_url_has_safe_transport(FREQTRADE_URL):
+            logger.error("Refusing insecure non-loopback Freqtrade API URL")
+            return False
         self._client = httpx.AsyncClient(base_url=FREQTRADE_URL, timeout=10)
         try:
             resp = await self._client.get("/ping")
@@ -236,7 +259,12 @@ class FreqtradeConnector(AtlasConnector):
                 record = records[0]
                 profit = float(record["abs_profit"])
                 starting_balance = float(record["starting_balance"])
-                relative_profit = float(record.get("rel_profit", profit / starting_balance))
+                relative_raw = record.get("rel_profit")
+                relative_profit = (
+                    float(relative_raw)
+                    if relative_raw is not None
+                    else (profit / starting_balance if starting_balance > 0 else float("nan"))
+                )
                 if (
                     not all(math.isfinite(value) for value in (profit, starting_balance, relative_profit))
                     or starting_balance <= 0
