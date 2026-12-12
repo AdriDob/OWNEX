@@ -60,7 +60,8 @@ execution path.
 - OWNEX's risk supervisor polls the authenticated Freqtrade `/daily`,
   `/weekly`, and `/status` endpoints every 30 seconds. It combines closed
   trade PnL from the daily/weekly windows with the current open-trade
-  `profit_abs` from `/status`. A combined daily loss of 1.5% or weekly loss
+  `profit_abs` from `/status`. Its day/week windows follow Freqtrade's UTC
+  calendar. A combined daily loss of 1.5% or weekly loss
   of 3% requests Freqtrade `/stopbuy` (blocks new entries while existing
   positions continue to be managed by their exit rules) and creates a
   persistent `freqtrade.risk-lock.json`. The lock blocks adapter restarts
