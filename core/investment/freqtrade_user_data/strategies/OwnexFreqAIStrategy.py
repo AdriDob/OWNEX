@@ -6,14 +6,13 @@ The bot must be launched with --freqaimodel LightGBMRegressor.
 from __future__ import annotations
 
 from datetime import datetime
+import math
 from typing import Any
 
 import talib.abstract as ta
 from pandas import DataFrame
 
 from freqtrade.strategy import IStrategy
-
-from core.investment.freqai.risk import calculate_stake_amount, prediction_has_edge
 
 
 class OwnexFreqAIStrategy(IStrategy):
@@ -76,10 +75,9 @@ class OwnexFreqAIStrategy(IStrategy):
         return self.freqai.start(dataframe, metadata, self)
 
     def populate_entry_trend(self, dataframe: DataFrame, metadata: dict[str, Any]) -> DataFrame:
-        edge = dataframe["&-future_return"].apply(
-            lambda value: prediction_has_edge(value, 1, minimum_edge=self.minimum_expected_edge)
-        )
+        predicted_return = dataframe["&-future_return"]
         valid_prediction = dataframe["do_predict"].fillna(0).astype(int) == 1
+        edge = predicted_return.notna() & (predicted_return >= self.minimum_expected_edge)
         enter = edge & valid_prediction & (dataframe["volume"] > 0)
         dataframe.loc[enter, ["enter_long", "enter_tag"]] = (1, "freqai_positive_net_edge")
         return dataframe
@@ -103,24 +101,35 @@ class OwnexFreqAIStrategy(IStrategy):
         side: str,
         **kwargs: Any,
     ) -> float:
-        # Fail closed if wallet equity cannot be read.
+        # Keep this strategy self-contained: Freqtrade runs in an isolated env.
         try:
             equity = float(self.wallets.get_total_stake_amount())
-        except Exception:
+            proposed = float(proposed_stake)
+            maximum = float(max_stake)
+        except (AttributeError, TypeError, ValueError):
+            return 0.0
+        if not all(math.isfinite(value) for value in (equity, proposed, maximum)):
+            return 0.0
+        if equity <= 0 or proposed <= 0 or maximum <= 0:
             return 0.0
 
-        decision = calculate_stake_amount(
-            equity,
-            proposed_stake,
-            min_stake_usdt=min_stake,
-            max_stake_usdt=max_stake,
-            risk_per_trade_pct=self.risk_per_trade_pct,
-            stop_loss_pct=abs(self.stoploss),
-            fee_rate=self.assumed_fee_rate,
-            slippage_rate=self.assumed_slippage_rate,
-            max_position_pct=self.maximum_position_pct,
+        risk_budget = equity * self.risk_per_trade_pct
+        modeled_loss_fraction = (
+            abs(self.stoploss) + 2 * self.assumed_fee_rate + 2 * self.assumed_slippage_rate
         )
-        return decision.stake_amount if decision.approved else 0.0
+        if modeled_loss_fraction <= 0:
+            return 0.0
+        stake = min(
+            risk_budget / modeled_loss_fraction,
+            equity * self.maximum_position_pct,
+            proposed,
+            maximum,
+        )
+        if min_stake is not None and stake + 1e-12 < float(min_stake):
+            return 0.0
+        if stake <= 0 or stake * modeled_loss_fraction > risk_budget + 1e-9:
+            return 0.0
+        return round(stake, 8)
 
     def confirm_trade_entry(
         self,

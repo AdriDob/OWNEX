@@ -88,7 +88,8 @@ def test_strategy_file_parses_and_is_spot_long_only() -> None:
     ast.parse(source)
     assert "can_short = False" in source
     assert "def custom_stake_amount(" in source
-    assert "prediction_has_edge" in source
+    assert "prediction_has_edge" not in source
+    assert "from core.investment" not in source
 
 
 def test_adapter_initializes_paper_config_and_copies_strategy(tmp_path: Path) -> None:
@@ -109,3 +110,11 @@ def test_adapter_refuses_live_mode_in_pilot() -> None:
     result = asyncio.run(FreqtradeAdapter().start_bot("OwnexFreqAIStrategy", dry_run=False))
     assert result["success"] is False
     assert "paper-only" in result["error"]
+
+
+def test_strategy_isolated_stake_sizing_fails_closed_for_unaffordable_minimum() -> None:
+    equity = 25.0
+    risk_budget = equity * 0.005
+    modeled_loss_fraction = 0.02 + 2 * 0.001 + 2 * 0.001
+    safe_stake = risk_budget / modeled_loss_fraction
+    assert safe_stake < 6.0

@@ -28,9 +28,10 @@ See:
 - https://www.freqtrade.io/en/latest/installation/
 - https://www.freqtrade.io/en/2026.7/freqai-feature-engineering/
 
-The Freqtrade executable must be available to the OWNEX backend process (or be
-configured through a future isolated-service runner). Install it separately;
-do not add Freqtrade's dependency stack to OWNEX's main Python environment.
+The Freqtrade executable must be available to the OWNEX backend process. The
+strategy file is self-contained and does not import OWNEX's investment package;
+the main backend passes the project path only for runtime tooling. Install
+Freqtrade separately; do not add its dependency stack to OWNEX's main Python environment.
 
 ## Research and validation
 
