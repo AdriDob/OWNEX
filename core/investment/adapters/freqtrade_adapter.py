@@ -387,8 +387,6 @@ class FreqtradeAdapter:
                     if windows is None:
                         raise RuntimeError("freqtrade_pnl_unavailable")
 
-                    from core.investment.freqai.risk import evaluate_period_loss_limits
-
                     decision = evaluate_period_loss_limits(
                         windows["daily"]["rel_profit"],
                         windows["weekly"]["rel_profit"],
