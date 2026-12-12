@@ -6,11 +6,14 @@ Based on: https://github.com/freqtrade/freqtrade
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import shutil
+import signal
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +43,7 @@ class FreqtradeAdapter:
         self._config_file = self._freqtrade_dir / "config.json"
         self._strategies_dir = self._freqtrade_dir / "strategies"
         self._data_dir = self._freqtrade_dir / "data"
+        self._pid_file = self._freqtrade_dir / "freqtrade.pid.json"
 
     @property
     def name(self) -> str:
@@ -314,6 +318,83 @@ class FreqtradeAdapter:
             logger.error("Performance fetch failed: %s", e)
             return {"error": str(e)}
 
+    def _read_process_state(self) -> dict[str, Any] | None:
+        try:
+            state = json.loads(self._pid_file.read_text(encoding="utf-8"))
+            if not isinstance(state, dict):
+                return None
+            pid = int(state.get("pid", 0))
+            if pid <= 0 or state.get("config_path") != str(self._config_file.resolve()):
+                return None
+            return state
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            return None
+
+    def _write_process_state(self, pid: int, strategy: str) -> None:
+        state: dict[str, Any] = {
+            "pid": int(pid),
+            "strategy": strategy,
+            "config_path": str(self._config_file.resolve()),
+            "started_at": time.time(),
+            "process_start_ticks": self._read_proc_start_ticks(pid),
+        }
+        self._pid_file.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self._pid_file.with_suffix(".tmp")
+        temporary.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        try:
+            os.chmod(temporary, 0o600)
+        except OSError:
+            pass
+        temporary.replace(self._pid_file)
+
+    def _remove_process_state(self) -> None:
+        try:
+            self._pid_file.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning("Could not remove Freqtrade PID state: %s", type(exc).__name__)
+
+    @staticmethod
+    def _pid_exists(pid: int) -> bool:
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        except OSError:
+            return False
+
+    @staticmethod
+    def _read_proc_start_ticks(pid: int) -> str | None:
+        """Read Linux process start ticks to protect against PID reuse."""
+        try:
+            stat_text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+            tail = stat_text[stat_text.rfind(")") + 2 :].split()
+            return tail[19] if len(tail) > 19 else None
+        except (OSError, IndexError):
+            return None
+
+    def _process_matches(self, state: dict[str, Any]) -> bool:
+        """Fail closed unless the persisted PID still belongs to this Freqtrade bot."""
+        try:
+            pid = int(state["pid"])
+            if not self._pid_exists(pid):
+                return False
+            expected_start = state.get("process_start_ticks")
+            current_start = self._read_proc_start_ticks(pid)
+            if not expected_start or not current_start or str(expected_start) != current_start:
+                return False
+            cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", errors="replace")
+            arguments = [arg for arg in cmdline.split("\\0") if arg]
+            return (
+                "freqtrade" in cmdline.lower()
+                and "trade" in arguments
+                and str(self._config_file.resolve()) in arguments
+            )
+        except (OSError, KeyError, TypeError, ValueError):
+            return False
+
     async def start_bot(self, strategy: str, dry_run: bool = True) -> dict[str, Any]:
         """Start the OWNEX FreqAI paper bot. Live mode is disabled in this pilot."""
         if not dry_run:
@@ -354,9 +435,11 @@ class FreqtradeAdapter:
                     env=self._freqtrade_env(),
                     stdout=log_handle,
                     stderr=subprocess.STDOUT,
+                    start_new_session=(os.name == "posix"),
                 )
             finally:
                 log_handle.close()
+            self._write_process_state(process.pid, strategy)
             _ACTIVE_PROCESSES[process_key] = process
             return {
                 "success": True,
@@ -376,36 +459,88 @@ class FreqtradeAdapter:
 
 
     def get_bot_status(self) -> dict[str, Any]:
-        """Return status for a paper process launched by this OWNEX API process."""
+        """Recover paper-process status from disk after an OWNEX API restart."""
         process_key = str(self._freqtrade_dir.resolve())
         process = _ACTIVE_PROCESSES.get(process_key)
-        if process is None:
-            return {"running": False, "pid": None}
-        return_code = process.poll()
-        if return_code is not None:
+        if process is not None:
+            return_code = process.poll()
+            if return_code is None:
+                return {"running": True, "pid": process.pid, "recovered": False, "managed": True}
             _ACTIVE_PROCESSES.pop(process_key, None)
+            self._remove_process_state()
             return {"running": False, "pid": None, "exit_code": return_code}
-        return {"running": True, "pid": process.pid}
+
+        state = self._read_process_state()
+        if state is None:
+            return {"running": False, "pid": None}
+        pid = int(state["pid"])
+        if not self._pid_exists(pid):
+            self._remove_process_state()
+            return {"running": False, "pid": None}
+        if not self._process_matches(state):
+            # The PID is alive but cannot be proven to be this bot. Block a
+            # second start, but never signal an unverified process.
+            return {
+                "running": True,
+                "pid": pid,
+                "recovered": False,
+                "managed": False,
+                "error": "pid_identity_unverified",
+            }
+        return {"running": True, "pid": pid, "recovered": True, "managed": True}
 
     async def stop_bot(self) -> dict[str, Any]:
-        """Stop only the paper process created by this running OWNEX API process."""
+        """Stop only the verified paper process, including after API restarts."""
         process_key = str(self._freqtrade_dir.resolve())
+        status = self.get_bot_status()
+        if not status.get("running"):
+            return {"success": False, "error": "No active FreqAI paper process found"}
+        if status.get("managed") is False:
+            return {
+                "success": False,
+                "error": "Process is alive but its identity cannot be verified; refusing to terminate it",
+                "pid": status.get("pid"),
+            }
+
         process = _ACTIVE_PROCESSES.get(process_key)
-        if process is None or process.poll() is not None:
-            _ACTIVE_PROCESSES.pop(process_key, None)
-            return {"success": False, "error": "No active FreqAI paper process managed by this API process"}
+        pid = int(status["pid"])
         try:
-            process.terminate()
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
+            if process is not None:
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+            else:
+                state = self._read_process_state()
+                if state is None or not self._process_matches(state):
+                    return {
+                        "success": False,
+                        "error": "Persisted process identity changed; refusing to signal it",
+                        "pid": pid,
+                    }
+                os.kill(pid, signal.SIGTERM)
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline and self._process_matches(state):
+                    await asyncio.sleep(0.1)
+                if self._process_matches(state):
+                    os.kill(pid, signal.SIGKILL)
+                    deadline = time.monotonic() + 5
+                    while time.monotonic() < deadline and self._process_matches(state):
+                        await asyncio.sleep(0.1)
+                    if self._process_matches(state):
+                        return {"success": False, "error": "Freqtrade process did not stop", "pid": pid}
+
             _ACTIVE_PROCESSES.pop(process_key, None)
-            return {"success": True, "stopped": True, "pid": process.pid}
+            self._remove_process_state()
+            return {"success": True, "stopped": True, "pid": pid}
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            logger.error("Freqtrade paper stop failed: %s", type(exc).__name__)
+            return {"success": False, "error": "Freqtrade paper process could not be stopped safely", "pid": pid}
         except Exception as exc:
-            logger.error("Freqtrade paper stop failed: %s", exc)
-            return {"success": False, "error": str(exc)}
+            logger.error("Freqtrade paper stop failed: %s", type(exc).__name__)
+            return {"success": False, "error": "Unexpected error while stopping Freqtrade paper process"}
 
 def build_freqtrade_adapter(config: dict[str, Any] | None = None) -> FreqtradeAdapter:
     """Factory function to create Freqtrade adapter."""
