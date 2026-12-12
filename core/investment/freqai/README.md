@@ -59,8 +59,9 @@ execution path.
   trades; they do not liquidate positions or kill the Freqtrade process.
 - OWNEX's risk supervisor polls the authenticated Freqtrade `/daily` and
   `/weekly` endpoints every 30 seconds. A realized daily loss of 1.5% or
-  weekly loss of 3% requests the Freqtrade `/stop` endpoint and creates a
-  persistent `freqtrade.risk-lock.json`. The lock blocks adapter restarts
+  weekly loss of 3% requests the Freqtrade `/stopbuy` endpoint (blocks new
+  entries while existing positions continue to be managed by their exit rules)
+  and creates a persistent `freqtrade.risk-lock.json`. The lock blocks adapter restarts
   until a human reviews the event and manually removes the lock file.
 - The daily/weekly endpoint reports **closed-trade realized PnL only**. Open
   trade floating losses are not included in those windows. The strategy's
