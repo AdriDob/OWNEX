@@ -19,7 +19,11 @@ from typing import Any
 
 from core.investment._paths import adapter_dir
 from core.investment.freqai.config import build_freqtrade_config
-from core.investment.freqai.risk import evaluate_period_loss_limits
+from core.investment.freqai.risk import (
+    DEFAULT_DAILY_LOSS_LIMIT_PCT,
+    DEFAULT_WEEKLY_LOSS_LIMIT_PCT,
+    evaluate_period_loss_limits,
+)
 
 logger = logging.getLogger("orion.investment.freqtrade")
 
@@ -397,8 +401,8 @@ class FreqtradeAdapter:
                             {
                                 "daily": windows["daily"],
                                 "weekly": windows["weekly"],
-                                "daily_limit_pct": 0.015,
-                                "weekly_limit_pct": 0.03,
+                                "daily_limit_pct": DEFAULT_DAILY_LOSS_LIMIT_PCT,
+                                "weekly_limit_pct": DEFAULT_WEEKLY_LOSS_LIMIT_PCT,
                             },
                         )
                         stopped = await connector.stop_new_entries()
