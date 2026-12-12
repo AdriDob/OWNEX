@@ -279,10 +279,10 @@ class FreqtradeConnector(AtlasConnector):
         except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
             return None
 
-    async def stop_trader(self) -> bool:
-        """Ask Freqtrade to stop its trading worker through the authenticated API."""
+    async def stop_new_entries(self) -> bool:
+        """Block new entries while Freqtrade manages existing trades to their exits."""
         try:
-            response = await self._authenticated_post("/stop")
+            response = await self._authenticated_post("/stopbuy")
             return response is not None and response.status_code == 200
         except httpx.HTTPError as exc:
             logger.warning("Freqtrade stop request failed: %s", type(exc).__name__)
