@@ -57,17 +57,20 @@ execution path.
   StoplossGuard, plus equity-based MaxDrawdown locks at 1.5% (1 day), 3% (7
   days), and 8% (30 days). These protections pause new entries after closed
   trades; they do not liquidate positions or kill the Freqtrade process.
-- OWNEX's risk supervisor polls the authenticated Freqtrade `/daily` and
-  `/weekly` endpoints every 30 seconds. A realized daily loss of 1.5% or
-  weekly loss of 3% requests the Freqtrade `/stopbuy` endpoint (blocks new
-  entries while existing positions continue to be managed by their exit rules)
-  and creates a persistent `freqtrade.risk-lock.json`. The lock blocks adapter restarts
+- OWNEX's risk supervisor polls the authenticated Freqtrade `/daily`,
+  `/weekly`, and `/status` endpoints every 30 seconds. It combines closed
+  trade PnL from the daily/weekly windows with the current open-trade
+  `profit_abs` from `/status`. A combined daily loss of 1.5% or weekly loss
+  of 3% requests Freqtrade `/stopbuy` (blocks new entries while existing
+  positions continue to be managed by their exit rules) and creates a
+  persistent `freqtrade.risk-lock.json`. The lock blocks adapter restarts
   until a human reviews the event and manually removes the lock file.
-- The daily/weekly endpoint reports **closed-trade realized PnL only**. Open
-  trade floating losses are not included in those windows. The strategy's
-  individual stoploss remains the per-position guard; MaxDrawdown also uses
-  closed trades. This pilot therefore does not claim an exchange-side
-  guaranteed daily loss cap.
+- The 30-day `MaxDrawdown` protection uses Freqtrade's closed-trade equity
+  history; it does not include open-trade floating PnL. The daily/weekly
+  supervisor does include open PnL, updated on each 30-second poll. The
+  per-trade stoploss remains the fastest configured position-level guard.
+  This is a software risk control, not an exchange-side guaranteed loss cap;
+  fast market gaps and API/poll delays can exceed configured thresholds.
 - If the risk API/authentication becomes unavailable for 10 consecutive
   30-second checks (after startup grace), OWNEX latches a monitor-unavailable
   risk lock and tries to stop trading. If the API stop fails, OWNEX terminates
