@@ -44,6 +44,9 @@ class FakeFreqtradeClient:
         self.get_calls.append((path, kwargs))
         if path == "/ping":
             return FakeResponse(200, {"status": "pong"})
+        if path == "/status":
+            assert self.headers.get("Authorization") == "Bearer access-test"
+            return FakeResponse(200, [{"profit_abs": -0.05}])
         if path == "/trades":
             assert self.headers.get("Authorization") == "Bearer access-test"
             return FakeResponse(200, {"trades": []})
@@ -128,10 +131,12 @@ def test_connector_reads_daily_weekly_realized_pnl_and_can_stop_trader(monkeypat
     async def scenario() -> None:
         windows = await connector.get_profit_windows()
         assert windows is not None
-        assert windows["daily"]["rel_profit"] == -0.008
-        assert windows["weekly"]["rel_profit"] == -0.012
+        assert windows["daily"]["rel_profit"] == -0.01
+        assert windows["weekly"]["rel_profit"] == -0.014
+        assert windows["daily"]["open_unrealized_abs_profit"] == -0.05
         stopped = await connector.stop_new_entries()
         assert stopped is True
+        assert any(path == "/status" for path, _ in fake_client.get_calls)
         assert any(path == "/daily" for path, _ in fake_client.get_calls)
         assert any(path == "/weekly" for path, _ in fake_client.get_calls)
         assert any(path == "/stopbuy" for path, _ in fake_client.login_calls)
