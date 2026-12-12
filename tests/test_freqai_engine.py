@@ -171,7 +171,11 @@ def test_adapter_recovers_verified_process_after_api_restart(tmp_path: Path, mon
     monkeypatch.setattr(adapter, "_process_matches", lambda _state: True)
 
     status = adapter.get_bot_status()
-    assert status == {"running": True, "pid": 12345, "recovered": True, "managed": True}
+    assert status["running"] is True
+    assert status["pid"] == 12345
+    assert status["recovered"] is True
+    assert status["managed"] is True
+    assert status["risk_locked"] is False
 
 
 def test_adapter_does_not_signal_unverified_recovered_pid(tmp_path: Path, monkeypatch) -> None:
