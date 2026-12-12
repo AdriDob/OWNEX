@@ -142,3 +142,52 @@ def test_config_repairs_malformed_nested_exchange_and_freqai_sections() -> None:
     assert config["exchange"]["ccxt_config"]["enableRateLimit"] is True
     assert config["freqai"]["enabled"] is True
     assert config["api_server"]["listen_port"] == 8091
+
+
+
+def test_adapter_persists_process_identity_state_with_private_permissions(tmp_path: Path) -> None:
+    from core.investment.adapters.freqtrade_adapter import FreqtradeAdapter
+
+    adapter = FreqtradeAdapter({"freqtrade_dir": str(tmp_path / "freqtrade")})
+    adapter._write_process_state(987654321, "OwnexFreqAIStrategy")
+    state = adapter._read_process_state()
+
+    assert state is not None
+    assert state["pid"] == 987654321
+    assert state["strategy"] == "OwnexFreqAIStrategy"
+    assert state["config_path"] == str(adapter._config_file.resolve())
+    if __import__("os").name == "posix":
+        assert adapter._pid_file.stat().st_mode & 0o777 == 0o600
+
+
+def test_adapter_recovers_verified_process_after_api_restart(tmp_path: Path, monkeypatch) -> None:
+    from core.investment.adapters import freqtrade_adapter as adapter_module
+
+    adapter = adapter_module.FreqtradeAdapter({"freqtrade_dir": str(tmp_path / "freqtrade")})
+    adapter._write_process_state(12345, "OwnexFreqAIStrategy")
+    process_key = str(adapter._freqtrade_dir.resolve())
+    monkeypatch.delitem(adapter_module._ACTIVE_PROCESSES, process_key, raising=False)
+    monkeypatch.setattr(adapter, "_pid_exists", lambda _pid: True)
+    monkeypatch.setattr(adapter, "_process_matches", lambda _state: True)
+
+    status = adapter.get_bot_status()
+    assert status == {"running": True, "pid": 12345, "recovered": True, "managed": True}
+
+
+def test_adapter_does_not_signal_unverified_recovered_pid(tmp_path: Path, monkeypatch) -> None:
+    from core.investment.adapters import freqtrade_adapter as adapter_module
+
+    adapter = adapter_module.FreqtradeAdapter({"freqtrade_dir": str(tmp_path / "freqtrade")})
+    adapter._write_process_state(12345, "OwnexFreqAIStrategy")
+    process_key = str(adapter._freqtrade_dir.resolve())
+    monkeypatch.delitem(adapter_module._ACTIVE_PROCESSES, process_key, raising=False)
+    monkeypatch.setattr(adapter, "_pid_exists", lambda _pid: True)
+    monkeypatch.setattr(adapter, "_process_matches", lambda _state: False)
+
+    status = adapter.get_bot_status()
+    result = asyncio.run(adapter.stop_bot())
+
+    assert status["running"] is True
+    assert status["managed"] is False
+    assert result["success"] is False
+    assert "identity cannot be verified" in result["error"]
