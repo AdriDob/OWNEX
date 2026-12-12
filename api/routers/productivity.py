@@ -3,14 +3,19 @@
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from api.middleware.session_auth import require_session
 from cores.productivity.daily_planning import (
     TaskStatus,
     get_daily_planning_system,
 )
 
-router = APIRouter(prefix="/productivity", tags=["productivity"])
+router = APIRouter(
+    prefix="/productivity",
+    tags=["productivity"],
+    dependencies=[Depends(require_session)],
+)
 
 
 @router.get("/daily-plan")

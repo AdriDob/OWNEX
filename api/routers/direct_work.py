@@ -13,9 +13,10 @@ from dataclasses import fields
 from enum import StrEnum
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
+from api.middleware.session_auth import require_session
 from cores.direct_work_engine.discovery import BaseDiscoveryAdapter
 from cores.direct_work_engine.engine import DirectWorkEngine
 from cores.direct_work_engine.extension import ExtensionEvaluator
@@ -35,11 +36,15 @@ from cores.direct_work_engine.models import (
 from cores.direct_work_engine.negotiation import TermAnalyzer
 from cores.direct_work_engine.scoring import ZeroBarrierScorer
 from cores.direct_work_engine.skill_gap import SkillAmplifier
-from cores.direct_work_engine.workbank import get_workbank
+from cores.direct_work_engine.workbank import TERMINAL_ITEM_STATES, get_workbank
 
 logger = logging.getLogger("ownex.api.direct_work")
 
-router = APIRouter(prefix="/direct-work", tags=["direct-work"])
+router = APIRouter(
+    prefix="/direct-work",
+    tags=["direct-work"],
+    dependencies=[Depends(require_session)],
+)
 
 _engine: DirectWorkEngine | None = None
 
@@ -345,6 +350,11 @@ class WorkBankCycleRequest(BaseModel):
     profile: dict[str, Any] | None = None
 
 
+# Manual status transitions allowed via the API. Canonical pipeline states
+# (ready_to_*, delivered, preparing, needs_access) keep their dedicated flows.
+_MANUAL_ITEM_STATES = {"unpaid_evidence", "expired", "blocked", "needs_revalidation"}
+
+
 class ExtensionRequest(BaseModel):
     name: str
     description: str
@@ -551,6 +561,8 @@ async def direct_work_deliver_prepare(item_id: str) -> dict[str, Any]:
     item = get_workbank().get_item(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Work-bank item not found")
+    if item.status in TERMINAL_ITEM_STATES:
+        raise HTTPException(status_code=409, detail=f"item_terminal:{item.status}")
 
     executor = AssistedExecutor(base_executor=None)
     opportunity = {
@@ -596,6 +608,8 @@ async def direct_work_deliver_approve(item_id: str) -> dict[str, Any]:
     item = bank.get_item(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Work-bank item not found")
+    if item.status in TERMINAL_ITEM_STATES:
+        raise HTTPException(status_code=409, detail=f"item_terminal:{item.status}")
     bank.mark_delivered(item_id)
 
     # Espejo canónico: la aprobación humana (gate) → SUBMITTED en la cola única.
@@ -624,6 +638,8 @@ async def direct_work_auto_submit(item_id: str) -> dict[str, Any]:
     item = bank.get_item(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Work-bank item not found")
+    if item.status in TERMINAL_ITEM_STATES:
+        raise HTTPException(status_code=409, detail=f"item_terminal:{item.status}")
 
     # Check trust engine approval
     trust_engine = get_trust_engine()
@@ -651,6 +667,22 @@ async def direct_work_auto_submit(item_id: str) -> dict[str, Any]:
     result = await executor.auto_submit(prepared)
 
     return {**result, "item_id": item.id, "trust_reason": reason}
+
+
+@router.post("/workbank/{item_id}/status")
+async def direct_work_workbank_set_status(item_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Manual status transition for extension states (unpaid_evidence, expired,
+    blocked, needs_revalidation). Delivered→unpaid_evidence is the payment-pending
+    flow; acceptance and payment remain separate verified outcomes."""
+    status = str(body.get("status", ""))
+    if status not in _MANUAL_ITEM_STATES:
+        raise HTTPException(status_code=422, detail=f"status_not_allowed:{status}")
+    bank = get_workbank()
+    if not bank.get_item(item_id):
+        raise HTTPException(status_code=404, detail="Work-bank item not found")
+    if not bank.set_status(item_id, status):
+        raise HTTPException(status_code=500, detail="status_update_failed")
+    return {"item_id": item_id, "status": status}
 
 
 @router.get("/deliver/pending")

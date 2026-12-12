@@ -12,16 +12,21 @@ import logging
 from dataclasses import asdict
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from api.middleware.session_auth import require_session
 from api.routers.direct_work import _profile_from_dict
 from cores.career_engine import CareerEngine
 from cores.direct_work_engine.models import OpportunityCategory
 
 logger = logging.getLogger("ownex.api.career")
 
-router = APIRouter(prefix="/career", tags=["career"])
+router = APIRouter(
+    prefix="/career",
+    tags=["career"],
+    dependencies=[Depends(require_session)],
+)
 
 _engine = CareerEngine()
 

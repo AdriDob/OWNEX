@@ -1,0 +1,234 @@
+"""Tests for the /api/workspace facade router.
+
+Bare-app mount with require_session overridden — same pattern as
+test_workbank.py. All endpoints are read-only except notification actions,
+which run against the isolated test DB.
+"""
+
+from __future__ import annotations
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from api.middleware.session_auth import require_session
+from api.routers.workspace import router
+from database.db import SessionLocal, init_db
+from database.models import Notification
+
+app = FastAPI()
+app.include_router(router)
+app.dependency_overrides[require_session] = lambda: {"device_id": "test", "user_id": None, "data": {}}
+client = TestClient(app)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _ensure_tables() -> None:
+    init_db()
+
+
+class TestWorkspaceHealth:
+    def test_health_shape(self) -> None:
+        r = client.get("/api/workspace/health")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["api"] == "ok"
+        assert "eventbus" in data
+        assert "scheduler" in data
+        assert "workbank_count" in data
+
+
+class TestEarnFacade:
+    def test_sources_shape(self) -> None:
+        r = client.get("/api/workspace/earn/sources")
+        assert r.status_code == 200
+        data = r.json()
+        assert "sources" in data and "total" in data
+        for s in data["sources"]:
+            assert {"name", "category", "status", "origin", "url"} <= set(s)
+        catalog = [s for s in data["sources"] if s["origin"] == "catalog"]
+        for s in catalog:
+            assert {"description", "apply_method", "quality_score", "tags"} <= set(s)
+
+    def test_workbank_shape(self) -> None:
+        r = client.get("/api/workspace/earn/workbank")
+        assert r.status_code == 200
+        data = r.json()
+        assert "counts_by_status" in data
+        assert "items" in data
+        assert "total" in data
+
+    def test_opportunities_shape(self) -> None:
+        r = client.get("/api/workspace/earn/opportunities", params={"limit": 10})
+        assert r.status_code == 200
+        data = r.json()
+        assert "opportunities" in data and "per_source" in data
+        for opp in data["opportunities"]:
+            assert "source" in opp
+
+    def test_income_shape(self) -> None:
+        r = client.get("/api/workspace/earn/income")
+        assert r.status_code == 200
+        data = r.json()
+        assert "generated_at" in data
+        if "workbank" in data:
+            assert "by_status" in data["workbank"]
+            assert "reward_by_currency" in data["workbank"]
+
+    def test_next_action_shape(self) -> None:
+        r = client.get("/api/workspace/earn/next-action")
+        assert r.status_code == 200
+        data = r.json()
+        assert "generated_at" in data
+        assert "action" in data or "reason" in data
+
+    def test_workbank_guide_404(self) -> None:
+        r = client.get("/api/workspace/earn/workbank/nonexistent-item/guide")
+        assert r.status_code == 404
+
+    def test_workbank_guide_shape(self) -> None:
+        wb = client.get("/api/workspace/earn/workbank").json()
+        items = [i for i in wb.get("items", []) if i.get("id")]
+        if not items:
+            pytest.skip("workbank empty")
+        r = client.get(f"/api/workspace/earn/workbank/{items[0]['id']}/guide")
+        assert r.status_code == 200
+        data = r.json()
+        assert {"steps", "progress", "where_to_go"} <= set(data)
+        for s in data["steps"]:
+            assert {"id", "status"} <= set(s)
+
+
+class TestInvestFacade:
+    def test_summary_shape(self) -> None:
+        r = client.get("/api/workspace/invest/summary")
+        assert r.status_code == 200
+        data = r.json()
+        assert "accounts" in data and "errors" in data
+        for card in data["accounts"]:
+            assert "name" in card and "provenance" in card
+
+
+class TestAgentsFacade:
+    def test_overview_shape(self) -> None:
+        r = client.get("/api/workspace/agents/overview")
+        assert r.status_code == 200
+        data = r.json()
+        assert "devin" in data
+        assert "errors" in data
+
+    def test_devin_tasks_shape(self) -> None:
+        r = client.get("/api/workspace/agents/devin/tasks", params={"limit": 5})
+        assert r.status_code == 200
+        data = r.json()
+        assert "tasks" in data and "total" in data
+
+    def test_devin_models_shape(self) -> None:
+        r = client.get("/api/workspace/agents/devin/models")
+        assert r.status_code == 200
+        data = r.json()
+        assert "models" in data and "command_types" in data
+        assert len(data["models"]) > 0
+
+    def test_chat_rejects_empty(self) -> None:
+        r = client.post("/api/workspace/agents/chat", json={"message": "   "})
+        assert r.status_code == 400
+
+    def test_chat_stream_rejects_empty(self) -> None:
+        r = client.post("/api/workspace/agents/chat/stream", json={"message": ""})
+        assert r.status_code == 400
+
+
+class TestRemoteFacade:
+    def test_overview_shape(self) -> None:
+        r = client.get("/api/workspace/remote/overview")
+        assert r.status_code == 200
+        data = r.json()
+        assert {"sessions", "session_count", "commands", "pending_commands", "errors"} <= set(data)
+        for s in data["sessions"]:
+            assert {"id", "device_id", "last_activity"} <= set(s)
+        for c in data["commands"]:
+            assert {"id", "status", "risk_level"} <= set(c)
+
+    def test_overview_limit(self) -> None:
+        r = client.get("/api/workspace/remote/overview", params={"limit": 5})
+        assert r.status_code == 200
+        assert len(r.json()["commands"]) <= 5
+
+
+class TestManageFacade:
+    def test_summary_shape(self) -> None:
+        r = client.get("/api/workspace/manage/summary")
+        assert r.status_code == 200
+        data = r.json()
+        assert "generated_at" in data and "errors" in data
+
+    def test_transactions_shape(self) -> None:
+        r = client.get("/api/workspace/manage/transactions", params={"limit": 5})
+        assert r.status_code == 200
+        data = r.json()
+        assert "transactions" in data and "total" in data
+
+    def test_budgets_shape(self) -> None:
+        r = client.get("/api/workspace/manage/budgets")
+        assert r.status_code == 200
+        assert "budgets" in r.json()
+
+
+class TestNotificationsFacade:
+    @pytest.fixture()
+    def notification_id(self) -> int:
+        session = SessionLocal()
+        try:
+            n = Notification(
+                notification_type="test",
+                title="test notif",
+                message="workspace test",
+                category="sistema",
+                is_read="false",
+                archived="false",
+                pinned="false",
+            )
+            session.add(n)
+            session.commit()
+            return n.id
+        finally:
+            session.close()
+
+    def test_list_shape(self) -> None:
+        r = client.get("/api/workspace/notifications")
+        assert r.status_code == 200
+        data = r.json()
+        assert "notifications" in data and "total" in data
+        for n in data["notifications"]:
+            assert {"id", "category", "read", "archived", "pinned"} <= set(n)
+
+    def test_invalid_category_422(self) -> None:
+        r = client.get("/api/workspace/notifications", params={"category": "bogus"})
+        assert r.status_code == 422
+
+    def test_read_archive_pin_actions(self, notification_id: int) -> None:
+        r = client.post(f"/api/workspace/notifications/{notification_id}/read")
+        assert r.status_code == 200
+        assert r.json()["read"] is True
+
+        r = client.post(f"/api/workspace/notifications/{notification_id}/pin")
+        assert r.status_code == 200
+        assert r.json()["pinned"] is True
+
+        r = client.post(f"/api/workspace/notifications/{notification_id}/archive")
+        assert r.status_code == 200
+        assert r.json()["archived"] is True
+
+    def test_unknown_action_404(self, notification_id: int) -> None:
+        r = client.post(f"/api/workspace/notifications/{notification_id}/bogus")
+        assert r.status_code == 404
+
+    def test_missing_notification_404(self) -> None:
+        r = client.post("/api/workspace/notifications/99999999/read")
+        assert r.status_code == 404
+
+    def test_read_all(self) -> None:
+        r = client.post("/api/workspace/notifications/read-all")
+        assert r.status_code == 200
+        assert "updated" in r.json()

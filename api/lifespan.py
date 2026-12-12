@@ -86,6 +86,7 @@ async def run_background_init(app: Any, bus: Any) -> None:
 
     # ── Phase 8: Event store, subscribers, bridges ──
     _defer("event_store", _init_event_store, bus)
+    _defer("inbox_bridge", _init_inbox_bridge, bus)
     _defer("notification_bridges", _init_notification_bridges, bus, app)
     _defer("copilot_handlers", _init_copilot_handlers, bus, app)
     _defer("telegram_bridge", _init_telegram_bridge, bus)
@@ -527,6 +528,14 @@ def _init_event_store(bus: Any) -> None:
 
     bus.subscribe("opportunity:found", _opportunity_handler)
     bus.subscribe("opportunity:updated", _opportunity_handler)
+
+
+def _init_inbox_bridge(bus: Any) -> None:
+    """Workspace Notification Engine v1: persist key EventBus events to the
+    in-app inbox (inbox only — no external channels)."""
+    from cores.notifications.inbox import subscribe_inbox
+
+    subscribe_inbox(bus)
 
 
 def _init_notification_bridges(bus: Any, app: Any) -> None:

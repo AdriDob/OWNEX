@@ -284,6 +284,13 @@ class RemoteBridge:
     def get_session(self, session_id: str) -> BridgeSession | None:
         return self._sessions.get(session_id)
 
+    @property
+    def session_count(self) -> int:
+        return len(self._sessions)
+
+    def list_sessions(self) -> list[BridgeSession]:
+        return sorted(self._sessions.values(), key=lambda s: s.last_activity, reverse=True)
+
     async def process_message(
         self,
         session_id: str,
@@ -317,6 +324,22 @@ class RemoteBridge:
         )
 
         if cmd.requires_confirmation and not auto_approve:
+            try:
+                from cores.events.event_bus import get_event_bus
+
+                get_event_bus().publish(
+                    "approval.remote_command",
+                    priority="high",
+                    title=f"Comando remoto requiere aprobación ({cmd.risk_level.value})",
+                    message=f"{cmd.user_input[:200]} — sesión {session_id}",
+                    session_id=session_id,
+                    command_id=cmd.id,
+                    risk_level=cmd.risk_level.value,
+                    link="/remote",
+                )
+            except Exception:
+                logger.debug("remote bridge: inbox event publish failed", exc_info=True)
+
             return {
                 "type": "confirmation_required",
                 "command_id": cmd.id,
@@ -334,6 +357,22 @@ class RemoteBridge:
         cmd.status = "completed" if result.success else "failed"
         cmd.result = result.results
         cmd.error = str(result.errors) if result.errors else None
+
+        if not result.success:
+            try:
+                from cores.events.event_bus import get_event_bus
+
+                get_event_bus().publish(
+                    "remote_command.failed",
+                    priority="high",
+                    title=f"Comando remoto falló ({cmd.risk_level.value})",
+                    message=f"{cmd.user_input[:200]} — {cmd.error}"[:500] if cmd.error else cmd.user_input[:200],
+                    session_id=session_id,
+                    command_id=cmd.id,
+                    link="/remote",
+                )
+            except Exception:
+                logger.debug("remote bridge: failure event publish failed", exc_info=True)
 
         self.memory.set(
             MemoryNamespace.CONVERSATION,

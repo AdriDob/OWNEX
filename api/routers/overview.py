@@ -1,16 +1,13 @@
 from __future__ import annotations
 
-import contextlib
-import json
 import logging
-from typing import Any
 
 from fastapi import APIRouter
+from sqlalchemy import case
 from sqlalchemy import func as sa_func
 
 # Import HHD tracker
 from core.system.hhd_tracker import get_hhd_summary, init_hhd_tracker
-from cores.engine.unified_scoring import score as unified_score
 from cores.engine.unified_scoring import score_target as unified_score_target
 from cores.gateway.schemas import safe_response
 from cores.targets.models import TargetIntel
@@ -23,6 +20,27 @@ router = APIRouter(prefix="/api", tags=["overview"])
 # Initialize HHD tracker on module load
 init_hhd_tracker()
 
+RISK_BUCKETS = ("critical", "high", "medium", "low", "info")
+
+# Risk thresholds — single source of truth for the bucket boundaries.
+RISK_CRITICAL = 50
+RISK_HIGH = 25
+RISK_MEDIUM = 10
+RISK_LOW = 1
+
+TOP_TARGETS_LIMIT = 10
+
+
+def _risk_bucket_expr():
+    """CASE expression mapping risk_score to its bucket."""
+    return case(
+        (models.Endpoint.risk_score >= RISK_CRITICAL, "critical"),
+        (models.Endpoint.risk_score >= RISK_HIGH, "high"),
+        (models.Endpoint.risk_score >= RISK_MEDIUM, "medium"),
+        (models.Endpoint.risk_score >= RISK_LOW, "low"),
+        else_="info",
+    )
+
 
 @router.get("/overview")
 def get_overview():
@@ -34,51 +52,40 @@ def get_overview():
         active_scans = session.query(models.ScanRun).filter(models.ScanRun.status.in_(["pending", "running"])).count()
         confirmed_count = session.query(models.Verdict).filter(models.Verdict.status == "confirmed").count()
 
-        # Risk/vector distribution — deduplicate by (path, method) to minimise scoring calls
-        high_signal = 0
+        # Risk distribution — risk_score is materialized by
+        # cores.engine.risk_backfill, so this is three SQL aggregates instead of
+        # loading and scoring ~1M endpoints on every request.
+        bucket_expr = _risk_bucket_expr()
+        risk_buckets: dict[str, int] = dict.fromkeys(RISK_BUCKETS, 0)
         total_risk = 0.0
-        risk_buckets: dict[str, int] = {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
+        scored_endpoints = 0
+        high_signal = 0
+        for bucket, count, risk_sum in (
+            session.query(bucket_expr, sa_func.count(models.Endpoint.id), sa_func.sum(models.Endpoint.risk_score))
+            .filter(models.Endpoint.risk_score.isnot(None))
+            .group_by(bucket_expr)
+            .all()
+        ):
+            risk_buckets[bucket] = int(count)
+            scored_endpoints += int(count)
+            total_risk += float(risk_sum or 0.0)
+            if bucket in ("critical", "high"):
+                high_signal += int(count)
+
         vector_dist: dict[str, int] = {}
-        endpoint_target_ids: dict[int, int] = {}
-        _score_cache: dict[tuple[str, str], dict[str, Any]] = {}
+        for vector, count in (
+            session.query(models.Endpoint.risk_vector, sa_func.count(models.Endpoint.id))
+            .filter(models.Endpoint.risk_score.isnot(None))
+            .group_by(models.Endpoint.risk_vector)
+            .all()
+        ):
+            vector_dist[str(vector or "Unknown")] = int(count)
 
-        for ep in session.query(
-            models.Endpoint.path,
-            models.Endpoint.method,
-            models.Endpoint.params,
-            models.Endpoint.target_id,
-            models.Endpoint.id,
-        ).all():
-            ep_params = {}
-            if ep.params:
-                with contextlib.suppress(json.JSONDecodeError, ValueError):
-                    ep_params = json.loads(ep.params)
-            key = (ep.path or "/", ep.method or "GET")
-            if key not in _score_cache:
-                _score_cache[key] = unified_score(*key, ep_params)
-            s = _score_cache[key]
-            rs = s.get("risk_score", 0)
-            total_risk += rs
-            endpoint_target_ids[ep.id] = ep.target_id
-            if rs >= 50:
-                risk_buckets["critical"] += 1
-                high_signal += 1
-            elif rs >= 25:
-                risk_buckets["high"] += 1
-                high_signal += 1
-            elif rs >= 10:
-                risk_buckets["medium"] += 1
-            elif rs >= 1:
-                risk_buckets["low"] += 1
-            else:
-                risk_buckets["info"] += 1
-            vec = s.get("vector", "Unknown")
-            vector_dist[vec] = vector_dist.get(vec, 0) + 1
-
-        avg_risk = round(total_risk / max(endpoint_count, 1), 1)
+        unscored_endpoints = max(endpoint_count - scored_endpoints, 0)
+        avg_risk = round(total_risk / max(scored_endpoints, 1), 1)
 
         # Severity counts — SQL GROUP BY
-        severity_counts: dict[str, int] = {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
+        severity_counts: dict[str, int] = dict.fromkeys(RISK_BUCKETS, 0)
         for row in session.query(models.Finding.severity, sa_func.count(models.Finding.id)).group_by(models.Finding.severity).all():
             sev = (row[0] or "info").lower()
             severity_counts[sev] = row[1]
@@ -116,19 +123,45 @@ def get_overview():
             else:
                 pipeline_stages["detected"] += 1
 
-        # Top targets — one query per target is unavoidable for scoring, but limit to 10
-        targets = session.query(models.Target).limit(10).all()
+        # Top targets — one grouped query for the top-10, no per-target endpoint loads
+        targets = session.query(models.Target).limit(TOP_TARGETS_LIMIT).all()
+        target_ids = [t.id for t in targets]
+        target_stats: dict[int, dict[str, int]] = {}
+        if target_ids:
+            # Flags come from the materialized risk_surfaces column so this stays
+            # an index-only scan (a path LIKE would force a table read per row).
+            rows = (
+                session.query(
+                    models.Endpoint.target_id,
+                    sa_func.count(models.Endpoint.id),
+                    sa_func.sum(case((models.Endpoint.risk_surfaces.like("%graphql%"), 1), else_=0)),
+                    sa_func.sum(case((models.Endpoint.risk_surfaces.like("%admin%"), 1), else_=0)),
+                    sa_func.sum(case((models.Endpoint.risk_surfaces.like("%data_exfiltration%"), 1), else_=0)),
+                )
+                .filter(models.Endpoint.target_id.in_(target_ids))
+                .group_by(models.Endpoint.target_id)
+                .all()
+            )
+            for target_id, ep_count, graphql, admin, exports in rows:
+                target_stats[target_id] = {
+                    "endpoint_count": int(ep_count or 0),
+                    "has_graphql": int(graphql or 0),
+                    "has_admin": int(admin or 0),
+                    "has_api": 0,
+                    "has_exports": int(exports or 0),
+                }
+
         top_targets = []
         for t in targets:
-            ep_count = session.query(models.Endpoint).filter(models.Endpoint.target_id == t.id).count()
-            ep_paths = [row[0] for row in session.query(models.Endpoint.path).filter(models.Endpoint.target_id == t.id).all()]
+            stats = target_stats.get(t.id) or {}
+            first_path = session.query(models.Endpoint.path).filter(models.Endpoint.target_id == t.id).limit(1).scalar()
             roi = unified_score_target(
                 {
-                    "api_count": ep_count,
-                    "has_graphql": any("/graphql" in (p or "").lower() for p in ep_paths),
-                    "has_admin": any("admin" in (p or "").lower() for p in ep_paths),
-                    "has_api": any("/api/" in p for p in ep_paths if p),
-                    "has_exports": any("export" in (p or "").lower() for p in ep_paths),
+                    "api_count": stats.get("endpoint_count", 0),
+                    "has_graphql": bool(stats.get("has_graphql")),
+                    "has_admin": bool(stats.get("has_admin")),
+                    "has_api": bool(stats.get("has_api")),
+                    "has_exports": bool(stats.get("has_exports")),
                     "source": (t.name or "").lower(),
                 }
             )
@@ -137,9 +170,9 @@ def get_overview():
                     "id": t.id,
                     "name": t.name,
                     "domain": t.domain,
-                    "endpoint_count": ep_count,
+                    "endpoint_count": stats.get("endpoint_count", 0),
                     "roi_score": round(roi.get("roi_score", 0), 2),
-                    "path": ep_paths[0] if ep_paths else "/",
+                    "path": first_path or "/",
                 }
             )
 
@@ -161,6 +194,8 @@ def get_overview():
         result = {
             "targets": target_count,
             "endpoints": endpoint_count,
+            "scored_endpoints": scored_endpoints,
+            "unscored_endpoints": unscored_endpoints,
             "findings": finding_count,
             "confirmed": confirmed_count,
             "active_scans": active_scans,

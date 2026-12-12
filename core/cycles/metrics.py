@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 
 from core.cycles.models import Cycle
 from core.database.manager import get_db_manager
-from cores.opportunity.engine import SEED_OPPORTUNITIES
 
 logger = logging.getLogger("core.cycles.metrics")
 
@@ -36,43 +35,26 @@ class CycleMetricsEngine:
         return self._session.query(Cycle).filter(Cycle.slug == slug).first()
 
     def compute_security_cycle(self) -> dict[str, Any]:
-        """Compute metrics for Security Cycle (Rastro/Bug Bounty)."""
-        # Get data from real Rastro opportunities via OpportunityEngine
+        """Compute metrics for Security Cycle from the live revenue ledger."""
         try:
-            from cores.opportunity.engine import get_opportunity_engine
+            from cores.opportunity.revenue_ledger import get_financial_summary
 
-            engine = get_opportunity_engine()
-            # Use seeded opportunities directly since they represent real opportunities
-            # Imported at the top of the file: SEED_OPPORTUNITIES
-            opportunities = SEED_OPPORTUNITIES
+            summary = get_financial_summary()
+            # Real opportunities scraped by the live pipeline (advertised
+            # bucket). Never seed/demo data.
+            opportunities_found = int(summary["counts"].get("advertised", 0))
 
-            # Calculate real metrics
-            opportunities_found = len(opportunities)
-
-            # Get active/in_progress opportunities (simplified heuristic)
-            active_tasks = len([o for o in opportunities if getattr(o, "status", None) == "active"])
-            completed_tasks = len([o for o in opportunities if getattr(o, "status", None) == "completed"])
-
-            # Calculate estimated value from opportunities with payout info
-            estimated_value = sum(float(getattr(o, "reward_min", 0) + getattr(o, "reward_max", 0)) / 2 for o in opportunities)
-
-            # Calculate success rate based on opportunity confidence/stage
-            success_rate = 0.7 if opportunities_found > 0 else 0.0
-
-            # Get last execution from engine metrics or database
-            engine_metrics = engine.get_stats() if hasattr(engine, "get_stats") else {}
-
-            last_execution = engine_metrics.get("last_refresh") or None
-            next_action = "Scan targets in Rastro"
-
+            # No monetary KPI without a validated pipeline value: advertised
+            # rewards are platform estimates, NOT income. Verified income is
+            # tracked separately by the evidence-gated financial modules.
             return {
                 "opportunities_found": opportunities_found,
-                "tasks_active": active_tasks,
-                "tasks_completed": completed_tasks,
-                "estimated_value": estimated_value,
-                "success_rate": success_rate,
-                "last_execution": last_execution,
-                "next_action": next_action,
+                "tasks_active": 0,
+                "tasks_completed": 0,
+                "estimated_value": 0.0,
+                "success_rate": 0.0,
+                "last_execution": None,
+                "next_action": "Scan targets in Rastro",
             }
         except Exception as e:
             # Fallback to placeholder if real data unavailable

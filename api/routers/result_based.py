@@ -9,14 +9,19 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
+from api.middleware.session_auth import require_session
 from cores.result_based import FirstDayGuide, ResultBasedClassifier
 
 logger = logging.getLogger("ownex.api.result_based")
 
-router = APIRouter(prefix="/result-based", tags=["result-based"])
+router = APIRouter(
+    prefix="/result-based",
+    tags=["result-based"],
+    dependencies=[Depends(require_session)],
+)
 
 _guide: FirstDayGuide | None = None
 

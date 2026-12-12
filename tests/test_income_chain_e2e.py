@@ -21,6 +21,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from api.middleware.session_auth import require_session
 from api.routers.direct_work import router as direct_work_router
 from cores.direct_work_engine.discovery import BaseDiscoveryAdapter, DiscoverySource, UniversalDiscovery
 from cores.direct_work_engine.models import Opportunity, OpportunityCategory, WorkPlatform
@@ -35,6 +36,7 @@ from cores.revenue_tracker.revenue_tracker import (
 
 app = FastAPI()
 app.include_router(direct_work_router)
+app.dependency_overrides[require_session] = lambda: {"device_id": "test", "user_id": None, "data": {}}
 client = TestClient(app)
 
 

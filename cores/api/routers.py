@@ -240,15 +240,37 @@ async def secrets_health():
     return {"secrets": manager.health()}
 
 
+def _mask_secret(value: str) -> str:
+    """Mask a secret for display: keep a short prefix, hide the rest."""
+    if len(value) <= 4:
+        return "****"
+    return value[:2] + "•" * min(len(value) - 2, 8)
+
+
 @router.get("/secrets/{key}")
-async def get_secret(key: str):
-    """Get a secret value."""
+async def get_secret(key: str, reveal: bool = False):
+    """Get a secret value (masked by default; ``?reveal=true`` returns raw)."""
     manager = get_secrets_manager()
     try:
         value = manager.get_or_raise(key)
-        return {"key": key, "value": value, "found": True}
     except KeyError:
         return JSONResponse({"key": key, "found": False, "error": "Secret not found"}, status_code=404)
+    if reveal:
+        logger.warning("[SECRETS] Raw value revealed for key=%s", key)
+        try:
+            from core.credentials.vault import _log_credential_access
+
+            _log_credential_access("reveal", "core_secrets", key)
+        except Exception:
+            logger.debug("[SECRETS] audit log write failed", exc_info=True)
+        return {"key": key, "value": value, "found": True, "masked": False}
+    return {
+        "key": key,
+        "value": _mask_secret(value),
+        "value_length": len(value),
+        "found": True,
+        "masked": True,
+    }
 
 
 @router.put("/secrets/{key}")

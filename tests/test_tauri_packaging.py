@@ -81,3 +81,25 @@ class TestVersionSync:
         pkg = json.loads((REPO_ROOT / "package.json").read_text(encoding="utf-8"))
         assert f'version = "{version}"' in cargo
         assert pkg["version"] == version
+        assert (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip() == version
+
+    def test_version_engine_syncs_runtime_version_file(self, tmp_path: Path) -> None:
+        from core.system.version_engine import VersionEngine
+
+        (tmp_path / "VERSION.txt").write_text("9.0.0\n", encoding="utf-8")
+        (tmp_path / "VERSION").write_text("9.3.0\n", encoding="utf-8")
+        (tmp_path / "package.json").write_text('{"version": "9.3.0"}\n', encoding="utf-8")
+        (tmp_path / "src-tauri").mkdir()
+        (tmp_path / "src-tauri" / "tauri.conf.json").write_text('{"version": "9.3.0"}\n', encoding="utf-8")
+        cargo = tmp_path / "src-tauri" / "Cargo.toml"
+        cargo.write_text('[package]\nversion = "9.3.0"\n\n[dependencies]\ntauri = { version = "2" }\n', encoding="utf-8")
+        engine = VersionEngine(root=tmp_path)
+
+        assert engine.sync_runtime_version() is True
+        assert (tmp_path / "VERSION").read_text(encoding="utf-8") == "9.0.0\n"
+        assert engine.sync_runtime_version() is False
+        assert engine.sync_root_package() is True
+        assert engine.sync_tauri_config() is True
+        assert engine.sync_tauri_cargo() is True
+        assert 'version = "9.0.0"' in cargo.read_text(encoding="utf-8")
+        assert 'tauri = { version = "2" }' in cargo.read_text(encoding="utf-8")

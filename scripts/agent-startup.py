@@ -81,13 +81,25 @@ def load_operating_context() -> bool:
     from core.operating_context import OperatingContext
 
     oc = OperatingContext()
-    ok = oc.load()
+    try:
+        ok = oc.load()
+    except Exception as exc:
+        # Loading the canonical document is useful even when the optional
+        # persistent-memory database is read-only (for example in a sandbox).
+        # Keep this visible: the context was not persisted or validated, so
+        # startup must not claim that the full operating context is active.
+        print(f"  {YELLOW}⚠ Operating Context no persistido; memoria no disponible: {str(exc)[:160]}{RESET}")
+        return False
     if not ok:
         print(f"  {RED}✗ Operating Context no pudo cargarse{RESET}")
         return False
 
     # Validate the context
-    valid, msg = oc.validate()
+    try:
+        valid, msg = oc.validate()
+    except Exception as exc:
+        print(f"  {YELLOW}⚠ Operating Context no validado; memoria no disponible: {str(exc)[:160]}{RESET}")
+        return False
     if not valid:
         print(f"  {YELLOW}⚠ Operating Context no valido: {msg}{RESET}")
         return False

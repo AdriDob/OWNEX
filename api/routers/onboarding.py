@@ -2,13 +2,18 @@
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from api.middleware.session_auth import require_session
 from cores.onboarding.guided_system import (
     get_guided_onboarding_system,
 )
 
-router = APIRouter(prefix="/onboarding", tags=["onboarding"])
+router = APIRouter(
+    prefix="/onboarding",
+    tags=["onboarding"],
+    dependencies=[Depends(require_session)],
+)
 
 
 @router.post("/start")

@@ -13,11 +13,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 # Import router and the helper to install a pre-initialized OAR.
+from api.middleware.session_auth import require_session
 from api.routers import oar as oar_router_module
 from api.routers.oar import router
 
 app = FastAPI()
 app.include_router(router)
+app.dependency_overrides[require_session] = lambda: {"device_id": "test", "user_id": None, "data": {}}
 client = TestClient(app)
 
 

@@ -109,6 +109,7 @@ class TestRouterWiring:
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
 
+        from api.middleware.session_auth import require_session
         from api.routers.direct_work import router as dw_router
         from cores.direct_work_engine.workbank import WorkBank
 
@@ -119,6 +120,7 @@ class TestRouterWiring:
 
         app = FastAPI()
         app.include_router(dw_router)
+        app.dependency_overrides[require_session] = lambda: {"device_id": "test", "user_id": None, "data": {}}
         client = TestClient(app)
 
         from tests.test_income_chain_e2e import _opp

@@ -525,7 +525,15 @@ class TruthLayer:
             provenance_counts[verdict.provenance] = provenance_counts.get(verdict.provenance, 0) + 1
 
             cat = classify_value(e.source, e.event)
-            if e.event == LedgerEvent.WITHDRAWAL_COMPLETED and not _withdrawal_has_evidence(e):
+            if cat in (ValueCategory.VERIFIED_REAL, ValueCategory.PENDING) and verdict.provenance != "verified":
+                # Hard evidence gate: a monetary claim only enters a balance
+                # when its provenance is externally verified. Fixtures/seeds/
+                # simulated rows were already excluded above; an *unverified*
+                # claim (e.g. a demo payout with no payout_ref/tx_hash/receipt
+                # and no external API sync) is recorded as UNKNOWN — never
+                # income and never "pending money".
+                cat = ValueCategory.UNKNOWN
+            elif e.event == LedgerEvent.WITHDRAWAL_COMPLETED and not _withdrawal_has_evidence(e):
                 # A completed withdrawal without tx_hash/proof must not count
                 # as verified money — downgrade to pending until evidenced.
                 cat = ValueCategory.PENDING
@@ -541,7 +549,7 @@ class TruthLayer:
             if cat_key not in category_breakdowns:
                 category_breakdowns[cat_key] = {"amount": 0.0, "count": 0, "confidence": 0.0}
 
-            category_breakdowns[cat_key]["amount"] += amount
+            category_breakdowns[cat_key]["amount"] += amount if cat != ValueCategory.UNKNOWN else 0.0
             category_breakdowns[cat_key]["count"] += 1
             category_breakdowns[cat_key]["confidence"] = max(category_breakdowns[cat_key]["confidence"], conf)
 

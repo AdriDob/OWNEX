@@ -630,6 +630,80 @@ class SourceDiscoveryRegistry:
 
         return list(self._candidates.values())[-max(1, min(limit, 500)) :][::-1]
 
+    def list_ranked(self, *, limit: int = 100, personal: Any | None = None) -> list[dict[str, Any]]:
+        """List opportunities ranked by Maximum Expected Income (MEI).
+
+        Uses score_opportunity() from core.opportunity.scorer to compute
+        expected_value per opportunity and returns them sorted descending
+        by MEI so the most profitable opportunities appear first.
+
+        Args:
+            limit: Maximum number of results to return.
+            personal: Optional PersonalHistory for personalized scoring.
+
+        Returns:
+            List of dicts with opportunity data + 'mei' key sorted descending.
+        """
+        from core.opportunity.scorer import score_opportunity
+
+        candidates = self.list(limit=limit * 2)
+        ranked: list[dict[str, Any]] = []
+
+        for item in candidates:
+            # Build technology tags from profile if available
+            tags: list[str] = []
+            if item.profile and hasattr(item.profile, 'adapter_type'):
+                # Try to extract tags from the profile/document metadata
+                pass
+
+            # Use opportunity tags if available
+            opp_tags = getattr(item, 'technology_tags', []) or []
+            if isinstance(opp_tags, str):
+                opp_tags = [t.strip() for t in opp_tags.split(',') if t.strip()]
+            tags = opp_tags
+
+            # Build platform string
+            platform = getattr(item, 'source_name', '') or ''
+            source_type = getattr(item, 'source_type', '') or ''
+
+            # Compute score using existing scorer
+            try:
+                scored = score_opportunity(
+                    opp_id=getattr(item, 'source_id', '') or '',
+                    name=getattr(item, 'source_name', '') or getattr(item, 'name', '') or 'Unknown',
+                    cycle=getattr(item, 'cycle', 'daily') or 'daily',
+                    source_type=source_type,
+                    source_name=getattr(item, 'source_name', '') or 'Unknown',
+                    reward=float(getattr(item, 'reward', 0) or 0),
+                    effort_hours=float(getattr(item, 'estimated_effort_hours', 2) or 2),
+                    platform=platform or 'unknown',
+                    technology_tags=tags or [],
+                    url=getattr(item, 'source_url', '') or '',
+                )
+                mei = scored.overall  # UnifiedScore.overall is the MEI composite
+            except Exception:
+                # Fallback MEI if scoring fails
+                mei = 0.3
+
+            ranked.append(
+                {
+                    "source_id": getattr(item, 'source_id', '') or '',
+                    "source_name": getattr(item, 'source_name', '') or 'Unknown',
+                    "source_url": getattr(item, 'source_url', '') or '',
+                    "reward": float(getattr(item, 'reward', 0) or 0),
+                    "estimated_effort_hours": float(getattr(item, 'estimated_effort_hours', 2) or 2),
+                    "mei": round(mei, 4),
+                    "acceptance_probability": getattr(scored, 'acceptance_probability', 0.3) if 'scored' in dir() else 0.3,
+                    "difficulty": getattr(scored, 'difficulty', 0.3) if 'scored' in dir() else 0.3,
+                    "lifecycle": item.lifecycle.value if hasattr(item.lifecycle, 'value') else str(item.lifecycle),
+                }
+            )
+
+        # Sort by MEI descending, then by reward descending as tiebreaker
+        ranked.sort(key=lambda x: (x["mei"], x["reward"]), reverse=True)
+
+        return ranked[:limit]
+
     def known_urls(self) -> set[str]:
 
         return {item.source_url for item in self._candidates.values()}

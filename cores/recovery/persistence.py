@@ -14,6 +14,8 @@ import logging
 import os
 import sqlite3
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -33,8 +35,22 @@ class RecoveryStore:
         self._lock = threading.Lock()
         self._init_db()
 
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        """Open a short-lived connection and always close it.
+
+        `with sqlite3.connect(...)` only commits/rolls back the transaction; it does
+        not close the connection, so every call leaked a file descriptor (db + wal)
+        until the limit of 1024 was hit and the whole process failed with EMFILE.
+        """
+        conn = sqlite3.connect(self._db_path)
+        try:
+            yield conn
+        finally:
+            conn.close()
+
     def _init_db(self) -> None:
-        with self._lock, sqlite3.connect(self._db_path) as conn:
+        with self._lock, self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA busy_timeout=5000")
             conn.execute("""
@@ -109,7 +125,7 @@ class RecoveryStore:
         details: str = "",
         duration_ms: float = 0.0,
     ) -> None:
-        with self._lock, sqlite3.connect(self._db_path) as conn:
+        with self._lock, self._connect() as conn:
             conn.execute(
                 """INSERT INTO recovery_events
                    (timestamp, component, failure_type, recovery_action, status, details, duration_ms)
@@ -127,7 +143,7 @@ class RecoveryStore:
             conn.commit()
 
     def get_recovery_history(self, limit: int = 100) -> list[dict[str, Any]]:
-        with self._lock, sqlite3.connect(self._db_path) as conn:
+        with self._lock, self._connect() as conn:
             conn.row_factory = sqlite3.Row
             rows = conn.execute("SELECT * FROM recovery_events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
             return [dict(r) for r in rows]
@@ -140,7 +156,7 @@ class RecoveryStore:
         opened_at: str | None = None,
         cooldown_until: str | None = None,
     ) -> None:
-        with self._lock, sqlite3.connect(self._db_path) as conn:
+        with self._lock, self._connect() as conn:
             conn.execute(
                 """INSERT OR REPLACE INTO circuit_breaker_state
                    (component, state, failure_count, last_failure, opened_at, cooldown_until)
@@ -150,13 +166,13 @@ class RecoveryStore:
             conn.commit()
 
     def get_circuit_breaker(self, component: str) -> dict[str, Any] | None:
-        with self._lock, sqlite3.connect(self._db_path) as conn:
+        with self._lock, self._connect() as conn:
             conn.row_factory = sqlite3.Row
             row = conn.execute("SELECT * FROM circuit_breaker_state WHERE component = ?", (component,)).fetchone()
             return dict(row) if row else None
 
     def update_learning_state(self, key: str, value: float) -> None:
-        with self._lock, sqlite3.connect(self._db_path) as conn:
+        with self._lock, self._connect() as conn:
             conn.execute(
                 """INSERT OR REPLACE INTO learning_state (key, value, updated_at)
                    VALUES (?, ?, ?)""",
@@ -165,19 +181,19 @@ class RecoveryStore:
             conn.commit()
 
     def get_learning_state(self, key: str) -> float | None:
-        with self._lock, sqlite3.connect(self._db_path) as conn:
+        with self._lock, self._connect() as conn:
             conn.row_factory = sqlite3.Row
             row = conn.execute("SELECT value FROM learning_state WHERE key = ?", (key,)).fetchone()
             return row["value"] if row else None
 
     def get_all_learning_state(self) -> dict[str, float]:
-        with self._lock, sqlite3.connect(self._db_path) as conn:
+        with self._lock, self._connect() as conn:
             conn.row_factory = sqlite3.Row
             rows = conn.execute("SELECT key, value FROM learning_state").fetchall()
             return {r["key"]: r["value"] for r in rows}
 
     def save_health_snapshot(self, source: str, data: dict) -> None:
-        with self._lock, sqlite3.connect(self._db_path) as conn:
+        with self._lock, self._connect() as conn:
             conn.execute(
                 """INSERT INTO health_snapshots (timestamp, source, data)
                    VALUES (?, ?, ?)""",
@@ -186,7 +202,7 @@ class RecoveryStore:
             conn.commit()
 
     def get_health_snapshots(self, limit: int = 100) -> list[dict[str, Any]]:
-        with self._lock, sqlite3.connect(self._db_path) as conn:
+        with self._lock, self._connect() as conn:
             conn.row_factory = sqlite3.Row
             rows = conn.execute("SELECT * FROM health_snapshots ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
             result = []
@@ -212,7 +228,7 @@ class RecoveryStore:
         state: str = "backup",
     ) -> None:
         """Save version backup metadata to shared storage."""
-        with self._lock, sqlite3.connect(self._db_path) as conn:
+        with self._lock, self._connect() as conn:
             conn.execute(
                 """INSERT INTO version_backups
                    (version, git_commit, created_at, state, backup_path, manifest, checksum, size, notes)
@@ -234,7 +250,7 @@ class RecoveryStore:
 
     def get_version_backups(self, limit: int = 50) -> list[dict[str, Any]]:
         """Get all version backups from shared storage."""
-        with self._lock, sqlite3.connect(self._db_path) as conn:
+        with self._lock, self._connect() as conn:
             conn.row_factory = sqlite3.Row
             rows = conn.execute("SELECT * FROM version_backups ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
             result = []
@@ -247,7 +263,7 @@ class RecoveryStore:
 
     def get_version_backup(self, version: str | None = None, git_commit: str | None = None) -> dict[str, Any] | None:
         """Get a specific version backup from shared storage."""
-        with self._lock, sqlite3.connect(self._db_path) as conn:
+        with self._lock, self._connect() as conn:
             conn.row_factory = sqlite3.Row
             if version:
                 row = conn.execute("SELECT * FROM version_backups WHERE version = ? ORDER BY created_at DESC LIMIT 1", (version,)).fetchone()
@@ -265,7 +281,7 @@ class RecoveryStore:
 
     def update_version_backup_state(self, version: str, state: str) -> None:
         """Update version backup state in shared storage."""
-        with self._lock, sqlite3.connect(self._db_path) as conn:
+        with self._lock, self._connect() as conn:
             conn.execute(
                 "UPDATE version_backups SET state = ? WHERE version = ?",
                 (state, version),
@@ -275,14 +291,14 @@ class RecoveryStore:
 
     def delete_version_backup(self, version: str) -> None:
         """Delete version backup from shared storage."""
-        with self._lock, sqlite3.connect(self._db_path) as conn:
+        with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM version_backups WHERE version = ?", (version,))
             conn.commit()
             logger.info(f"[RECOVERY STORE] Deleted version backup: {version}")
 
     def cleanup_old_version_backups(self, max_count: int = 10) -> int:
         """Clean up old version backups, keeping only max_count."""
-        with self._lock, sqlite3.connect(self._db_path) as conn:
+        with self._lock, self._connect() as conn:
             # Get total count
             count_result = conn.execute("SELECT COUNT(*) as count FROM version_backups").fetchone()
             total_count = count_result[0] if count_result else 0

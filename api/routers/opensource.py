@@ -8,15 +8,20 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from api.middleware.session_auth import require_session
 from cores.opensource import get_category_manager, get_contribution_tracker
 from cores.opensource.categories import OpenSourceCategory
 
 logger = logging.getLogger("ownex.api.opensource")
 
-router = APIRouter(prefix="/opensource", tags=["opensource"])
+router = APIRouter(
+    prefix="/opensource",
+    tags=["opensource"],
+    dependencies=[Depends(require_session)],
+)
 
 
 class CategoryRecommendationRequest(BaseModel):

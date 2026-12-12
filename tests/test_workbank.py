@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from api.middleware.session_auth import require_session
 from api.routers.direct_work import router
 from cores.direct_work_engine.extension import ExtensionEvaluator
 from cores.direct_work_engine.models import (
@@ -20,6 +21,7 @@ from cores.direct_work_engine.workbank import WorkBank
 
 app = FastAPI()
 app.include_router(router)
+app.dependency_overrides[require_session] = lambda: {"device_id": "test", "user_id": None, "data": {}}
 client = TestClient(app)
 
 

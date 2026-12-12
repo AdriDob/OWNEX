@@ -11,14 +11,19 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
+from api.middleware.session_auth import require_session
 from cores.fiverr.engine import FiverrEngine, get_fiverr_engine
 
 logger = logging.getLogger("ownex.api.fiverr")
 
-router = APIRouter(prefix="/fiverr", tags=["fiverr"])
+router = APIRouter(
+    prefix="/fiverr",
+    tags=["fiverr"],
+    dependencies=[Depends(require_session)],
+)
 
 
 class EthicsRequest(BaseModel):

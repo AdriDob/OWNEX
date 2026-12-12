@@ -1,15 +1,17 @@
 {
-  "date": "2026-11-30",
-  "income_engine": "FULLY IMPLEMENTED - 4 pillars",
-  "verified_monthly_income": "USD 200",
-  "baseline_opportunities": 5,
+  "date": "2026-12-12",
+  "income_engine": "IMPLEMENTED - 4 pillars (no verified income yet)",
+  "verified_monthly_income": "USD 0",
+  "verified_income_note": "No external payout evidence exists. The former USD 200 claim came from demo data (gh_001) and was removed from all balances on 2026-12-12.",
+  "baseline_opportunities": 0,
+  "opportunities_note": "Advertised opportunities are scraped live; SEED_OPPORTUNITIES are test fixtures and are not counted as real pipeline data.",
   "pillars_status": {
-    "dev_bounty": {"count": 1, "$/h": "$85", "status": "con datos - gh_001 merge + paid_verified"},
-    "bug_bounty": {"count": 2, "$/h": "$35", "status": "con datos"},
-    "ai_evaluation": {"count": 0, "$/h": "$60", "status": "vacío - fetchers listos"},
-    "agent_market": {"count": 0, "$/h": "$70", "status": "vacío - 3 fetchers listos"}
+    "dev_bounty": {"count": 0, "$/h": null, "status": "sin ingresos - gh_001 era demo, removido de balances"},
+    "bug_bounty": {"count": 0, "$/h": null, "status": "sin ingresos verificados"},
+    "ai_evaluation": {"count": 0, "$/h": null, "status": "vacio - fetchers listos"},
+    "agent_market": {"count": 0, "$/h": null, "status": "vacio - 3 fetchers listos"}
   },
-  "financial_provenance": "ADVERTISED -> FUNDED_VERIFIED -> PAID_VERIFIED",
-  "test_suite": "36/36 passed (taxonomy + source families + economic integrity)",
-  "next_step": "Continuar con bug bounty API tokens (HackerOne/Bugcrowd) para enriquecer live scan"
+  "financial_provenance": "ADVERTISED -> AWARDED -> PENDING -> PAID_VERIFIED (requires external evidence: API sync, payout_ref, tx_hash or receipt) -> WITHDRAWN_VERIFIED",
+  "test_suite": "ver .ai/CURRENT_STATE.md - quality gates en docs/engineering/QUALITY_GATES.md",
+  "next_step": "Conseguir la primera recompensa real con evidencia externa (payout_ref/receipt/tx_hash) antes de registrar cualquier ingreso"
 }

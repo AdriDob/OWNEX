@@ -21,8 +21,8 @@ from typing import Any
 
 from cores.crypto.coingecko import get_coingecko_feed
 from cores.crypto.sync_manager import get_crypto_sync_manager
+from cores.financial.truth_layer import classify_provenance, get_truth_layer
 from cores.financial.withdrawal import get_summary as get_withdrawal_summary
-from cores.financial.truth_layer import get_truth_layer
 from cores.ledger import _all_entries, compute_wallet, get_history
 
 logger = logging.getLogger("ownex.financial.dashboard")
@@ -202,11 +202,16 @@ def get_dashboard() -> dict:
     disponible_contable = round(wallet.available_balance, 2)
 
     # ── Fondos verificables ──────────────────────────────────────────────────
-    # 0.00 hasta que haya entries REAL_VERIFIED con evidencia externa comprobable
-    fondos_verificables = 0.0
+    # Derived from the truth layer: only externally verified entries count.
+    fondos_verificables = round(state.verified_balance, 2)
 
     # ── Positive total histórico ─────────────────────────────────────────────
-    positive_total = round(sum(getattr(e, "amount", 0) for e in _all_entries() if getattr(e, "amount", 0) > 0), 2)
+    # Only externally verified entries (external API sync / payout_ref /
+    # tx_hash / receipt). Fixtures and unverified claims never inflate it.
+    positive_total = round(
+        sum(getattr(e, "amount", 0) for e in _all_entries() if getattr(e, "amount", 0) > 0 and classify_provenance(e).provenance == "verified"),
+        2,
+    )
 
     # ── Liquidez combinada (para compatibilidad) ─────────────────────────────
     disponible = round(disponible_contable + fondos_verificables + total_crypto_usd * 0.9 + takenos_balance * 0.95, 2)
@@ -242,18 +247,18 @@ def get_dashboard() -> dict:
         # ── Tres columnas financieras separadas (Phase 3) ───────────────────────
         "saldo_contable_interno": {
             "monto": round(disponible_contable, 2),
-            "descripcion": "Balance computado por compute_wallet() (incluye fixtures por defecto)",
-            "referencia": "$16,131.98 (sin filtro) o $900.00 (con filtro de fixtures)",
+            "descripcion": "Balance computado por compute_wallet() — solo entries con procedencia externa verificada",
+            "referencia": "fixtures, seeds, simulados y claims sin evidencia quedan excluidos",
         },
         "fondos_verificables": {
             "monto": fondos_verificables,
-            "descripcion": "0.00 hasta que haya entries REAL_VERIFIED con evidencia externa (bounty_ref, payout_ref, receipt_id)",
-            "referencia": "$0.00 - no hay ingresos verificables en el ledger actual",
+            "descripcion": "VERIFIED_REAL del truth layer — exige evidencia externa (API sync, payout_ref, tx_hash o receipt)",
+            "referencia": "0.00 hasta que exista un ingreso real comprobable",
         },
         "positive_total_historico": {
             "monto": positive_total,
-            "descripcion": "Suma bruta de todas entries amount>0 (81 entries) - record histórico, no usable como fondos reales",
-            "referencia": "$64,908.92",
+            "descripcion": "Suma de entries amount>0 con procedencia externa verificada — no incluye fixtures ni claims sin evidencia",
+            "referencia": "0.00 con el ledger actual",
         },
         "breakdown": breakdown,
         "ingresos": ingresos_mes,

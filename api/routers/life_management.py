@@ -5,8 +5,9 @@ API Router for Life Management System
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from api.middleware.session_auth import require_session
 from cores.life_management import (
     AdviceCategory,
     GoalCategory,
@@ -18,7 +19,11 @@ from cores.life_management import (
     get_life_management_system,
 )
 
-router = APIRouter(prefix="/life-management", tags=["life-management"])
+router = APIRouter(
+    prefix="/life-management",
+    tags=["life-management"],
+    dependencies=[Depends(require_session)],
+)
 
 
 # ============ TASK MANAGEMENT ============

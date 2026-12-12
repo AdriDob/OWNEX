@@ -81,22 +81,38 @@ class ProviderRouter:
 
         return ProviderResponse(content="No available provider", provider="none", error="all providers unavailable")
 
+    @staticmethod
+    async def _iter_chat_stream(provider: Any, messages: list[dict[str, str]], **kwargs: Any):
+        """Yield tokens from provider.chat_stream.
+
+        Providers implement chat_stream as an async generator function, so
+        calling it returns an async_generator (not awaitable). Handle both
+        shapes defensively.
+        """
+        import inspect
+
+        stream = provider.chat_stream(messages, **kwargs)
+        if inspect.isawaitable(stream):
+            stream = await stream
+        async for token in stream:
+            yield token
+
     async def route_stream(self, task_type: str = TASK_CHAT, messages: list[dict[str, str]] | None = None, **kwargs: Any):
         messages = messages or []
 
         # OmniRoute first (free models, same as IDE/MERLIN)
         if (provider := self.get_provider("omniroute")) and await provider.check() and hasattr(provider, "chat_stream"):
-            async for token in await provider.chat_stream(messages, **kwargs):  # type: ignore
+            async for token in self._iter_chat_stream(provider, messages, **kwargs):
                 yield token
             return
 
         if task_type == TASK_REASON and (provider := self.get_provider("fcc")) and await provider.check() and hasattr(provider, "chat_stream"):
-            async for token in await provider.chat_stream(messages, **kwargs):  # type: ignore
+            async for token in self._iter_chat_stream(provider, messages, **kwargs):
                 yield token
             return
 
         if (provider := self.get_provider("ollama")) and hasattr(provider, "chat_stream"):
-            async for token in await provider.chat_stream(messages, **kwargs):  # type: ignore
+            async for token in self._iter_chat_stream(provider, messages, **kwargs):
                 yield token
 
 

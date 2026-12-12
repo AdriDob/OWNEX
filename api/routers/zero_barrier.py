@@ -11,9 +11,10 @@ import logging
 from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from api.middleware.session_auth import require_session
 from cores.revenue_tracker.revenue_potential import generate_revenue_report
 from cores.revenue_tracker.revenue_tracker import (
     BarrierType,
@@ -24,7 +25,11 @@ from cores.revenue_tracker.revenue_tracker import (
 logger = logging.getLogger("ownex.api.zero_barrier")
 
 
-router = APIRouter(prefix="/zero-barrier", tags=["zero-barrier"])
+router = APIRouter(
+    prefix="/zero-barrier",
+    tags=["zero-barrier"],
+    dependencies=[Depends(require_session)],
+)
 
 
 class ZeroBarrierOpportunityRequest(BaseModel):

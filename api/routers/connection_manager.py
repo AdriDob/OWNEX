@@ -32,7 +32,14 @@ from cores.connections.catalog import (
     INFRA,
     INVESTMENT_AR,
     INVESTMENT_GLOBAL,
+    WALLETS,
     ProviderSetup,
+)
+from cores.connections.polymarket import (
+    PolymarketAddressError,
+    PolymarketUnavailableError,
+    sync_polymarket,
+    verify_public as verify_polymarket,
 )
 from cores.connections.snapshots import load_snapshot, save_snapshot
 from cores.connections.sync_history import get_history, record_event
@@ -65,11 +72,13 @@ _AUTH_MECHANISMS: dict[str, str] = {
     "coinbase": "api_key_secret",
     "kraken": "api_key_secret",
     "bybit": "api_key_secret",
+    "okx": "api_key_secret_passphrase",
+    "polymarket": "public_address_only",
 }
 
 
 def _explicit_catalog() -> dict[str, ProviderSetup]:
-    return {**INVESTMENT_AR, **INVESTMENT_GLOBAL, **AI_TOOLS, **INFRA}
+    return {**INVESTMENT_AR, **INVESTMENT_GLOBAL, **WALLETS, **AI_TOOLS, **INFRA}
 
 
 _EXPLICIT = _explicit_catalog()
@@ -188,7 +197,11 @@ def get_account(provider: str) -> dict[str, Any]:
 
 @router.post("/accounts/{provider}/connect")
 def connect_account(provider: str, data: dict[str, Any]) -> dict[str, Any]:
-    """Store credentials for a provider (manual/API-token setup)."""
+    """Store credentials for a provider (manual/API-token setup).
+
+    Wallet-style providers (``wallet_address``) accept ONLY a public address:
+    no signer, no seed phrase. The address is stored as the account identifier.
+    """
     email = str(data.get("email", "")).strip()
     token = str(data.get("token", ""))
     password = str(data.get("password", ""))
@@ -196,8 +209,17 @@ def connect_account(provider: str, data: dict[str, Any]) -> dict[str, Any]:
 
     if not provider.strip():
         raise HTTPException(status_code=400, detail="provider is required")
+
+    setup = _setup_for(provider.strip(), {"setup": _EXPLICIT.get(provider.strip())})
+    if not email and setup is not None and setup.credential_fields == ("wallet_address",):
+        email = str(data.get("wallet_address", "")).strip()
+        metadata = metadata or {}
+        if isinstance(metadata, dict):
+            metadata["wallet_address"] = email
+            metadata["signer"] = "none"
+
     if not email:
-        raise HTTPException(status_code=400, detail="email is required")
+        raise HTTPException(status_code=400, detail="email is required (o wallet_address para wallets)")
 
     vault = get_identity_vault()
     vault.store_credentials(provider.strip(), email, token, password, metadata)
@@ -310,16 +332,37 @@ def sync_account(provider: str, data: dict[str, Any] | None = None) -> dict[str,
                 raise HTTPException(status_code=401, detail=f"Binance rechazó la consulta: {exc}") from exc
             except Exception as exc:
                 raise HTTPException(status_code=502, detail=f"Error consultando Binance: {exc}") from exc
+        elif provider == "polymarket":
+            address = (
+                str(meta_extra.get("wallet_address") or "").strip() or str(creds.get("email") or "").strip() or str(data.get("wallet_address") or "").strip()
+            )
+            if not address:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Falta la wallet_address pública de Polymarket (solo address, sin firmante)",
+                )
+            try:
+                live = sync_polymarket(address)
+            except PolymarketAddressError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            except PolymarketUnavailableError as exc:
+                raise HTTPException(status_code=502, detail=str(exc)) from exc
         elif provider in CEX_PROVIDERS:
             api_key = creds.get("token") or ""
             api_secret = creds.get("password") or ""
+            passphrase = str(creds.get("passphrase") or "")
             if not api_key or not api_secret:
                 raise HTTPException(
                     status_code=400,
                     detail=f"Faltan credenciales {provider} (API Key + Secret, solo lectura)",
                 )
+            if provider == "okx" and not passphrase:
+                raise HTTPException(
+                    status_code=400,
+                    detail="OKX requiere passphrase además de API Key + Secret (metadata.passphrase)",
+                )
             try:
-                live = sync_cex_account(provider, api_key, api_secret)
+                live = sync_cex_account(provider, api_key, api_secret, passphrase)
             except CEXAuthError as exc:
                 raise HTTPException(status_code=401, detail=str(exc)) from exc
             except CEXUnavailableError as exc:
@@ -387,6 +430,22 @@ def verify_provider_public(provider: str, symbol: str | None = None) -> dict[str
     Returns evidence (latency, markets count, last price + timestamp) or an
     explicit failure. Never reports a connector as working without a response.
     """
+    if provider == "polymarket":
+        try:
+            result = verify_polymarket()
+        except PolymarketUnavailableError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        record_event(
+            provider,
+            {
+                "kind": "verify_public",
+                "reachable": bool(result.get("ok")),
+                "latency_ms": result.get("latency_ms"),
+                "error": None,
+            },
+        )
+        return result
+
     if provider not in CEX_PROVIDERS:
         supported = ", ".join(sorted(CEX_PROVIDERS))
         raise HTTPException(

@@ -1,3 +1,16 @@
+## 2026-12-10 — Version sync: incluir consumidores de runtime y Tauri
+
+- El backend lee `VERSION` raíz, pero `VersionEngine.sync_all()` solo sincronizaba `VERSION.txt`, pyproject, frontend y apps; Tauri/Cargo y el paquete npm raíz también quedaban fuera. Añadidos esos consumidores al sync y ajustado el patrón para claves JSON entre comillas.
+- Sincronización aplicada desde `VERSION.txt` (9.0.0): `VERSION`, `package.json`, `src-tauri/tauri.conf.json` y `src-tauri/Cargo.toml` quedan alineados. El backend que ya estaba ejecutándose sigue reportando 9.3.0 porque cargó la versión anterior al arranque; no se reinició para evitar disparar jobs que escriban stores activos.
+- Verificación: `tests/test_tauri_packaging.py::TestVersionSync` **2 passed** con `--noconftest`; Ruff y `git diff --check` limpios. La ejecución normal de pytest tropieza al teardown con un fixture duplicado en `tests/conftest.py`, ajeno a este cambio.
+
+## 2026-12-10 — Revisión de evidencia de pago Work Bank
+
+- Revisados `record_external_status()` y `RevenueLedger.record_amount()`: claims incompletos quedan en `pending` y no emiten `PAYMENT_CONFIRMED`; los verificadores aceptados por el contrato pueden ser estructurales.
+- Límite confirmado: los verificadores son estructurales (`level=structural`), sin consulta de cadena/proveedor, validación HMAC ni conciliación bancaria. TD-15 queda **OPEN — PARTIAL**; no afirmar que la evidencia prueba fondos recibidos.
+- Trazado del indicador local: los USD 200 provenían de `gh_001_storybook_fix`, con `payout_method=null` y verificación `structural_legacy` basada en `bounty_ref`; no había recibo ni prueba de payout. Se reclasificó el monto como `pending`, manteniendo intacta la entrada original en `finance.entries` y añadiendo la corrección al historial. Respaldo previo: `/tmp/execution_queue.before_paid_claim_correction.20261210T161557Z.json`.
+- Los otros dos estados `paid` carecen de entrada financiera y siguen excluidos. `progress.py` ahora informa USD 0 y 0 ciclos pagados verificados. Verificación: `tests/test_progress_metrics.py` + `tests/test_payment_evidence.py`, **52 passed**; `git diff --check` limpio.
+
 ## Fuentes de Trabajo Registradas (151 total)
 
 ### BUG_BOUNTY (P0 - Crítico) — 39 fuentes

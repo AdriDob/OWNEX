@@ -29,7 +29,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from cores.direct_work_engine.workbank import WorkItem, get_workbank
+from cores.direct_work_engine.workbank import TERMINAL_ITEM_STATES, WorkItem, get_workbank
 
 
 class Actor(StrEnum):
@@ -64,7 +64,9 @@ STAGE_ORDER = [
     "verify-payment",
 ]
 
-_TERMINAL_ITEM_STATES = {"delivered"}
+# Re-exported alias: canonical set lives in workbank.TERMINAL_ITEM_STATES
+# (delivered | unpaid_evidence | expired | blocked — no further work action).
+_TERMINAL_ITEM_STATES = TERMINAL_ITEM_STATES
 
 
 def _store_path() -> Path:
@@ -581,8 +583,10 @@ def _journey_stage(item: WorkItem, progress: dict[str, Any]) -> dict[str, Any]:
     """Map work-bank state + guide progress onto the canonical journey."""
     completed = set(progress.get("completed_steps", []))
     access_ok = item.access_status in ("public", "api", "rss") or "platform-access" in completed
-    if item.status == "delivered" or "submit-work" in completed:
-        stage = "acceptance"
+    if item.status in _TERMINAL_ITEM_STATES or "submit-work" in completed:
+        # unpaid_evidence sits between acceptance and payment: work is in,
+        # the open question is whether the platform pays.
+        stage = "payment" if item.status == "unpaid_evidence" else "acceptance"
     elif access_ok and ("prepare-work" in completed or item.ready_to_deliver):
         stage = "delivery"
     elif access_ok:
@@ -605,7 +609,7 @@ def _item_candidates(bank: Any) -> list[_Candidate]:
 
     candidates: list[_Candidate] = []
     for item in bank._items.values():  # noqa: SLF001 — read-only ranking over persisted bank
-        if item.status == "delivered":
+        if item.status in _TERMINAL_ITEM_STATES:
             continue
         progress = get_guide_progress(item.id)
         if progress.get("dismissed"):

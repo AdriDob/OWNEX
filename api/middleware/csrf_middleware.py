@@ -74,8 +74,13 @@ class CSRFMiddleware(BaseHTTPMiddleware):
                 response.set_cookie(
                     key=COOKIE_NAME,
                     value=token,
-                    httponly=True,
+                    # Readable by JS: the double-submit pattern requires the
+                    # browser to echo this value in X-CSRF-Token. It is not a
+                    # session credential — SameSite=Lax + header comparison
+                    # provide the protection.
+                    httponly=False,
                     samesite="lax",
+                    secure=request.url.scheme == "https",
                     max_age=3600,
                 )
             return response

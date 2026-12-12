@@ -2,14 +2,19 @@
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from api.middleware.session_auth import require_session
 from cores.setup.steps.enhanced_personalization import (
     get_enhanced_personalization_system,
     reset_enhanced_personalization_system,
 )
 
-router = APIRouter(prefix="/enhanced-personalization", tags=["enhanced-personalization"])
+router = APIRouter(
+    prefix="/enhanced-personalization",
+    tags=["enhanced-personalization"],
+    dependencies=[Depends(require_session)],
+)
 
 
 @router.get("/steps")

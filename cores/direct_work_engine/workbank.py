@@ -105,6 +105,23 @@ PLATFORM_TIER: dict[str, int] = {
 
 TIER_CADENCE_HOURS: dict[int, int] = {1: 6, 2: 24, 3: 72}
 
+# Item states where no further prepare/deliver action is possible.
+# ``unpaid_evidence`` = work submitted with evidence, awaiting payment —
+# the highest-value state, but terminal for the delivery pipeline.
+# ``needs_revalidation`` stays active: the item needs a fresh check.
+TERMINAL_ITEM_STATES = {"delivered", "unpaid_evidence", "expired", "blocked"}
+
+# Full status vocabulary: canonical pipeline states plus the extension
+# states written/read by sibling lanes (unpaid_evidence, expired, blocked,
+# needs_revalidation). Manual transitions are allowlisted at the API layer.
+ITEM_STATES = TERMINAL_ITEM_STATES | {
+    "preparing",
+    "ready_to_apply",
+    "ready_to_deliver",
+    "needs_access",
+    "needs_revalidation",
+}
+
 
 def platform_tier(access_status: str) -> int:
     """Map a PLATFORM_ACCESS status to its discovery tier."""
@@ -146,7 +163,9 @@ class WorkItem:
     country: str | None = None
     remote: bool | None = None
     source_ref: str | None = None
-    status: str = "preparing"  # preparing | ready_to_apply | ready_to_deliver | needs_access | delivered
+    status: str = (
+        "preparing"  # preparing | ready_to_apply | ready_to_deliver | needs_access | delivered | unpaid_evidence | expired | blocked | needs_revalidation
+    )
     access_status: str = "public"
     access_requirement: str = ""
     deliverables: list[str] = field(default_factory=list)
@@ -410,6 +429,10 @@ class WorkBank:
     def needs_access(self) -> list[WorkItem]:
         return [i for i in self._items.values() if i.status == "needs_access"]
 
+    def unpaid_evidence(self) -> list[WorkItem]:
+        """Delivered work awaiting payment — the money-pending queue."""
+        return [i for i in self._items.values() if i.status == "unpaid_evidence"]
+
     def ready_to_apply(self) -> list[WorkItem]:
         """Employment-kind items awaiting application — never delivery flow."""
         return [i for i in self._items.values() if i.status == "ready_to_apply"]
@@ -423,11 +446,24 @@ class WorkBank:
         self._save()
         return True
 
+    def set_status(self, item_id: str, status: str) -> bool:
+        """Validated status transition. Terminal states clear the ready flag."""
+        if status not in ITEM_STATES:
+            return False
+        item = self._items.get(item_id)
+        if not item:
+            return False
+        item.status = status
+        if status in TERMINAL_ITEM_STATES:
+            item.ready_to_deliver = False
+        self._save()
+        return True
+
     def get_item(self, item_id: str) -> WorkItem | None:
         return self._items.get(item_id)
 
     def _rank_ready(self, limit: int) -> list[WorkItem]:
-        ready = [i for i in self._items.values() if i.ready_to_deliver]
+        ready = [i for i in self._items.values() if i.ready_to_deliver and i.status not in TERMINAL_ITEM_STATES]
         ready.sort(key=lambda i: i.reward, reverse=True)
         return ready[:limit]
 
@@ -453,9 +489,10 @@ class WorkBank:
         rejected: dict[str, list[str]] | None = None,
         success_floor_rejected: dict[str, list[str]] | None = None,
     ) -> dict:
-        ready = [i for i in self._items.values() if i.ready_to_deliver]
+        ready = [i for i in self._items.values() if i.ready_to_deliver and i.status not in TERMINAL_ITEM_STATES]
         needs_access = [i for i in self._items.values() if i.status == "needs_access"]
         delivered = [i for i in self._items.values() if i.status == "delivered"]
+        unpaid = [i for i in self._items.values() if i.status == "unpaid_evidence"]
         rejected = rejected or {}
         success_floor_rejected = success_floor_rejected or {}
         return {
@@ -468,6 +505,7 @@ class WorkBank:
             "ready_to_deliver": len(ready),
             "needs_access": len(needs_access),
             "delivered": len(delivered),
+            "unpaid_evidence": len(unpaid),
             "rejected": rejected,
             "rejected_reasons": sorted(
                 {reason for reasons in rejected.values() for reason in reasons} | {reason for reasons in success_floor_rejected.values() for reason in reasons}

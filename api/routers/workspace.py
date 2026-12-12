@@ -1,0 +1,1058 @@
+"""OWNEX Workspace facade — stable read-model for the new Workspace UI.
+
+Composes existing routers/services into canonical endpoints so the frontend
+does not depend on the ~150-router sprawl. Read-only v1: legacy routers are
+not modified. All endpoints require a session.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from sqlalchemy import desc
+
+from api.middleware.session_auth import require_session
+from cores.notifications.inbox import InboxCategory
+from database.db import SessionLocal
+from database.models import Notification
+from database.models_cycles import CycleOpportunity, CycleSyncLog
+
+logger = logging.getLogger("ownex.api.workspace")
+
+router = APIRouter(
+    prefix="/api/workspace",
+    tags=["workspace"],
+    dependencies=[Depends(require_session)],
+)
+
+# ── Helpers ──────────────────────────────────────────────────────────
+
+
+def _err(errors: list[str], label: str, exc: Exception) -> None:
+    logger.warning("[WORKSPACE] %s failed: %s", label, exc)
+    errors.append(f"{label}: {exc}")
+
+
+def _notification_dict(n: Notification) -> dict[str, Any]:
+    ts = n.created_at
+    return {
+        "id": n.id,
+        "category": n.category or "sistema",
+        "severity": n.severity or "info",
+        "priority": n.priority or "medium",
+        "title": n.title,
+        "body": n.message,
+        "created_at": ts.isoformat() if ts else None,
+        "read": n.is_read == "true",
+        "archived": n.archived == "true",
+        "pinned": n.pinned == "true",
+        "link": n.link,
+        "type": n.notification_type,
+    }
+
+
+# ── Health ───────────────────────────────────────────────────────────
+
+
+@router.get("/health")
+def workspace_health() -> dict[str, Any]:
+    """Facade health: API + EventBus + scheduler + WorkBank count."""
+    from api.scheduler import get_scheduler_stats
+    from cores.direct_work_engine.workbank import get_workbank
+    from cores.events.event_bus import get_event_bus
+
+    bus = get_event_bus()
+    workbank = get_workbank()
+    return {
+        "api": "ok",
+        "eventbus": {
+            "status": "connected",
+            "handler_count": bus.handler_count(),
+        },
+        "scheduler": get_scheduler_stats(),
+        "workbank_count": workbank.to_dict().get("total_in_bank", 0),
+        "generated_at": datetime.now(UTC).isoformat(),
+    }
+
+
+# ── Earn ─────────────────────────────────────────────────────────────
+
+_CREDENTIAL_STATUS = {
+    "none": "public",
+    "public": "public",
+    "login": "needs_login",
+    "api_key": "needs_api_key",
+    "cookie": "needs_cookie",
+    "direct_message": "manual",
+}
+
+
+@router.get("/earn/sources")
+def earn_sources(limit: int = Query(500, ge=1, le=2000)) -> dict[str, Any]:
+    """Merged normalized source status from catalog + vault + infinite engine."""
+    sources: list[dict[str, Any]] = []
+    errors: list[str] = []
+
+    try:
+        from cores.opportunity.sources_expansion import get_all_sources, get_credential_requirement
+
+        for s in get_all_sources()[:limit]:
+            req = get_credential_requirement(s) or {}
+            kind = str(req.get("kind", "unknown"))
+            category = getattr(s.category, "value", s.category)
+            sources.append(
+                {
+                    "name": s.name,
+                    "url": getattr(s, "url", "") or "",
+                    "category": str(category),
+                    "status": _CREDENTIAL_STATUS.get(kind, "unverified"),
+                    "last_seen": s.last_verified,
+                    "origin": "catalog",
+                    "argentina_ok": bool(getattr(s, "argentina_ok", False)),
+                    "description": getattr(s, "description", "") or "",
+                    "type": getattr(s, "type", "") or "",
+                    "apply_method": getattr(s, "apply_method", "") or "",
+                    "quality_score": getattr(s, "quality_score", None),
+                    "estimated_payout_range": getattr(s, "estimated_payout_range", "") or "",
+                    "requires_account": bool(getattr(s, "requires_account", False)),
+                    "requires_portfolio": bool(getattr(s, "requires_portfolio", False)),
+                    "requires_interview": bool(getattr(s, "requires_interview", False)),
+                    "language": getattr(s, "language", "") or "",
+                    "region": getattr(s, "region", "") or "",
+                    "tags": list(getattr(s, "tags", []) or []),
+                    "credential_kind": kind,
+                }
+            )
+    except Exception as exc:
+        _err(errors, "catalog", exc)
+
+    try:
+        from api.routers.vault_app import VAULT_PLATFORMS
+
+        session = SessionLocal()
+        try:
+            for platform in VAULT_PLATFORMS:
+                last_log = (
+                    session.query(CycleSyncLog)
+                    .filter(CycleSyncLog.cycle_slug == "vault", CycleSyncLog.platform == platform)
+                    .order_by(desc(CycleSyncLog.started_at))
+                    .first()
+                )
+                status = last_log.status if last_log else "never_synced"
+                last_seen = last_log.started_at.isoformat() if last_log and last_log.started_at else ""
+                sources.append(
+                    {
+                        "name": platform,
+                        "url": "",
+                        "category": "vault",
+                        "status": status,
+                        "last_seen": last_seen,
+                        "origin": "vault",
+                        "argentina_ok": None,
+                    }
+                )
+        finally:
+            session.close()
+    except Exception as exc:
+        _err(errors, "vault", exc)
+
+    try:
+        from cores.financial_intelligence.infinite_source_discovery import get_infinite_source_discovery
+
+        st = get_infinite_source_discovery().get_status()
+        sources.append(
+            {
+                "name": "infinite_sources",
+                "url": "",
+                "category": "engine",
+                "status": f"{st.get('total_discovered', 0)} discovered",
+                "last_seen": st.get("last_scan_time") or "",
+                "origin": "engine",
+                "argentina_ok": None,
+            }
+        )
+    except Exception as exc:
+        _err(errors, "infinite_sources", exc)
+
+    return {"sources": sources, "total": len(sources), "errors": errors}
+
+
+@router.get("/earn/workbank")
+def earn_workbank(limit: int = Query(200, ge=1, le=1000)) -> dict[str, Any]:
+    """WorkBank snapshot: persistence status + item counts by state."""
+    from cores.direct_work_engine.workbank import get_workbank
+
+    data = get_workbank().to_dict()
+    items = data.get("items", [])
+    counts: dict[str, int] = {}
+    for item in items:
+        state = str(item.get("status", "unknown"))
+        counts[state] = counts.get(state, 0) + 1
+    pending_payout = [
+        {
+            "id": i.get("id"),
+            "title": i.get("title"),
+            "platform": i.get("platform"),
+            "reward": i.get("reward"),
+            "currency": i.get("currency"),
+            "url": i.get("url") or "",
+        }
+        for i in items
+        if i.get("status") == "unpaid_evidence"
+    ]
+    return {
+        "store_path": data.get("store_path"),
+        "persistence_error": data.get("persistence_error"),
+        "total": len(items),
+        "counts_by_status": counts,
+        "pending_payout": {"count": len(pending_payout), "items": pending_payout[:50]},
+        "progress": data.get("targets"),
+        "items": items[:limit],
+        "items_truncated": len(items) > limit,
+    }
+
+
+@router.get("/earn/opportunities")
+def earn_opportunities(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
+    """Unified opportunity feed across the 4 existing surfaces, tagged by source."""
+    feed: list[dict[str, Any]] = []
+    errors: list[str] = []
+    per_source: dict[str, int] = {}
+
+    try:
+        from cores.direct_work_engine.workbank import get_workbank
+
+        count = 0
+        for item in get_workbank().to_dict().get("items", [])[:limit]:
+            feed.append(
+                {
+                    "source": "workbank",
+                    "id": item.get("id"),
+                    "title": item.get("title"),
+                    "platform": item.get("platform"),
+                    "reward": item.get("reward"),
+                    "status": item.get("status"),
+                    "category": item.get("category"),
+                    "url": item.get("url") or "",
+                    "created_at": item.get("created_at") or "",
+                }
+            )
+            count += 1
+        per_source["workbank"] = count
+    except Exception as exc:
+        _err(errors, "workbank", exc)
+
+    try:
+        from cores.opportunity.live_pipeline import get_live_opportunities
+
+        count = 0
+        for opp in get_live_opportunities(limit=limit):
+            feed.append(
+                {
+                    "source": "discovery_live",
+                    "id": opp.get("id"),
+                    "title": opp.get("title"),
+                    "platform": opp.get("platform"),
+                    "reward": opp.get("reward", 0.0),
+                    "status": opp.get("status"),
+                    "category": opp.get("category"),
+                    "url": opp.get("url") or "",
+                    "created_at": opp.get("fetched_at") or "",
+                }
+            )
+            count += 1
+        per_source["discovery_live"] = count
+    except Exception as exc:
+        _err(errors, "discovery_live", exc)
+
+    try:
+        session = SessionLocal()
+        try:
+            rows = session.query(CycleOpportunity).filter(CycleOpportunity.cycle_slug == "vault").order_by(desc(CycleOpportunity.created_at)).limit(limit).all()
+            count = 0
+            for opp in rows:
+                feed.append(
+                    {
+                        "source": "vault",
+                        "id": opp.opportunity_id,
+                        "title": opp.name,
+                        "platform": opp.platform,
+                        "reward": opp.reward,
+                        "status": opp.status,
+                        "category": opp.source_type or "",
+                        "url": opp.url or "",
+                        "created_at": opp.created_at.isoformat() if opp.created_at else "",
+                    }
+                )
+                count += 1
+            per_source["vault"] = count
+        finally:
+            session.close()
+    except Exception as exc:
+        _err(errors, "vault", exc)
+
+    try:
+        # NOTE: opportunity_intelligence.top_opportunities() expects scored
+        # objects but engine.get_all() returns plain dicts — consume the
+        # engine's stored entries directly and rank by reward range.
+        from cores.opportunity import get_engine
+
+        engine = get_engine()
+        # Read-only facade: report stored entries; never trigger discovery
+        # (discover_all performs network fetches — a mutation, not a read).
+        opps = engine.get_all()
+        ranked = sorted(
+            opps,
+            key=lambda o: (o.get("reward_max", 0) or 0) + (o.get("reward_min", 0) or 0),
+            reverse=True,
+        )[:limit]
+        count = 0
+        for opp in ranked:
+            feed.append(
+                {
+                    "source": "opportunity_intelligence",
+                    "id": opp.get("id"),
+                    "title": opp.get("title"),
+                    "platform": opp.get("source"),
+                    "reward": opp.get("reward_max") or opp.get("reward_min") or 0,
+                    "status": "discovered",
+                    "category": opp.get("category"),
+                    "url": opp.get("url") or "",
+                    "created_at": "",
+                }
+            )
+            count += 1
+        per_source["opportunity_intelligence"] = count
+    except Exception as exc:
+        _err(errors, "opportunity_intelligence", exc)
+
+    return {"opportunities": feed, "total": len(feed), "per_source": per_source, "errors": errors}
+
+
+# ── Invest ───────────────────────────────────────────────────────────
+
+
+def _provenance_label(provenance: str) -> str:
+    from cores.ledger.provenance import DataProvenance, ProvenancedValue
+
+    try:
+        prov = DataProvenance(provenance)
+    except ValueError:
+        return provenance
+    return ProvenancedValue(value=None, provenance=prov).display_label
+
+
+@router.get("/invest/summary")
+async def invest_summary() -> dict[str, Any]:
+    """Normalized account cards composed from financial truth + crypto + DeFi + Atlas."""
+    cards: list[dict[str, Any]] = []
+    errors: list[str] = []
+
+    try:
+        from api.routers.financial_truth import get_financial_summary
+
+        fs = get_financial_summary()
+        healthy = fs.get("sync_health") == "healthy"
+        provenance = "external_api" if healthy else "synced_cache"
+        cards.append(
+            {
+                "name": "financial_truth",
+                "title": " Finanzas verificadas",
+                "balance": fs.get("real", fs.get("effective", 0.0)),
+                "currency": "USD",
+                "detail": fs,
+                "provenance": provenance,
+                "provenance_label": _provenance_label(provenance),
+            }
+        )
+    except Exception as exc:
+        _err(errors, "financial_truth", exc)
+
+    try:
+        from api.routers.crypto import crypto_summary
+
+        cs = crypto_summary()
+        cards.append(
+            {
+                "name": "crypto",
+                "title": "Crypto wallets",
+                "balance": cs.get("total_usd", 0.0),
+                "currency": "USD",
+                "detail": cs,
+                "provenance": "synced_cache",
+                "provenance_label": _provenance_label("synced_cache"),
+            }
+        )
+    except Exception as exc:
+        _err(errors, "crypto", exc)
+
+    try:
+        from api.routers.defi import get_summary
+
+        ds = get_summary()
+        cards.append(
+            {
+                "name": "defi",
+                "title": "DeFi positions",
+                "balance": ds.get("total_value", 0.0),
+                "currency": "USD",
+                "detail": ds,
+                "provenance": "synced_cache",
+                "provenance_label": _provenance_label("synced_cache"),
+            }
+        )
+    except Exception as exc:
+        _err(errors, "defi", exc)
+
+    try:
+        from apps.atlas.api.routers import get_portfolio
+
+        portfolio = await get_portfolio()
+        cards.append(
+            {
+                "name": "atlas",
+                "title": "Atlas portfolio",
+                "balance": portfolio.get("total_value", 0.0),
+                "currency": "USD",
+                "detail": portfolio,
+                "provenance": "synced_cache",
+                "provenance_label": _provenance_label("synced_cache"),
+            }
+        )
+    except Exception as exc:
+        _err(errors, "atlas", exc)
+
+    return {"accounts": cards, "errors": errors, "generated_at": datetime.now(UTC).isoformat()}
+
+
+# ── Invest portfolio ─────────────────────────────────────────────────
+
+
+@router.get("/invest/portfolio")
+def invest_portfolio() -> dict[str, Any]:
+    """Investment manager snapshot + exposure + strategy count (read-only)."""
+    out: dict[str, Any] = {"generated_at": datetime.now(UTC).isoformat()}
+    errors: list[str] = []
+
+    try:
+        from core.investment.manager import get_investment_manager
+
+        manager = get_investment_manager()
+        snap = manager.snapshot()
+        out["snapshot"] = snap.to_dict() if hasattr(snap, "to_dict") else snap
+        try:
+            out["exposure"] = manager.get_exposure()
+        except Exception as exc:
+            _err(errors, "exposure", exc)
+        try:
+            out["strategies"] = manager.list_strategies()
+        except Exception as exc:
+            _err(errors, "strategies", exc)
+    except Exception as exc:
+        _err(errors, "investment_manager", exc)
+
+    out["errors"] = errors
+    return out
+
+
+# ── Earn income ledger ───────────────────────────────────────────────
+
+
+@router.get("/earn/income")
+def earn_income() -> dict[str, Any]:
+    """Income ledger v1: reward sums by WorkBank status + revenue pipeline.
+
+    Keeps announced vs delivered vs paid strictly separated — rewards are
+    never presented as received income.
+    """
+    out: dict[str, Any] = {"generated_at": datetime.now(UTC).isoformat()}
+    errors: list[str] = []
+
+    try:
+        from cores.direct_work_engine.workbank import get_workbank
+
+        items = get_workbank().to_dict().get("items", [])
+        by_status: dict[str, dict[str, Any]] = {}
+        currencies: dict[str, float] = {}
+        for item in items:
+            status = str(item.get("status", "unknown"))
+            bucket = by_status.setdefault(status, {"count": 0, "reward_total": 0.0})
+            bucket["count"] += 1
+            reward = item.get("reward") or 0.0
+            try:
+                reward_f = float(reward)
+            except (TypeError, ValueError):
+                reward_f = 0.0
+            bucket["reward_total"] = round(bucket["reward_total"] + reward_f, 2)
+            cur = str(item.get("currency") or "USD")
+            currencies[cur] = round(currencies.get(cur, 0.0) + reward_f, 2)
+        out["workbank"] = {
+            "by_status": by_status,
+            "reward_by_currency": currencies,
+            "note": "reward_total = recompensas anunciadas por estado, no ingresos cobrados",
+        }
+    except Exception as exc:
+        _err(errors, "workbank_income", exc)
+
+    try:
+        from cores.revenue.pipeline import RevenuePipeline
+
+        out["revenue_pipeline"] = RevenuePipeline().revenue_summary()
+    except Exception as exc:
+        _err(errors, "revenue_pipeline", exc)
+
+    out["errors"] = errors
+    return out
+
+
+# ── Guided Earning (WorkBank execution) ─────────────────────────────
+
+
+def _workbank_item_or_404(item_id: str) -> Any:
+    from cores.direct_work_engine.workbank import get_workbank
+
+    item = get_workbank().get_item(item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Work-bank item not found")
+    return item
+
+
+@router.get("/earn/next-action")
+def earn_next_action() -> dict[str, Any]:
+    """Single most useful next action toward first verified revenue."""
+    from core.opportunity.guided_earning import next_best_action
+
+    return next_best_action()
+
+
+@router.get("/earn/workbank/{item_id}/guide")
+def earn_workbank_guide(item_id: str) -> dict[str, Any]:
+    """Opportunity Execution Guide: steps, URLs reales, payment guide."""
+    from core.opportunity.guided_earning import build_execution_guide, get_guide_progress, start_guide
+
+    item = _workbank_item_or_404(item_id)
+    try:
+        start_guide(item_id)
+    except Exception as exc:
+        logger.warning("[WORKSPACE] start_guide failed for %s: %s", item_id, exc)
+    return build_execution_guide(item, get_guide_progress(item_id))
+
+
+class SnoozeBody(BaseModel):
+    hours: int = 24
+
+
+class DismissBody(BaseModel):
+    reason: str = ""
+
+
+@router.post("/earn/workbank/{item_id}/steps/{step_id}/complete")
+def earn_workbank_complete_step(item_id: str, step_id: str) -> dict[str, Any]:
+    """Record owner-confirmed step completion (idempotent)."""
+    from core.opportunity.guided_earning import complete_guide_step
+
+    _workbank_item_or_404(item_id)
+    try:
+        return {"item_id": item_id, "progress": complete_guide_step(item_id, step_id)}
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Work-bank item not found") from None
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+@router.post("/earn/workbank/{item_id}/snooze")
+def earn_workbank_snooze(item_id: str, body: SnoozeBody | None = None) -> dict[str, Any]:
+    from core.opportunity.guided_earning import snooze_action
+
+    _workbank_item_or_404(item_id)
+    return {"item_id": item_id, "progress": snooze_action(item_id, hours=(body.hours if body else 24))}
+
+
+@router.post("/earn/workbank/{item_id}/dismiss")
+def earn_workbank_dismiss(item_id: str, body: DismissBody | None = None) -> dict[str, Any]:
+    from core.opportunity.guided_earning import dismiss_action
+
+    _workbank_item_or_404(item_id)
+    return {"item_id": item_id, "progress": dismiss_action(item_id, reason=(body.reason if body else ""))}
+
+
+# ── Agents / Devin Center ───────────────────────────────────────────
+
+
+def _devin_task_dict(t: Any) -> dict[str, Any]:
+    return {
+        "task_id": t.task_id,
+        "command_type": str(getattr(t.command_type, "value", t.command_type)),
+        "prompt": t.prompt[:500] if t.prompt else "",
+        "model": str(getattr(t.model, "value", t.model)),
+        "status": t.status,
+        "created_at": t.created_at.isoformat() if t.created_at else None,
+        "completed_at": t.completed_at.isoformat() if t.completed_at else None,
+        "duration_seconds": t.duration_seconds,
+        "files": t.files,
+        "error": t.error or None,
+    }
+
+
+@router.get("/agents/overview")
+def agents_overview() -> dict[str, Any]:
+    """Devin CLI + COPILOT + remote bridge status, composed read-only."""
+    out: dict[str, Any] = {"generated_at": datetime.now(UTC).isoformat()}
+    errors: list[str] = []
+
+    try:
+        from cores.ai.devin_tool import get_devin_tool
+
+        tool = get_devin_tool()
+        available = tool.check_devin_available()
+        version = tool.get_devin_version() if available else None
+        tasks = tool.get_recent_tasks(500)
+        counts: dict[str, int] = {}
+        for t in tasks:
+            counts[t.status] = counts.get(t.status, 0) + 1
+        out["devin"] = {
+            "available": available,
+            "version": version,
+            "task_counts": counts,
+            "recent_count": len(tasks),
+        }
+    except Exception as exc:
+        _err(errors, "devin", exc)
+        out["devin"] = {"available": False}
+
+    try:
+        from core.copilot.providers.router import get_provider_router
+
+        prov = get_provider_router()
+        out["copilot"] = {"provider_router": type(prov).__name__}
+    except Exception as exc:
+        _err(errors, "copilot", exc)
+
+    try:
+        from cores.remote_control.bridge import get_remote_bridge
+
+        bridge = get_remote_bridge()
+        out["remote_bridge"] = {"active_sessions": bridge.session_count}
+    except Exception as exc:
+        _err(errors, "remote_bridge", exc)
+
+    out["errors"] = errors
+    return out
+
+
+@router.get("/agents/devin/tasks")
+def agents_devin_tasks(
+    status: str | None = Query(None),
+    limit: int = Query(20, ge=1, le=200),
+) -> dict[str, Any]:
+    """Recent DevinTool tasks (in-memory store of this backend process)."""
+    from cores.ai.devin_tool import get_devin_tool
+
+    tool = get_devin_tool()
+    tasks = tool.get_tasks_by_status(status) if status else tool.get_recent_tasks(limit)
+    return {
+        "tasks": [_devin_task_dict(t) for t in tasks[:limit]],
+        "total": len(tasks),
+        "note": "In-memory task store — history resets on backend restart.",
+    }
+
+
+@router.get("/agents/devin/models")
+def agents_devin_models() -> dict[str, Any]:
+    from cores.ai.devin_tool import DevinCommandType, DevinModel
+
+    return {
+        "models": [m.value for m in DevinModel],
+        "command_types": [c.value for c in DevinCommandType],
+    }
+
+
+class DevinRunRequest(BaseModel):
+    prompt: str
+    command_type: str = "run"
+    model: str | None = None
+    files: list[str] = []
+    working_dir: str | None = None
+    timeout: int = 300
+
+
+@router.post("/agents/devin/run")
+def agents_devin_run(body: DevinRunRequest) -> dict[str, Any]:
+    """Submit a Devin CLI task (executes locally — human-initiated only)."""
+    if not body.prompt.strip():
+        raise HTTPException(status_code=400, detail="Prompt cannot be empty")
+    from cores.ai.devin_tool import DevinCommandType, DevinModel, get_devin_tool
+
+    tool = get_devin_tool()
+    if not tool.check_devin_available():
+        raise HTTPException(status_code=503, detail="Devin CLI not available")
+    try:
+        task = tool.run_task(
+            prompt=body.prompt,
+            command_type=DevinCommandType(body.command_type),
+            model=DevinModel(body.model) if body.model else None,
+            files=body.files,
+            working_dir=body.working_dir,
+            timeout=body.timeout,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.warning("[WORKSPACE] devin run failed: %s", exc)
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    return {"task": _devin_task_dict(task)}
+
+
+class AgentChatMessage(BaseModel):
+    role: str
+    content: str
+
+
+class AgentChatRequest(BaseModel):
+    message: str
+    history: list[AgentChatMessage] = []
+    task_type: str = "chat"
+
+
+@router.post("/agents/chat")
+async def agents_chat(body: AgentChatRequest) -> dict[str, Any]:
+    """Chat via the COPILOT provider router (same path as /api/copilot/chat).
+
+    Non-streaming v1; SSE streaming lands with the chat panel upgrade.
+    """
+    if not body.message.strip():
+        raise HTTPException(status_code=400, detail="Message cannot be empty")
+    try:
+        from core.copilot.providers.router import get_provider_router
+
+        router_prov = get_provider_router()
+        history = [{"role": m.role, "content": m.content} for m in body.history]
+        messages = history + [{"role": "user", "content": body.message}]
+        result = await router_prov.route(task_type=body.task_type, messages=messages)
+        return {
+            "status": "ok" if not result.error else "error",
+            "response": result.content,
+            "provider": result.provider,
+            "model": result.model,
+            "duration_ms": result.duration_ms,
+            "error": result.error,
+        }
+    except Exception as exc:
+        logger.warning("[WORKSPACE] agents chat failed: %s", exc)
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.post("/agents/chat/stream")
+async def agents_chat_stream(body: AgentChatRequest) -> StreamingResponse:
+    """SSE streaming chat via the COPILOT provider router.
+
+    Same contract as /api/copilot/chat/stream: ``data: <token>`` frames,
+    terminated by ``data: [DONE]``.
+    """
+    if not body.message.strip():
+        raise HTTPException(status_code=400, detail="Message cannot be empty")
+
+    async def event_stream():
+        try:
+            from core.copilot.providers.router import get_provider_router
+
+            router_prov = get_provider_router()
+            history = [{"role": m.role, "content": m.content} for m in body.history]
+            messages = history + [{"role": "user", "content": body.message}]
+            async for token in router_prov.route_stream(task_type=body.task_type, messages=messages):
+                yield f"data: {token}\n\n"
+        except Exception as exc:
+            logger.warning("[WORKSPACE] agents chat stream failed: %s", exc)
+            yield f"data: [ERROR] {exc}\n\n"
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
+    )
+
+
+# ── Remote Gateway ───────────────────────────────────────────────────
+
+
+@router.get("/remote/overview")
+def remote_overview(limit: int = Query(30, ge=1, le=200)) -> dict[str, Any]:
+    """Remote Gateway status: bridge sessions + command audit trail (read-only)."""
+    out: dict[str, Any] = {"generated_at": datetime.now(UTC).isoformat()}
+    errors: list[str] = []
+
+    try:
+        from cores.remote_control.bridge import get_remote_bridge
+
+        bridge = get_remote_bridge()
+        out["sessions"] = [
+            {
+                "id": s.id,
+                "device_id": s.device_id,
+                "user_id": s.user_id,
+                "created_at": s.created_at.isoformat(),
+                "last_activity": s.last_activity.isoformat(),
+                "active_commands": len(s.active_commands),
+            }
+            for s in bridge.list_sessions()
+        ]
+        out["session_count"] = bridge.session_count
+    except Exception as exc:
+        _err(errors, "bridge", exc)
+        out["sessions"] = []
+        out["session_count"] = 0
+
+    try:
+        commands, pending, count = _remote_command_audit(limit)
+        out["commands"] = commands
+        out["pending_commands"] = pending
+        out["command_count"] = count
+    except Exception as exc:
+        _err(errors, "command_history", exc)
+        out["commands"] = []
+        out["pending_commands"] = 0
+        out["command_count"] = 0
+
+    out["errors"] = errors
+    return out
+
+
+def _remote_command_audit(limit: int) -> tuple[list[dict[str, Any]], int, int]:
+    """Recent remote-command audit entries from the memory store.
+
+    Returns (commands, pending_count, total_count)."""
+    from cores.memory.system import MemoryNamespace, get_memory_store
+
+    memory = get_memory_store()
+    entries = memory.list(MemoryNamespace.CONVERSATION, tag="remote_command")
+    entries.sort(key=lambda e: e.created_at, reverse=True)
+    commands = []
+    pending = 0
+    for e in entries[:limit]:
+        v = e.value or {}
+        status = v.get("status", "unknown")
+        if status == "pending":
+            pending += 1
+        commands.append(
+            {
+                "id": v.get("id") or e.key,
+                "session_id": v.get("session_id"),
+                "user_input": v.get("user_input"),
+                "status": status,
+                "risk_level": v.get("risk_level"),
+                "requires_confirmation": v.get("requires_confirmation"),
+                "created_at": v.get("created_at"),
+                "completed_at": v.get("completed_at"),
+            }
+        )
+    return commands, pending, len(entries)
+
+
+# ── Audit ────────────────────────────────────────────────────────────
+
+
+@router.get("/audit")
+def audit_log(limit: int = Query(50, ge=1, le=500)) -> dict[str, Any]:
+    """Unified audit trail: credential access + remote command history.
+
+    Sources: ``core.credentials.vault`` JSONL audit (credential reads,
+    rotations, secret reveals) and the remote-command memory store.
+    """
+    out: dict[str, Any] = {"generated_at": datetime.now(UTC).isoformat()}
+    errors: list[str] = []
+
+    try:
+        from core.credentials.vault import get_audit_log
+
+        out["credential_events"] = get_audit_log(limit)
+    except Exception as exc:
+        _err(errors, "credential_audit", exc)
+        out["credential_events"] = []
+
+    try:
+        commands, pending, count = _remote_command_audit(limit)
+        out["remote_commands"] = commands
+        out["remote_pending"] = pending
+        out["remote_command_count"] = count
+    except Exception as exc:
+        _err(errors, "remote_audit", exc)
+        out["remote_commands"] = []
+        out["remote_pending"] = 0
+        out["remote_command_count"] = 0
+
+    out["errors"] = errors
+    return out
+
+
+# ── Manage ───────────────────────────────────────────────────────────
+
+
+@router.get("/manage/summary")
+def manage_summary() -> dict[str, Any]:
+    """Manage overview: unified capital snapshot + budgets + freedom progress."""
+    out: dict[str, Any] = {"generated_at": datetime.now(UTC).isoformat()}
+    errors: list[str] = []
+
+    try:
+        from api.routers.financial_truth import capital_snapshot
+
+        out["capital"] = capital_snapshot()
+    except Exception as exc:
+        _err(errors, "capital_snapshot", exc)
+
+    try:
+        from cores.finance.store import get_finance_store
+
+        store = get_finance_store()
+        out["budgets"] = [b.to_dict() for b in store.get_all_budgets()]
+        out["transaction_count"] = len(store.get_transactions(limit=10000))
+    except Exception as exc:
+        _err(errors, "finance_store", exc)
+
+    try:
+        from cores.finance.engine import get_finance_engine
+
+        fp = get_finance_engine().calculate_freedom_progress()
+        out["freedom"] = fp.to_dict() if hasattr(fp, "to_dict") else fp
+    except Exception as exc:
+        _err(errors, "freedom", exc)
+
+    out["errors"] = errors
+    return out
+
+
+@router.get("/manage/transactions")
+def manage_transactions(
+    category: str | None = Query(None),
+    limit: int = Query(50, ge=1, le=500),
+) -> dict[str, Any]:
+    """Recent finance transactions (read-only)."""
+    from cores.finance.store import get_finance_store
+
+    store = get_finance_store()
+    txns = store.get_transactions(category=category, limit=limit)
+    return {
+        "transactions": [t.to_dict() for t in txns],
+        "total": len(txns),
+    }
+
+
+@router.get("/manage/budgets")
+def manage_budgets() -> dict[str, Any]:
+    from cores.finance.store import get_finance_store
+
+    store = get_finance_store()
+    return {"budgets": [b.to_dict() for b in store.get_all_budgets()]}
+
+
+# ── Notifications inbox ──────────────────────────────────────────────
+
+_VALID_CATEGORIES = {c.value for c in InboxCategory}
+
+
+@router.get("/notifications")
+def list_notifications(
+    category: str | None = Query(None),
+    unread: bool | None = Query(None),
+    archived: str = Query("false", pattern="^(true|false|all)$"),
+    limit: int = Query(50, ge=1, le=200),
+) -> dict[str, Any]:
+    """Persistent in-app inbox. ``archived``: false (default) | true | all."""
+    if category and category not in _VALID_CATEGORIES:
+        raise HTTPException(status_code=422, detail=f"Unknown category: {category}")
+
+    session = SessionLocal()
+    try:
+        query = session.query(Notification)
+        if category:
+            query = query.filter(Notification.category == category)
+        if unread is True:
+            query = query.filter(Notification.is_read != "true")
+        elif unread is False:
+            query = query.filter(Notification.is_read == "true")
+        if archived == "true":
+            query = query.filter(Notification.archived == "true")
+        elif archived == "false":
+            query = query.filter(Notification.archived == "false")
+
+        rows = query.order_by(desc(Notification.pinned), desc(Notification.created_at)).limit(limit).all()
+        return {"notifications": [_notification_dict(n) for n in rows], "total": len(rows)}
+    finally:
+        session.close()
+
+
+@router.get("/notifications/stream")
+async def notifications_stream(since_id: int = Query(0, ge=0)) -> StreamingResponse:
+    """SSE stream of new inbox notifications (``id > since_id``).
+
+    Frames: ``id: <notification_id>`` + ``data: <notification json>``;
+    ``: keepalive`` comments while idle. The client resumes by passing the
+    last seen id as ``since_id`` — pending entries are delivered on connect.
+    """
+
+    async def event_stream():
+        last_id = since_id
+        idle_ticks = 0
+        while True:
+            session = SessionLocal()
+            try:
+                rows = session.query(Notification).filter(Notification.id > last_id, Notification.archived != "true").order_by(Notification.id).limit(100).all()
+                for n in rows:
+                    last_id = n.id
+                    payload = json.dumps(_notification_dict(n), default=str)
+                    yield f"id: {n.id}\ndata: {payload}\n\n"
+                idle_ticks = 0 if rows else idle_ticks + 1
+            finally:
+                session.close()
+            if idle_ticks and idle_ticks % 8 == 0:
+                yield ": keepalive\n\n"
+            await asyncio.sleep(2)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/notifications/read-all")
+def mark_all_read() -> dict[str, Any]:
+    session = SessionLocal()
+    try:
+        updated = session.query(Notification).filter(Notification.is_read != "true").update({"is_read": "true"}, synchronize_session=False)
+        session.commit()
+        return {"updated": updated}
+    finally:
+        session.close()
+
+
+@router.post("/notifications/{notification_id}/{action}")
+def update_notification(notification_id: int, action: str) -> dict[str, Any]:
+    """``read`` marks read; ``archive``/``pin`` toggle their flag."""
+    if action not in ("read", "archive", "pin"):
+        raise HTTPException(status_code=404, detail="Unknown action")
+
+    session = SessionLocal()
+    try:
+        row = session.query(Notification).filter(Notification.id == notification_id).first()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Notification not found")
+
+        if action == "read":
+            row.is_read = "true"
+        elif action == "archive":
+            row.archived = "false" if row.archived == "true" else "true"
+        else:
+            row.pinned = "false" if row.pinned == "true" else "true"
+        session.commit()
+        return _notification_dict(row)
+    finally:
+        session.close()

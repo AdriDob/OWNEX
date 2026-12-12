@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from api.middleware.session_auth import require_session
 from api.routers.decision import router as decision_router
 from api.routers.fiverr import router as fiverr_router
 from api.routers.result_based import router as result_router
@@ -13,6 +14,7 @@ from api.routers.result_based import router as result_router
 def _app() -> TestClient:
     app = FastAPI()
     app.include_router(fiverr_router)
+    app.dependency_overrides[require_session] = lambda: {"device_id": "test", "user_id": None, "data": {}}
     app.include_router(decision_router)
     app.include_router(result_router)
     return TestClient(app)

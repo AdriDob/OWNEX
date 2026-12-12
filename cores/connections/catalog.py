@@ -7,6 +7,9 @@ per-provider setup actions to the frontend.
 Domains:
 - ``opportunity``: work/bounty platforms (filled from SOURCE_PLATFORM_MAP + vault)
 - ``investment_ar``: Argentine brokers, wallets and fintechs
+- ``investment_global``: international brokers and crypto exchanges
+- ``prediction_market``: read-only public prediction markets
+- ``wallet``: on-chain wallets registered by public address only
 - ``ai_tool``: external AI tooling OWNEX can drive or integrate with
 - ``infra``: infrastructure OWNEX itself may consume
 """
@@ -262,6 +265,32 @@ INVESTMENT_AR: dict[str, ProviderSetup] = {
         ),
         notes="Billetera virtual + cripto. Sync manual.",
     ),
+    "mercadopago": ProviderSetup(
+        domain="investment_ar",
+        login_url="https://www.mercadopago.com.ar",
+        docs_url="https://www.mercadopago.com.ar/developers",
+        credential_fields=("email", "token"),
+        sync_mode="manual_export",
+        setup_steps=(
+            "Mercado Pago tiene API oficial de pagos, pero no expone un endpoint de portafolio personal",
+            "No se usa la sesión web ni la contraseña personal: eso queda prohibido",
+            "Descargá el resumen de cuenta (CSV/XLSX) desde Mercado Pago",
+            "Importá el archivo acá — queda marcado como importado y pendiente de validación",
+        ),
+        notes="Fintech argentina. API de cobros ≠ datos de cuenta; límite real: sin portafolio vía API. Import CSV/XLSX.",
+    ),
+    "prex": ProviderSetup(
+        domain="investment_ar",
+        login_url="https://www.prexcard.com.ar",
+        credential_fields=("email", "token"),
+        sync_mode="manual_export",
+        setup_steps=(
+            "Prex no publica API de cuenta para retail",
+            "Exportá el resumen de movimientos desde la app",
+            "Importá CSV/XLSX en OWNEX y validá los totales",
+        ),
+        notes="Billetera/fintech. Sin API pública de cuenta: import manual, marcado como importado.",
+    ),
 }
 
 # ── Global crypto exchanges (read-only, official APIs + WebSocket) ────────
@@ -320,6 +349,54 @@ INVESTMENT_GLOBAL: dict[str, ProviderSetup] = {
         ),
         notes="API oficial V5 (REST) + WebSocket público. Verificación pública sin keys. Solo lectura.",
     ),
+    "okx": ProviderSetup(
+        domain="investment_global",
+        login_url="https://www.okx.com",
+        docs_url="https://www.okx.com/docs-v5/en/",
+        credential_fields=("email", "token", "password"),
+        sync_mode="api",
+        integration_method="api_rest_ws",
+        permissions=READ_ONLY_PERMISSIONS,
+        setup_steps=(
+            "En OKX: Perfil → API → Crear API key con permiso 'Read' únicamente",
+            "No habilites Trade ni Withdraw; agregá passphrase si tu cuenta lo exige (metadata.passphrase)",
+            "En OWNEX: email = alias, token = API Key, password = API Secret",
+            "Verificá sin credenciales: GET /api/connection-manager/accounts/okx/verify",
+            "Después 'Sincronizar' para traer balances spot reales (fetch_balance)",
+        ),
+        notes="API oficial V5 (REST + WebSocket) vía ccxt. Solo lectura: el connector no llama órdenes ni retiros.",
+    ),
+    "ibkr": ProviderSetup(
+        domain="investment_global",
+        login_url="https://www.interactivebrokers.com",
+        docs_url="https://www.interactivebrokers.com/campus/ibkr-api-page/",
+        credential_fields=("email", "token"),
+        sync_mode="manual_export",
+        setup_steps=(
+            "IBKR expone Client Portal Web API, pero requiere el gateway local (CP Gateway) corriendo y 2FA",
+            "No se automatiza el login ni se guardan credenciales de IBKR: límite real documentado",
+            "Descargá Activity Statement (CSV/XML) desde Client Portal",
+            "Importá el archivo en OWNEX — marcado como importado y pendiente de validación",
+        ),
+        notes="Bróker internacional. Sin API directa desde OWNEX (gateway local + 2FA). Import manual.",
+    ),
+    "polymarket": ProviderSetup(
+        domain="prediction_market",
+        login_url="https://polymarket.com",
+        docs_url="https://docs.polymarket.com",
+        credential_fields=("wallet_address",),
+        sync_mode="api",
+        integration_method="api_rest",
+        permissions=("PUBLIC_DATA_READ", "PUBLIC_WALLET_READ", "PORTFOLIO_READ"),
+        setup_steps=(
+            "Polymarket es lectura pública: se registra SOLO una address EVM 0x… (sin firmante)",
+            "Nunca se pide seed phrase ni private key; OWNEX no firma ni opera órdenes",
+            "Pegá tu address en 'wallet_address' — el balance se lee de data-api.polymarket.com",
+            "Verificá sin address: GET /api/connection-manager/accounts/polymarket/verify",
+            "Sincronizá para traer posiciones, valor de portafolio y actividad (solo lectura)",
+        ),
+        notes="Prediction market. Gamma API (mercados) + data-api (posiciones por address pública). Sin signing.",
+    ),
 }
 
 # ── AI tools OWNEX can drive or integrate with ────────────────────────────
@@ -359,5 +436,66 @@ INFRA: dict[str, ProviderSetup] = {
     ),
 }
 
+# ── On-chain wallets (public address only, no signer) ────────────────────
+# Signing is a separate subsystem: OWNEX stores the public address here and
+# never a seed phrase or private key. Balance reads happen over JSON-RPC in
+# cores/crypto/*, isolated from any signing path.
+
+WALLETS: dict[str, ProviderSetup] = {
+    "evm_wallet": ProviderSetup(
+        domain="wallet",
+        credential_fields=("wallet_address",),
+        sync_mode="manual_export",
+        integration_method="api_rest",
+        permissions=("PUBLIC_WALLET_READ",),
+        setup_steps=(
+            "Registrá SOLO la address pública (0x…) — nunca seed phrase ni private key",
+            "Las lecturas de balance corren por JSON-RPC y están separadas del firmado",
+            "En OWNEX: POST /api/crypto/wallets/{wallet_id}/register con la address",
+            "Sincronizá con POST /api/crypto/wallets/{wallet_id}/sync (solo lectura)",
+        ),
+        notes="Wallets EVM (MetaMask/Rabby/Ledger-compatible). Address pública; sin firmante en OWNEX.",
+    ),
+    "solana_wallet": ProviderSetup(
+        domain="wallet",
+        credential_fields=("wallet_address",),
+        sync_mode="manual_export",
+        integration_method="api_rest",
+        permissions=("PUBLIC_WALLET_READ",),
+        setup_steps=(
+            "Registrá la address base58 pública de Solana",
+            "Sin seed phrase: OWNEX nunca pide ni guarda claves",
+            "Balance vía RPC (cores/crypto/solana.py), separado del firmado",
+        ),
+        notes="Wallet Solana. Address pública; lectura RPC, sin signing.",
+    ),
+    "bitcoin_wallet": ProviderSetup(
+        domain="wallet",
+        credential_fields=("wallet_address",),
+        sync_mode="manual_export",
+        integration_method="api_rest",
+        permissions=("PUBLIC_WALLET_READ",),
+        setup_steps=(
+            "Registrá una address/xpub pública (watch-only)",
+            "OWNEX no importa xprv/seed: solo lectura de saldo y movimientos",
+            "Balance vía API pública (cores/crypto/btc.py)",
+        ),
+        notes="Wallet Bitcoin watch-only. Sin claves privadas.",
+    ),
+    "ledger": ProviderSetup(
+        domain="wallet",
+        credential_fields=("wallet_address",),
+        sync_mode="manual_export",
+        integration_method="api_rest",
+        permissions=("PUBLIC_WALLET_READ",),
+        setup_steps=(
+            "Ledger Live expone tus addresses públicas por cuenta y red",
+            "Copiá cada address y registrala como wallet EVM/Solana/Bitcoin en OWNEX",
+            "El dispositivo nunca se conecta a OWNEX; no hay firma remota",
+        ),
+        notes="Hardware wallet. Se integra exportando addresses públicas; sin HID ni signing.",
+    ),
+}
+
 # Providers with a real API sync implemented in OWNEX today.
-API_SYNC_PROVIDERS = {"iol", "ppi", "binance", "coinbase", "kraken", "bybit"}
+API_SYNC_PROVIDERS = {"iol", "ppi", "binance", "coinbase", "kraken", "bybit", "okx", "polymarket"}

@@ -35,3 +35,46 @@ Reviewer: independent read-only subagent bbf761eb, 2026-11-26. Method: adversari
 ## Coordinator actions taken
 - Persisted this report (reviewer was read-only).
 - P0/P1 fixes applied by coordinator — see FIXES_APPLIED.md V6.1-P2-S entries.
+
+## Addendum 2026-12-09 — remaining root-mounted routers gated
+
+The "Non-/api mounted routers" list above is now fully closed. Every
+root-mounted router that is not intentionally public now declares
+`dependencies=[Depends(require_session)]` (same pattern as `/remote`,
+`/devin`, `/mobile`, `/wear-os`):
+
+`/voice`, `/oar`, `/career`, `/decision`, `/result-based`,
+`/enhanced-personalization`, `/life-management`, `/onboarding`,
+`/opensource`, `/productivity`, `/revenue-timeline`, `/supabase`,
+`/version-backup`, `/payment-methods` (defense-in-depth; currently not
+mounted in `api/main.py`).
+
+Already gated previously: `/remote`, `/devin`, `/mobile`, `/wear-os`,
+`/direct-work`, `/finance`, `/fiverr`, `/zero-barrier`,
+`/agent-bounties`.
+
+Intentionally public: `/auth` (login itself), all `/api/*` routers
+(covered by AuthMiddleware), static assets.
+
+Verified: anonymous → 401, valid session Bearer → non-401 on real
+endpoints for all gated routers. Bare-app unit tests updated with
+`dependency_overrides[require_session]` (test_oar_api,
+test_voice_assistant, test_career_api; test_fiverr_decision already had it).
+
+### Regression guard added
+
+`tests/test_root_mount_auth_allowlist.py` statically inspects the effective
+route table (`_IncludedRouter.effective_candidates()`) and fails if any
+non-`/api` HTTP route lacks `require_session` — new root-mounted routers
+cannot silently reopen the hole. Allowlist: `/`, SPA catch-all, `/health`
+(liveness probe, same contract as `/api/health`). WebSocket routes are
+excluded (they authenticate in-handler via `validate_ws_token`).
+Verified: 1519 HTTP routes scanned, 0 offenders.
+
+### Secrets masking (Fase 7 hardening)
+
+`GET /api/core/secrets/{key}` now returns a masked value by default
+(`te••••••••`, `masked: true`, `value_length`) instead of the raw secret.
+`?reveal=true` returns the raw value and logs a `[SECRETS]` warning —
+explicit, auditable access only. Previously any authenticated caller could
+read every stored secret in cleartext. (`cores/api/routers.py`)

@@ -183,19 +183,46 @@ class WearOSIntegration:
         return True
 
     def get_status(self) -> WatchStatus:
-        """Obtener estado del sistema para el reloj."""
-        # This would query the actual system status
-        # For now, return a basic status
-        return WatchStatus(
-            system_online=True,
-            scheduler_running=True,
-            active_workflows=3,
-            pending_approvals=len([r for r in self.approval_requests if not r.responded]),
-            findings_total=42,
-            findings_confirmed=23,
-            targets_active=8,
-            health_score=95.0,
-        )
+        """Estado real del sistema para el reloj — compone servicios existentes.
+
+        Cada fuente se consulta de forma aislada: si una falla, el campo queda
+        en su default (0/False) en lugar de inventar datos.
+        """
+        status = WatchStatus(pending_approvals=len(self.get_pending_approvals()))
+
+        try:
+            from api.scheduler import get_scheduler_stats
+
+            stats = get_scheduler_stats() or {}
+            status.scheduler_running = bool(stats.get("running"))
+        except Exception:
+            logger.debug("wear_os status: scheduler stats unavailable")
+
+        try:
+            from database.db import SessionLocal
+            from database.models import Finding, Investigation, Target
+
+            session = SessionLocal()
+            try:
+                status.active_workflows = session.query(Investigation).filter(Investigation.status == "active").count()
+                status.findings_total = session.query(Finding).count()
+                status.findings_confirmed = session.query(Finding).filter(Finding.status == "confirmed").count()
+                status.targets_active = session.query(Target).filter(Target.active.is_(True)).count()
+            finally:
+                session.close()
+        except Exception:
+            logger.debug("wear_os status: DB counts unavailable")
+
+        try:
+            from cores.health.engine import get_system_health_engine
+
+            score = get_system_health_engine().status().get("current_score")
+            status.health_score = float(score) if score is not None else 0.0
+        except Exception:
+            status.health_score = 0.0
+
+        status.last_updated = datetime.now().isoformat()
+        return status
 
     def get_notifications(
         self,

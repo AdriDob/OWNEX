@@ -3,16 +3,21 @@
 Exposes OWNEX revenue progression timeline from zero to target tiers.
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from api.middleware.session_auth import require_session
 from cores.revenue_tracker.revenue_timeline import (
     TIER_TARGETS,
     calculate_revenue_timeline,
     find_target_month,
 )
 
-router = APIRouter(prefix="/revenue-timeline", tags=["revenue-timeline"])
+router = APIRouter(
+    prefix="/revenue-timeline",
+    tags=["revenue-timeline"],
+    dependencies=[Depends(require_session)],
+)
 
 
 class TimelineRequest(BaseModel):

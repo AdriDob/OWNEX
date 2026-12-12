@@ -172,6 +172,7 @@ def test_market_report_endpoint(tmp_path: Path, monkeypatch) -> None:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
+    from api.middleware.session_auth import require_session
     from api.routers.direct_work import router
     from cores.direct_work_engine.market_evolution import MarketEvolutionEngine, MarketKnowledgeBase
 
@@ -182,6 +183,7 @@ def test_market_report_endpoint(tmp_path: Path, monkeypatch) -> None:
 
     app = FastAPI()
     app.include_router(router, prefix="/api")
+    app.dependency_overrides[require_session] = lambda: {"device_id": "test", "user_id": None, "data": {}}
     client = TestClient(app)
     resp = client.post("/api/direct-work/market-report")
     assert resp.status_code == 200
@@ -251,10 +253,12 @@ def test_income_projector_endpoint(tmp_path: Path, monkeypatch) -> None:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
+    from api.middleware.session_auth import require_session
     from api.routers.direct_work import router
 
     app = FastAPI()
     app.include_router(router, prefix="/api")
+    app.dependency_overrides[require_session] = lambda: {"device_id": "test", "user_id": None, "data": {}}
     client = TestClient(app)
     resp = client.post(
         "/api/direct-work/income-projector",
@@ -302,10 +306,12 @@ def test_income_dashboard_endpoint(tmp_path: Path, monkeypatch) -> None:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
+    from api.middleware.session_auth import require_session
     from api.routers.direct_work import router
 
     app = FastAPI()
     app.include_router(router, prefix="/api")
+    app.dependency_overrides[require_session] = lambda: {"device_id": "test", "user_id": None, "data": {}}
     client = TestClient(app)
     resp = client.post(
         "/api/direct-work/income-dashboard",

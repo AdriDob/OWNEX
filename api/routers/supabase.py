@@ -4,12 +4,17 @@ API Router for Supabase Sync
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from api.middleware.session_auth import require_session
 from cores.supabase.sync_manager import get_supabase_sync_manager
 
-router = APIRouter(prefix="/supabase", tags=["supabase"])
+router = APIRouter(
+    prefix="/supabase",
+    tags=["supabase"],
+    dependencies=[Depends(require_session)],
+)
 
 
 class SyncTaskRequest(BaseModel):

@@ -2,14 +2,22 @@
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from api.middleware.session_auth import require_session
 from cores.wear_os.integration import (
     WatchNotificationLevel,
     get_wear_os_integration,
 )
 
-router = APIRouter(prefix="/wear-os", tags=["wear-os"])
+# Root-mounted (no /api prefix) → AuthMiddleware does not apply; these
+# endpoints mutate watch state (notifications, approval responses), so all
+# routes require a valid session token — same pattern as /remote.
+router = APIRouter(
+    prefix="/wear-os",
+    tags=["wear-os"],
+    dependencies=[Depends(require_session)],
+)
 
 
 @router.get("/status")

@@ -8,9 +8,10 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from api.middleware.session_auth import require_session
 from cores.version_backup import (
     BackupStatus,
     get_version_backup_system,
@@ -19,7 +20,11 @@ from cores.version_backup import (
 logger = logging.getLogger("ownex.api.version_backup")
 
 
-router = APIRouter(prefix="/version-backup", tags=["version-backup"])
+router = APIRouter(
+    prefix="/version-backup",
+    tags=["version-backup"],
+    dependencies=[Depends(require_session)],
+)
 
 
 class CreateBackupRequest(BaseModel):

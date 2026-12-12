@@ -6,9 +6,10 @@ import logging
 from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from api.middleware.session_auth import require_session
 from cores.finance.engine import FinanceEngine, get_finance_engine
 from cores.finance.models import (
     ExpenseCategory,
@@ -24,7 +25,11 @@ from cores.finance.store import FinanceStore, get_finance_store
 
 logger = logging.getLogger("ownex.api.finance")
 
-router = APIRouter(prefix="/finance", tags=["finance"])
+router = APIRouter(
+    prefix="/finance",
+    tags=["finance"],
+    dependencies=[Depends(require_session)],
+)
 
 # ─── Request/Response Models ───
 

@@ -12,10 +12,11 @@ import logging
 import threading
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from api.middleware.session_auth import require_session
 from cores.voice.opportunity_evaluator import OpportunityEvaluator
 from cores.voice.voice_engine import VoiceProfile, get_tts_manager, personality
 from cores.voice_interface import VoiceCommand, VoiceCommandParser
@@ -23,7 +24,11 @@ from cores.workflow import WorkflowOrchestrator
 
 logger = logging.getLogger("ownex.api.voice")
 
-router = APIRouter(prefix="/voice", tags=["voice"])
+router = APIRouter(
+    prefix="/voice",
+    tags=["voice"],
+    dependencies=[Depends(require_session)],
+)
 
 # Global instances
 _command_parser = VoiceCommandParser()

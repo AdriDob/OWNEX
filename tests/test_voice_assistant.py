@@ -5,11 +5,13 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from api.middleware.session_auth import require_session
 from api.routers.voice import router
 from cores.voice.opportunity_evaluator import OpportunityEvaluator
 
 app = FastAPI()
 app.include_router(router)
+app.dependency_overrides[require_session] = lambda: {"device_id": "test", "user_id": None, "data": {}}
 client = TestClient(app)
 
 evaluator = OpportunityEvaluator()

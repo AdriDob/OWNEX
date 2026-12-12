@@ -44,8 +44,12 @@ APP_MANIFEST_DIR = PROJECT_ROOT / "apps"
 # Files to track for changes — read from VERSION.txt by external consumers
 VERSION_CONSUMER_FILES: list[Path] = [
     PROJECT_ROOT / "pyproject.toml",
+    PROJECT_ROOT / "package.json",
     PROJECT_ROOT / "frontend" / "package.json",
     PROJECT_ROOT / "core" / "__init__.py",
+    PROJECT_ROOT / "VERSION",
+    PROJECT_ROOT / "src-tauri" / "tauri.conf.json",
+    PROJECT_ROOT / "src-tauri" / "Cargo.toml",
 ]
 
 # Pattern for pyproject.toml version field
@@ -54,10 +58,11 @@ _RE_PYPROJECT_VERSION = re.compile(r'^version\s*=\s*"([^"]+)"', re.MULTILINE)
 _RE_VERSION_ASSIGN = re.compile(r'^__version__\s*=\s*"([^"]+)"', re.MULTILINE)
 # Pattern for version field in IAppPlugin manifest calls / JSON
 _RE_MANIFEST_VERSION = re.compile(
-    r'(version\s*[=:]\s*)"([^"]+)"',
+    r'(["\']?version["\']?\s*[=:]\s*)"([^"]+)"',
 )
 # Pattern for frontend package.json version
 _RE_PKG_VERSION = re.compile(r'"version":\s*"([^"]+)"')
+_RE_RUNTIME_VERSION = re.compile(r"^\d+\.\d+\.\d+$", re.MULTILINE)
 
 
 class VersionError(Exception):
@@ -226,6 +231,34 @@ class VersionEngine:
                 result = True
         return result
 
+    def sync_runtime_version(self) -> bool:
+        """Sync the root VERSION file consumed by ``api.main``."""
+        return self._replace_in_file(
+            self.root / "VERSION",
+            _RE_RUNTIME_VERSION,
+            str(self.get_version()),
+        )
+
+    def sync_root_package(self) -> bool:
+        """Sync the root npm workspace package version to VERSION.txt."""
+        return self._replace_in_file(
+            self.root / "package.json",
+            _RE_PKG_VERSION,
+            f'"version": "{self.get_version()}"',
+        )
+
+    def sync_tauri_config(self) -> bool:
+        """Sync the Tauri application bundle version to VERSION.txt."""
+        return self._replace_version_field(self.root / "src-tauri" / "tauri.conf.json", str(self.get_version()))
+
+    def sync_tauri_cargo(self) -> bool:
+        """Sync the Tauri crate version to VERSION.txt."""
+        return self._replace_in_file(
+            self.root / "src-tauri" / "Cargo.toml",
+            _RE_PYPROJECT_VERSION,
+            f'version = "{self.get_version()}"',
+        )
+
     def sync_app_manifests(self, target_apps: list[str] | None = None) -> dict[str, bool]:
         """Sync version in all app manifests under apps/.
 
@@ -279,6 +312,10 @@ class VersionEngine:
         results["pyproject.toml"] = self.sync_pyproject()
         results["frontend/package.json"] = self.sync_frontend()
         results["core/__init__.py"] = self.sync_core_init()
+        results["VERSION"] = self.sync_runtime_version()
+        results["package.json"] = self.sync_root_package()
+        results["src-tauri/tauri.conf.json"] = self.sync_tauri_config()
+        results["src-tauri/Cargo.toml"] = self.sync_tauri_cargo()
         manifest_results = self.sync_app_manifests()
         for k, v in manifest_results.items():
             results[f"app/{k}"] = v

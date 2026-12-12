@@ -1,0 +1,98 @@
+{
+  "gh_001_storybook_fix": {
+    "entries": [
+      {
+        "bucket": "paid",
+        "requested_bucket": "paid",
+        "payment_state": "paid_verified",
+        "amount": 200.0,
+        "currency": "USD",
+        "fees": 0.0,
+        "net": 200.0,
+        "payout_method": null,
+        "paid_at": null,
+        "evidence": {
+          "bounty_ref": "gh_001",
+          "platform": "github_rewards",
+          "amount": 200.0,
+          "description": "Bounty gh_001 - React Component Library Bug Fix"
+        },
+        "verification": {
+          "verdict": "VERIFIED",
+          "method": "unspecified",
+          "level": "structural_legacy",
+          "reasons": [
+            "legacy structural evidence key present; method unspecified \u2014 declare payout_method for method-specific verification"
+          ]
+        },
+        "recorded_at": "2026-11-30T11:51:38.947627+00:00"
+      },
+      {
+        "bucket": "pending",
+        "requested_bucket": "paid",
+        "payment_state": "pending",
+        "amount": 200.0,
+        "currency": "USD",
+        "fees": 0.0,
+        "net": 200.0,
+        "payout_method": null,
+        "paid_at": null,
+        "evidence": {
+          "bounty_ref": "gh_001",
+          "platform": "github_rewards",
+          "amount": 200.0,
+          "description": "Bounty gh_001 - React Component Library Bug Fix"
+        },
+        "verification": {
+          "verdict": "VERIFIED",
+          "method": "unspecified",
+          "level": "structural_legacy",
+          "reasons": [
+            "legacy structural evidence key present; method unspecified \u2014 declare payout_method for method-specific verification"
+          ]
+        },
+        "recorded_at": "2026-11-30T11:51:38.947627+00:00",
+        "correction": {
+          "action": "reclassified_paid_claim_to_pending",
+          "reason": "No independent payout proof; evidence is only a bounty_ref accepted by the structural_legacy verifier.",
+          "previous_recorded_at": "2026-11-30T11:51:38.947627+00:00",
+          "corrected_at": "2026-12-10T16:16:41Z"
+        }
+      }
+    ],
+    "latest": {
+      "pending": {
+        "bucket": "pending",
+        "requested_bucket": "paid",
+        "payment_state": "pending",
+        "amount": 200.0,
+        "currency": "USD",
+        "fees": 0.0,
+        "net": 200.0,
+        "payout_method": null,
+        "paid_at": null,
+        "evidence": {
+          "bounty_ref": "gh_001",
+          "platform": "github_rewards",
+          "amount": 200.0,
+          "description": "Bounty gh_001 - React Component Library Bug Fix"
+        },
+        "verification": {
+          "verdict": "VERIFIED",
+          "method": "unspecified",
+          "level": "structural_legacy",
+          "reasons": [
+            "legacy structural evidence key present; method unspecified \u2014 declare payout_method for method-specific verification"
+          ]
+        },
+        "recorded_at": "2026-11-30T11:51:38.947627+00:00",
+        "correction": {
+          "action": "reclassified_paid_claim_to_pending",
+          "reason": "No independent payout proof; evidence is only a bounty_ref accepted by the structural_legacy verifier.",
+          "previous_recorded_at": "2026-11-30T11:51:38.947627+00:00",
+          "corrected_at": "2026-12-10T16:16:41Z"
+        }
+      }
+    }
+  }
+}

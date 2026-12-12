@@ -9,8 +9,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from api.middleware.session_auth import require_session
 from core.opportunity.adapters.payment_adapter import (
     PaymentAdapter,
 )
@@ -20,7 +21,11 @@ from core.opportunity.payment_methods import (
     get_payment_methods,
 )
 
-router = APIRouter(prefix="/payment-methods", tags=["payment-methods"])
+router = APIRouter(
+    prefix="/payment-methods",
+    tags=["payment-methods"],
+    dependencies=[Depends(require_session)],
+)
 
 
 # ── Instancia del adaptador ────────────────────────────────────────────────────

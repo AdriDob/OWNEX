@@ -193,6 +193,14 @@ def _migrate_indexes(session) -> None:
     indexes = [
         "CREATE INDEX IF NOT EXISTS ix_targets_name ON targets (name);",
         "CREATE INDEX IF NOT EXISTS ix_endpoints_target_id ON endpoints (target_id);",
+        "CREATE INDEX IF NOT EXISTS ix_endpoints_path ON endpoints (path);",
+        "CREATE INDEX IF NOT EXISTS ix_endpoints_risk_score ON endpoints (risk_score);",
+        "CREATE INDEX IF NOT EXISTS ix_endpoints_risk_pending ON endpoints (id) WHERE risk_score IS NULL;",
+        # Covering indexes for the risk aggregates: without them every GROUP BY
+        # falls back to a full scan of `endpoints` (gigabytes) and the dashboard
+        # endpoints stall for tens of seconds.
+        "CREATE INDEX IF NOT EXISTS ix_endpoints_risk_vector ON endpoints (risk_score, risk_vector);",
+        "CREATE INDEX IF NOT EXISTS ix_endpoints_target_risk ON endpoints (target_id, risk_score, risk_vector, risk_surfaces);",
         "CREATE INDEX IF NOT EXISTS ix_findings_target_id ON findings (target_id);",
         "CREATE INDEX IF NOT EXISTS ix_findings_endpoint_id ON findings (endpoint_id);",
         "CREATE INDEX IF NOT EXISTS ix_memory_records_category ON memory_records (category);",
@@ -277,6 +285,10 @@ def init_db():
                 "endpoints",
                 [
                     ("hypothesis_id", "VARCHAR"),
+                    ("risk_score", "FLOAT"),
+                    ("risk_vector", "VARCHAR"),
+                    ("risk_surfaces", "TEXT"),
+                    ("risk_meta", "TEXT"),
                 ],
             )
 
@@ -289,6 +301,10 @@ def init_db():
                     ("priority", "VARCHAR DEFAULT 'medium'"),
                     ("dedup_key", "VARCHAR"),
                     ("delivered_via", "VARCHAR"),
+                    ("category", "VARCHAR DEFAULT 'sistema'"),
+                    ("archived", "VARCHAR DEFAULT 'false'"),
+                    ("pinned", "VARCHAR DEFAULT 'false'"),
+                    ("link", "VARCHAR"),
                 ],
             )
 

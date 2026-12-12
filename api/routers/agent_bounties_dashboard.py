@@ -21,8 +21,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from api.middleware.session_auth import require_session
 from core.opportunity.payment_trail import (
     OpportunityTrail,
     PaymentState,
@@ -31,7 +32,11 @@ from core.opportunity.payment_trail import (
     get_trail,
 )
 
-router = APIRouter(prefix="/agent-bounties", tags=["agent-bounties-pilot"])
+router = APIRouter(
+    prefix="/agent-bounties",
+    tags=["agent-bounties-pilot"],
+    dependencies=[Depends(require_session)],
+)
 
 
 # ── Estado inicial del piloto (sin credenciales) ───────────────────────────────

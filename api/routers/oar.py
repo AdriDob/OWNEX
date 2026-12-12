@@ -14,15 +14,20 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from api.middleware.session_auth import require_session
 from cores.ai.runtime import OAR, get_oar
 from cores.ai.runtime.interfaces import TaskType
 
 logger = logging.getLogger("ownex.api.oar")
 
-router = APIRouter(prefix="/oar", tags=["oar"])
+router = APIRouter(
+    prefix="/oar",
+    tags=["oar"],
+    dependencies=[Depends(require_session)],
+)
 
 # Process-wide singleton; initialized lazily on first use.
 _oar: OAR | None = None

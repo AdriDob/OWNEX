@@ -13,15 +13,20 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
+from api.middleware.session_auth import require_session
 from cores.decision_core import create_decision_engine
 from cores.knowledge_core import TaskType
 
 logger = logging.getLogger("ownex.api.decision")
 
-router = APIRouter(prefix="/decision", tags=["decision"])
+router = APIRouter(
+    prefix="/decision",
+    tags=["decision"],
+    dependencies=[Depends(require_session)],
+)
 
 _TASK_TYPE_MAP: dict[str, TaskType] = {
     "recon": TaskType.RECON,

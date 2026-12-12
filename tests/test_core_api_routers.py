@@ -59,7 +59,13 @@ class TestSecretsEndpoints:
         resp = client.get("/api/core/secrets/TEST_API_KEY")
         assert resp.status_code == 200
         data = resp.json()
-        assert data["value"] == "test-value-123"
+        assert data["masked"] is True
+        assert data["value"] != "test-value-123"
+        assert data["value"].startswith("te")
+
+        resp = client.get("/api/core/secrets/TEST_API_KEY", params={"reveal": "true"})
+        assert resp.status_code == 200
+        assert resp.json()["value"] == "test-value-123"
 
         # Cleanup
         client.delete("/api/core/secrets/TEST_API_KEY")

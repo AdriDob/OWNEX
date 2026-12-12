@@ -87,7 +87,7 @@ from api.routers import (
     intelligence,
     investigations,
     investment,
-    investments,  # OWNEX Investment Engine (standalone package)
+    investments,  # OWNEX Investment Engine (mounted at /api/investment-v2)
     knowledge_bridge,
     license,
     life,
@@ -172,6 +172,7 @@ from api.routers import (
     voice_commands,
     wear_os,
     webhooks,
+    workspace,
     ws,
     zap,
     zero_barrier,
@@ -438,6 +439,7 @@ configure_cors(app)
 
 
 _DIST_DIR = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+_WS_DIST_DIR = Path(__file__).resolve().parent.parent / "workspace" / "dist"
 
 
 @app.get("/", include_in_schema=False)
@@ -583,6 +585,7 @@ app.include_router(personal_infrastructure.router)
 app.include_router(settings_runtime.router)
 app.include_router(settings_unified.router)
 app.include_router(webhooks.router)
+app.include_router(workspace.router)
 app.include_router(orion.router)
 app.include_router(orion_cli.router)
 app.include_router(economic.router)
@@ -680,7 +683,9 @@ from cores.api.routers import router as core_router  # noqa: E402
 
 app.include_router(core_router)
 app.include_router(investment.router)
-app.include_router(investments.router)  # OWNEX Investment Engine (standalone package)
+# OWNEX Investment Engine (ownex_investment_engine pkg) lives at
+# /api/investment-v2 — distinct prefix, zero route overlap with legacy.
+app.include_router(investments.router)
 _reg_inv_caps()
 from core.app_registry import get_app_registry  # noqa: E402
 
@@ -820,6 +825,16 @@ async def spa_fallback(full_path: str):
     if full_path.startswith(("api/", "direct-work/", "mobile/", "wear-os/")):
         raise HTTPException(status_code=404)
     if ".." in full_path:
+        raise HTTPException(status_code=404)
+    if full_path == "workspace" or full_path.startswith("workspace/"):
+        rel = full_path.removeprefix("workspace/").removeprefix("workspace")
+        rel = rel.lstrip("/")
+        candidate = (_WS_DIST_DIR / rel).resolve() if rel else _WS_DIST_DIR
+        if rel and candidate.is_file() and str(candidate).startswith(str(_WS_DIST_DIR.resolve())):
+            return FileResponse(candidate)
+        index = _WS_DIST_DIR / "index.html"
+        if index.exists():
+            return FileResponse(index, media_type="text/html")
         raise HTTPException(status_code=404)
     candidate = (_DIST_DIR / full_path).resolve()
     if candidate.is_file() and str(candidate).startswith(str(_DIST_DIR.resolve())):

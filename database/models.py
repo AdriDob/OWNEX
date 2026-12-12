@@ -89,6 +89,29 @@ class Endpoint(Base):
         nullable=True,
     )
 
+    # Materialized unified scoring — NULL means "not scored yet" and is drained
+    # incrementally by cores.engine.risk_backfill, so list endpoints aggregate
+    # in SQL instead of scoring ~1M endpoints per request.
+    risk_score = Column(
+        Float,
+        nullable=True,
+    )
+
+    risk_vector = Column(
+        String,
+        nullable=True,
+    )
+
+    risk_surfaces = Column(
+        String,
+        nullable=True,
+    )
+
+    risk_meta = Column(
+        Text,
+        nullable=True,
+    )
+
     # Autonomous scanning fields
     last_scanned = Column(
         DateTime(timezone=True),
@@ -452,6 +475,11 @@ class Notification(Base):
     dedup_key = Column(String, nullable=True)
     is_read = Column(String, nullable=False, default="false")
     delivered_via = Column(String, nullable=True)
+    # Workspace inbox (Notification Engine v1) — in-app only, no external channels.
+    category = Column(String, nullable=False, default="sistema", index=True)
+    archived = Column(String, nullable=False, default="false")
+    pinned = Column(String, nullable=False, default="false")
+    link = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 

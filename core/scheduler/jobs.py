@@ -784,6 +784,19 @@ def get_live_pipeline_jobs() -> list[JobDefinition]:
     ]
 
 
+def get_scoring_jobs() -> list[JobDefinition]:
+    """Endpoint risk-score materialization — keeps SQL aggregates fresh."""
+    return [
+        _discovery_job(
+            job_id="endpoint_risk_backfill",
+            app_id="scoring",
+            handler="cores.engine.risk_backfill:scheduled_backfill",
+            seconds=30,  # small frequent batches keep write transactions short
+            metadata={"cycle": "scoring", "type": "backfill"},
+        ),
+    ]
+
+
 def get_all_jobs() -> dict[str, list[JobDefinition]]:
     """Return all cycle jobs."""
     return {
@@ -801,4 +814,5 @@ def get_all_jobs() -> dict[str, list[JobDefinition]]:
         "integrations": get_integration_jobs(),
         "execution": get_execution_queue_jobs(),
         "live_pipeline": get_live_pipeline_jobs(),
+        "scoring": get_scoring_jobs(),
     }

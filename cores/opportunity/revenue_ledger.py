@@ -289,16 +289,12 @@ class RevenueLedger:
             for bucket, entry in (finance.get("latest") or {}).items():
                 if bucket not in AMOUNT_BUCKETS:
                     continue
-                if bucket == "paid" and not (
-                    has_verified_evidence(entry.get("evidence")) or entry.get("payment_state") == PaymentLifecycleState.PAID_VERIFIED.value
-                ):
+                if bucket == "paid" and not has_verified_evidence(entry.get("evidence")):
                     # Paid claims without verifiable evidence are not
                     # verified income — record_amount refuses to write them,
                     # but payloads can also be injected via update_payload
-                    # or a hand-edited store file. V5.2: entries that passed
-                    # a method-specific verifier carry payment_state
-                    # "paid_verified" (e.g. a platform payout_ref that is not
-                    # in VERIFIED_EVIDENCE_KEYS).
+                    # or a hand-edited store file. No evidence → no income,
+                    # regardless of the claimed payment_state.
                     continue
                 cur = entry.get("currency", "USD")
                 totals[bucket][cur] = totals[bucket].get(cur, 0.0) + float(entry.get("amount", 0.0))

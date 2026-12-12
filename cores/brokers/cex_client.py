@@ -28,7 +28,7 @@ from typing import Any
 
 logger = logging.getLogger("ownex.brokers.cex")
 
-CEX_PROVIDERS: frozenset[str] = frozenset({"coinbase", "kraken", "bybit"})
+CEX_PROVIDERS: frozenset[str] = frozenset({"coinbase", "kraken", "bybit", "okx"})
 
 # Reviewable metadata per exchange: default public symbol, docs, credential shape.
 CEX_EXCHANGES: dict[str, dict[str, Any]] = {
@@ -52,6 +52,13 @@ CEX_EXCHANGES: dict[str, dict[str, Any]] = {
         "docs_url": "https://bybit-exchange.github.io/docs/v5/intro",
         "ws": True,
         "secret_label": "API secret",
+    },
+    "okx": {
+        "name": "OKX",
+        "public_symbol": "BTC/USDT",
+        "docs_url": "https://www.okx.com/docs-v5/en/",
+        "ws": True,
+        "secret_label": "API secret + passphrase",
     },
 }
 

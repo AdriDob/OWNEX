@@ -79,7 +79,7 @@ class FinanceEngine:
             "period_days": days,
             "total_income": str(total),
             "by_category": {k: str(v) for k, v in sorted(by_category.items(), key=lambda x: x[1], reverse=True)},
-            by_source: {k: str(v) for k, v in sorted(by_source.items(), key=lambda x: x[1], reverse=True)},
+            "by_source": {k: str(v) for k, v in sorted(by_source.items(), key=lambda x: x[1], reverse=True)},
             "transaction_count": len(income),
         }
 

@@ -1,6 +1,12 @@
 from __future__ import annotations
 
+import json
+import threading
+import time
 from typing import Any
+
+from sqlalchemy import case
+from sqlalchemy import func as sa_func
 
 from cores.engine.unified_scoring import score as unified_score
 from cores.engine.unified_scoring import score_target as unified_score_target
@@ -15,6 +21,14 @@ SEVERITY_PAYOUT = {
     "info": 0,
 }
 
+# The opportunities rollup aggregates ~1M endpoint rows, so the dashboard's
+# per-target result is cached for a short window instead of rescanning on every
+# request. The underlying columns are refreshed by cores.engine.risk_backfill.
+ROLLUP_CACHE_TTL_SECONDS = 60
+_ROLLUP_CACHE_MAX_ENTRIES = 64
+_ROLLUP_CACHE: dict[Any, tuple[float, Any]] = {}
+_ROLLUP_LOCK = threading.Lock()
+
 ALLOWED_SORT_COLS = {
     "targets": {"id", "name", "domain", "created_at"},
     "endpoints": {"id", "target_id", "path", "method", "risk_score", "confidence"},
@@ -25,8 +39,90 @@ ALLOWED_SORT_COLS = {
 
 
 def _get_session():
-    db.init_db()
+    # NOTE: do not call db.init_db() here — it runs schema migrations and a
+    # `wal_checkpoint(TRUNCATE)` that blocks for seconds on a multi-GB database.
+    # Migrations run once at startup (api/lifespan.py).
     return db.SessionLocal()
+
+
+def _cached_rollup(key: Any, compute: Any) -> Any:
+    """Return a cached rollup, recomputing at most once per TTL window."""
+    now = time.monotonic()
+    with _ROLLUP_LOCK:
+        hit = _ROLLUP_CACHE.get(key)
+    if hit is not None and (now - hit[0]) < ROLLUP_CACHE_TTL_SECONDS:
+        return hit[1]
+    value = compute()
+    with _ROLLUP_LOCK:
+        if len(_ROLLUP_CACHE) >= _ROLLUP_CACHE_MAX_ENTRIES:
+            _ROLLUP_CACHE.clear()
+        _ROLLUP_CACHE[key] = (now, value)
+    return value
+
+
+def _compute_opportunity_rollup(
+    target_ids: list[int],
+) -> tuple[dict[int, dict[str, Any]], dict[int, set[str]], dict[int, set[str]], dict[int, int], dict[int, int]]:
+    """Per-target aggregates from SQL — never scores endpoints per request.
+
+    Returns ``(endpoint_stats, vectors, surfaces, finding_counts, finding_payouts)``.
+    """
+    session = _get_session()
+    try:
+        # Flags are read from the materialized risk_surfaces column: a `path LIKE`
+        # would force a table read per row and this table is measured in GB.
+        # has_api stays False — the ROI formula ignores it whenever api_count > 0.
+        endpoint_stats: dict[int, dict[str, Any]] = {}
+        for target_id, ep_count, max_risk, graphql, admin, exports in (
+            session.query(
+                models.Endpoint.target_id,
+                sa_func.count(models.Endpoint.id),
+                sa_func.max(models.Endpoint.risk_score),
+                sa_func.sum(case((models.Endpoint.risk_surfaces.like("%graphql%"), 1), else_=0)),
+                sa_func.sum(case((models.Endpoint.risk_surfaces.like("%admin%"), 1), else_=0)),
+                sa_func.sum(case((models.Endpoint.risk_surfaces.like("%data_exfiltration%"), 1), else_=0)),
+            )
+            .filter(models.Endpoint.target_id.in_(target_ids))
+            .group_by(models.Endpoint.target_id)
+            .all()
+        ):
+            endpoint_stats[int(target_id)] = {
+                "endpoint_count": int(ep_count or 0),
+                "max_risk": float(max_risk or 0.0),
+                "has_graphql": bool(graphql),
+                "has_admin": bool(admin),
+                "has_api": False,
+                "has_exports": bool(exports),
+            }
+
+        vectors: dict[int, set[str]] = {}
+        surfaces: dict[int, set[str]] = {}
+        for target_id, vector, surface_blob in (
+            session.query(models.Endpoint.target_id, models.Endpoint.risk_vector, models.Endpoint.risk_surfaces)
+            .filter(models.Endpoint.target_id.in_(target_ids))
+            .group_by(models.Endpoint.target_id, models.Endpoint.risk_vector, models.Endpoint.risk_surfaces)
+            .all()
+        ):
+            vectors.setdefault(int(target_id), set()).add(str(vector or "unknown"))
+            for surface in (surface_blob or "").split(","):
+                if surface:
+                    surfaces.setdefault(int(target_id), set()).add(surface)
+
+        finding_counts: dict[int, int] = {}
+        finding_payouts: dict[int, int] = {}
+        for target_id, severity, count in (
+            session.query(models.Finding.target_id, models.Finding.severity, sa_func.count(models.Finding.id))
+            .filter(models.Finding.target_id.in_(target_ids))
+            .group_by(models.Finding.target_id, models.Finding.severity)
+            .all()
+        ):
+            tid = int(target_id)
+            finding_counts[tid] = finding_counts.get(tid, 0) + int(count or 0)
+            finding_payouts[tid] = finding_payouts.get(tid, 0) + SEVERITY_PAYOUT.get((severity or "info").lower(), 0) * int(count or 0)
+
+        return endpoint_stats, vectors, surfaces, finding_counts, finding_payouts
+    finally:
+        session.close()
 
 
 def _apply_sorting(q, model_cls, sort_by: str, sort_order: str, allowed: set) -> Any:
@@ -368,40 +464,37 @@ def list_opportunities(skip: int = 0, limit: int = 200, sort_by: str = "roi", so
             return [], 0
 
         target_ids = [t.id for t in targets]
-        all_endpoints: dict[int, list[Any]] = {tid: [] for tid in target_ids}
-        for ep in session.query(models.Endpoint).filter(models.Endpoint.target_id.in_(target_ids)).all():
-            all_endpoints.setdefault(ep.target_id, []).append(ep)
-        all_findings: dict[int, list[Any]] = {tid: [] for tid in target_ids}
-        for f in session.query(models.Finding).filter(models.Finding.target_id.in_(target_ids)).all():
-            all_findings.setdefault(f.target_id, []).append(f)
+
+        # Per-target aggregates come from SQL and are cached for a short window
+        # (see _compute_opportunity_rollup): this endpoint never scores
+        # endpoints, and the ~1M-row scan is not repeated on every request.
+        endpoint_stats, vectors, surfaces, finding_counts, finding_payouts = _cached_rollup(
+            ("opportunities", tuple(sorted(target_ids))),
+            lambda: _compute_opportunity_rollup(target_ids),
+        )
+
         intel_map = {}
         for intel in session.query(TargetIntel).filter(TargetIntel.id.in_(target_ids)).all():
             intel_map[intel.id] = intel
 
         scored = []
         for t in targets:
-            endpoints = all_endpoints.get(t.id, [])
-            if not endpoints:
+            stats = endpoint_stats.get(t.id)
+            if not stats or not stats["endpoint_count"]:
                 continue
-            findings = all_findings.get(t.id, [])
             intel = intel_map.get(t.id)
 
-            max_risk = 0.0
-            surfaces = set()
-            vectors = set()
-            for ep in endpoints:
-                s = _score_endpoint(ep)
-                rs = s.get("risk_score", 0.0)
-                if rs > max_risk:
-                    max_risk = rs
-                for surf in s.get("attack_surface", []):
-                    surfaces.add(surf)
-                vectors.add(s.get("vector", "unknown"))
-
-            payout = sum(SEVERITY_PAYOUT.get((f.severity or "info").lower(), 0) for f in findings)
+            payout = finding_payouts.get(t.id, 0)
             if intel and intel.reward_score:
                 payout = int(payout * (1 + intel.reward_score / 100))
-            roi = _target_roi(t, endpoints) / 10
+            roi = _target_roi_meta(
+                t.name or "",
+                stats["endpoint_count"],
+                stats["has_graphql"],
+                stats["has_admin"],
+                stats["has_api"],
+                stats["has_exports"],
+            ) / 10
 
             scored.append(
                 {
@@ -409,11 +502,11 @@ def list_opportunities(skip: int = 0, limit: int = 200, sort_by: str = "roi", so
                     "name": t.name or f"Target #{t.id}",
                     "domain": t.domain or "",
                     "roi": round(roi, 1),
-                    "max_risk": max_risk,
-                    "endpoint_count": len(endpoints),
-                    "finding_count": len(findings),
-                    "surfaces": sorted(surfaces)[:4],
-                    "vectors": sorted(vectors),
+                    "max_risk": stats["max_risk"],
+                    "endpoint_count": stats["endpoint_count"],
+                    "finding_count": finding_counts.get(t.id, 0),
+                    "surfaces": sorted(surfaces.get(t.id) or [])[:4],
+                    "vectors": sorted(vectors.get(t.id) or {"unknown"}),
                     "estimated_payout": payout,
                     "opportunity_score": round((intel.opportunity_score or 0) / 10, 1) if intel else 0,
                     "competition_score": int(intel.competition_score or 0) if intel else 0,
@@ -906,6 +999,14 @@ def get_evidence_for_verdict(verdict_id: int) -> dict[str, Any]:
 
 
 def _score_endpoint(ep) -> dict:
+    """Endpoint score — prefers the materialized value written by
+    cores.engine.risk_backfill and only computes on endpoints the backfill has
+    not reached yet (risk_score IS NULL)."""
+    if ep.risk_score is not None and ep.risk_meta:
+        try:
+            return json.loads(ep.risk_meta)
+        except (json.JSONDecodeError, ValueError):
+            pass
     return unified_score(ep.path, ep.method or "GET", ep.parsed_params)
 
 
@@ -921,21 +1022,36 @@ def _estimated_payout(finding, target_id: int) -> int:
         session.close()
 
 
+def _target_roi_meta(
+    name: str,
+    api_count: int,
+    has_graphql: bool,
+    has_admin: bool,
+    has_api: bool,
+    has_exports: bool,
+) -> float:
+    """Target ROI from precomputed flags — same meta shape as _target_roi."""
+    res = unified_score_target(
+        {
+            "api_count": api_count,
+            "has_graphql": has_graphql,
+            "has_admin": has_admin,
+            "has_api": has_api,
+            "has_exports": has_exports,
+            "source": (name or "").lower(),
+        }
+    )
+    return res.get("roi_score", 0.0)
+
+
 def _target_roi(target, endpoints) -> float:
     if not endpoints:
         return 0.0
-    api_count = len(endpoints)
-    has_graphql = any("/graphql" in (e.path or "").lower() for e in endpoints)
-    has_admin = any("admin" in (e.path or "").lower() for e in endpoints)
-    has_api = any(e.path and "/api/" in e.path for e in endpoints)
-    has_exports = any("export" in (e.path or "").lower() for e in endpoints)
-    meta = {
-        "api_count": api_count,
-        "has_graphql": has_graphql,
-        "has_admin": has_admin,
-        "has_api": has_api,
-        "has_exports": has_exports,
-        "source": (target.name or "").lower(),
-    }
-    res = unified_score_target(meta)
-    return res.get("roi_score", 0.0)
+    return _target_roi_meta(
+        target.name or "",
+        len(endpoints),
+        any("/graphql" in (e.path or "").lower() for e in endpoints),
+        any("admin" in (e.path or "").lower() for e in endpoints),
+        any(e.path and "/api/" in e.path for e in endpoints),
+        any("export" in (e.path or "").lower() for e in endpoints),
+    )

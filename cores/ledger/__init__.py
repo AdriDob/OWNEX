@@ -197,12 +197,19 @@ def _all_entries() -> list[LedgerEntryData]:
 
 
 def compute_wallet() -> WalletState:
+    """Replay the ledger into a wallet.
+
+    Only entries whose provenance is externally verified move money. Fixture,
+    seed, paper, simulated AND unverified claims are skipped: a ledger row is
+    not evidence of income by itself (no external API sync, no payout_ref /
+    tx_hash / receipt → no balance). This keeps demo/test rows from ever
+    surfacing as spendable funds.
+    """
+    from cores.financial.truth_layer import classify_provenance  # lazy: avoids import cycle
+
     w = WalletState()
     for e in _all_entries():
-        # Skip fixture entries — no external evidence (provenance=fixture)
-        md = getattr(e, "metadata", {}) or {}
-        q = md.get("quarantine", {}) if md else {}
-        if isinstance(q, dict) and q.get("provenance") == "fixture":
+        if classify_provenance(e).provenance != "verified":
             continue
         if e.event in (
             LedgerEvent.PAYOUT_RECEIVED,

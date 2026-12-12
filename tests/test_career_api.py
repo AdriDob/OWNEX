@@ -5,10 +5,12 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from api.middleware.session_auth import require_session
 from api.routers.career import router
 
 app = FastAPI()
 app.include_router(router)
+app.dependency_overrides[require_session] = lambda: {"device_id": "test", "user_id": None, "data": {}}
 client = TestClient(app)
 
 
