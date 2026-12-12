@@ -386,7 +386,7 @@ class FreqtradeAdapter:
             if not expected_start or not current_start or str(expected_start) != current_start:
                 return False
             cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", errors="replace")
-            arguments = [arg for arg in cmdline.split("\\0") if arg]
+            arguments = [arg for arg in cmdline.split("\0") if arg]
             return (
                 "freqtrade" in cmdline.lower()
                 and "trade" in arguments
@@ -424,7 +424,7 @@ class FreqtradeAdapter:
                 "--freqaimodel",
                 "LightGBMRegressor",
                 "--config",
-                str(self._config_file),
+                str(self._config_file.resolve()),
                 "--dry-run",
             ]
             log_handle = (self._freqtrade_dir / "freqtrade.log").open("a", encoding="utf-8")
@@ -439,7 +439,16 @@ class FreqtradeAdapter:
                 )
             finally:
                 log_handle.close()
-            self._write_process_state(process.pid, strategy)
+            try:
+                self._write_process_state(process.pid, strategy)
+            except Exception:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+                raise
             _ACTIVE_PROCESSES[process_key] = process
             return {
                 "success": True,
