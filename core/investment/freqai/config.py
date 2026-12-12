@@ -184,7 +184,7 @@ def build_freqtrade_config(
         api_server = {}
     api_server["enabled"] = True
     api_server["listen_ip_address"] = "127.0.0.1"
-    api_server["listen_port"] = 8080
+    api_server["listen_port"] = 8091
     api_server["enable_openapi"] = False
     for field in ("username", "password", "jwt_secret_key", "ws_token"):
         if not api_server.get(field) or str(api_server[field]).lower() in {"somethingrandom", "change-me", "password"}:
