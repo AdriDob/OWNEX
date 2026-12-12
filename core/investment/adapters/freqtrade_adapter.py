@@ -19,10 +19,14 @@ from typing import Any
 
 from core.investment._paths import adapter_dir
 from core.investment.freqai.config import build_freqtrade_config
+from core.investment.freqai.risk import evaluate_period_loss_limits
 
 logger = logging.getLogger("orion.investment.freqtrade")
 
 _ACTIVE_PROCESSES: dict[str, subprocess.Popen] = {}
+_RISK_SUPERVISOR_TASKS: dict[str, asyncio.Task[Any]] = {}
+_RISK_POLL_INTERVAL_SECONDS = 30
+_RISK_MONITOR_FAILURE_LIMIT = 3
 
 
 class FreqtradeAdapter:
@@ -44,6 +48,7 @@ class FreqtradeAdapter:
         self._strategies_dir = self._freqtrade_dir / "strategies"
         self._data_dir = self._freqtrade_dir / "data"
         self._pid_file = self._freqtrade_dir / "freqtrade.pid.json"
+        self._risk_lock_file = self._freqtrade_dir / "freqtrade.risk-lock.json"
 
     @property
     def name(self) -> str:
@@ -318,6 +323,125 @@ class FreqtradeAdapter:
             logger.error("Performance fetch failed: %s", e)
             return {"error": str(e)}
 
+    def _read_risk_lock(self) -> dict[str, Any] | None:
+        try:
+            payload = json.loads(self._risk_lock_file.read_text(encoding="utf-8"))
+            return payload if isinstance(payload, dict) else None
+        except (OSError, json.JSONDecodeError):
+            return None
+
+    def _write_risk_lock(self, reason: str, metrics: dict[str, Any] | None = None) -> None:
+        payload = {
+            "locked": True,
+            "reason": reason,
+            "created_at": time.time(),
+            "metrics": metrics or {},
+            "requires_human_reset": True,
+        }
+        self._risk_lock_file.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self._risk_lock_file.with_suffix(".tmp")
+        temporary.write_text(json.dumps(payload, indent=2, allow_nan=False), encoding="utf-8")
+        try:
+            os.chmod(temporary, 0o600)
+        except OSError:
+            pass
+        temporary.replace(self._risk_lock_file)
+
+    async def ensure_risk_supervisor(self) -> bool:
+        """Start or recover the persisted paper-trading risk watchdog."""
+        process_key = str(self._freqtrade_dir.resolve())
+        if self._read_risk_lock():
+            return False
+        status = self.get_bot_status()
+        if not status.get("running") or status.get("managed") is False:
+            return False
+        task = _RISK_SUPERVISOR_TASKS.get(process_key)
+        if task is None or task.done():
+            _RISK_SUPERVISOR_TASKS[process_key] = asyncio.create_task(
+                self._risk_supervisor_loop(process_key),
+                name=f"ownex-freqtrade-risk-{status.get('pid')}",
+            )
+        return True
+
+    async def _risk_supervisor_loop(self, process_key: str) -> None:
+        """Monitor realized daily/weekly PnL and latch a graceful Freqtrade stop."""
+        from apps.atlas.connectors.freqtrade.connector import FreqtradeConnector
+
+        connector = FreqtradeConnector()
+        consecutive_failures = 0
+        try:
+            while True:
+                if self._read_risk_lock():
+                    return
+                process_status = self.get_bot_status()
+                if not process_status.get("running"):
+                    return
+                if process_status.get("managed") is False:
+                    logger.error("Freqtrade PID identity is unverified; risk supervisor cannot safely attach")
+                    return
+
+                try:
+                    if connector._client is None and not await connector.connect():
+                        raise RuntimeError("freqtrade_api_auth_unavailable")
+                    windows = await connector.get_profit_windows()
+                    if windows is None:
+                        raise RuntimeError("freqtrade_pnl_unavailable")
+
+                    from core.investment.freqai.risk import evaluate_period_loss_limits
+
+                    decision = evaluate_period_loss_limits(
+                        windows["daily"]["rel_profit"],
+                        windows["weekly"]["rel_profit"],
+                    )
+                    if decision.triggered:
+                        self._write_risk_lock(
+                            decision.reason,
+                            {
+                                "daily": windows["daily"],
+                                "weekly": windows["weekly"],
+                                "daily_limit_pct": 0.015,
+                                "weekly_limit_pct": 0.03,
+                            },
+                        )
+                        stopped = await connector.stop_trader()
+                        if not stopped:
+                            # API stop failed; terminate only the PID whose identity
+                            # is verified by the persisted PID record.
+                            await self.stop_bot()
+                        logger.critical(
+                            "OWNEX FreqAI risk lock triggered: %s; manual reset required",
+                            decision.reason,
+                        )
+                        return
+                    consecutive_failures = 0
+                except Exception as exc:
+                    consecutive_failures += 1
+                    logger.warning(
+                        "FreqAI risk monitor failure %s/%s: %s",
+                        consecutive_failures,
+                        _RISK_MONITOR_FAILURE_LIMIT,
+                        type(exc).__name__,
+                    )
+                    if consecutive_failures >= _RISK_MONITOR_FAILURE_LIMIT:
+                        self._write_risk_lock(
+                            "risk_monitor_unavailable",
+                            {"consecutive_failures": consecutive_failures},
+                        )
+                        stopped = await connector.stop_trader()
+                        if not stopped:
+                            await self.stop_bot()
+                        logger.critical("FreqAI stopped because its risk monitor became unavailable")
+                        return
+
+                await asyncio.sleep(_RISK_POLL_INTERVAL_SECONDS)
+        except asyncio.CancelledError:
+            raise
+        finally:
+            await connector.disconnect()
+            current = _RISK_SUPERVISOR_TASKS.get(process_key)
+            if current is asyncio.current_task():
+                _RISK_SUPERVISOR_TASKS.pop(process_key, None)
+
     def _read_process_state(self) -> dict[str, Any] | None:
         try:
             state = json.loads(self._pid_file.read_text(encoding="utf-8"))
@@ -399,6 +523,13 @@ class FreqtradeAdapter:
         """Start the OWNEX FreqAI paper bot. Live mode is disabled in this pilot."""
         if not dry_run:
             return {"success": False, "error": "Live trading is disabled: this OWNEX FreqAI pilot is paper-only."}
+        risk_lock = self._read_risk_lock()
+        if risk_lock:
+            return {
+                "success": False,
+                "error": "FreqAI risk lock is active; a human must review the loss event and reset the lock manually.",
+                "risk_lock": risk_lock,
+            }
         process_key = str(self._freqtrade_dir.resolve())
         current = self.get_bot_status()
         if current["running"]:
@@ -450,6 +581,7 @@ class FreqtradeAdapter:
                     process.wait(timeout=5)
                 raise
             _ACTIVE_PROCESSES[process_key] = process
+            await self.ensure_risk_supervisor()
             return {
                 "success": True,
                 "pid": process.pid,
@@ -468,35 +600,36 @@ class FreqtradeAdapter:
 
 
     def get_bot_status(self) -> dict[str, Any]:
-        """Recover paper-process status from disk after an OWNEX API restart."""
+        """Recover paper-process status and expose any persistent risk lockout."""
         process_key = str(self._freqtrade_dir.resolve())
+        risk_lock = self._read_risk_lock()
+        lock_fields = {"risk_locked": bool(risk_lock), "risk_lock": risk_lock}
         process = _ACTIVE_PROCESSES.get(process_key)
         if process is not None:
             return_code = process.poll()
             if return_code is None:
-                return {"running": True, "pid": process.pid, "recovered": False, "managed": True}
+                return {"running": True, "pid": process.pid, "recovered": False, "managed": True, **lock_fields}
             _ACTIVE_PROCESSES.pop(process_key, None)
             self._remove_process_state()
-            return {"running": False, "pid": None, "exit_code": return_code}
+            return {"running": False, "pid": None, "exit_code": return_code, **lock_fields}
 
         state = self._read_process_state()
         if state is None:
-            return {"running": False, "pid": None}
+            return {"running": False, "pid": None, **lock_fields}
         pid = int(state["pid"])
         if not self._pid_exists(pid):
             self._remove_process_state()
-            return {"running": False, "pid": None}
+            return {"running": False, "pid": None, **lock_fields}
         if not self._process_matches(state):
-            # The PID is alive but cannot be proven to be this bot. Block a
-            # second start, but never signal an unverified process.
             return {
                 "running": True,
                 "pid": pid,
                 "recovered": False,
                 "managed": False,
                 "error": "pid_identity_unverified",
+                **lock_fields,
             }
-        return {"running": True, "pid": pid, "recovered": True, "managed": True}
+        return {"running": True, "pid": pid, "recovered": True, "managed": True, **lock_fields}
 
     async def stop_bot(self) -> dict[str, Any]:
         """Stop only the verified paper process, including after API restarts."""
