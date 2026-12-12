@@ -4,6 +4,10 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass
 
+DEFAULT_DAILY_LOSS_LIMIT_PCT = 0.015
+DEFAULT_WEEKLY_LOSS_LIMIT_PCT = 0.03
+DEFAULT_MAX_DRAWDOWN_30D_PCT = 0.08
+
 
 @dataclass(frozen=True)
 class StakeBudgetDecision:
@@ -107,8 +111,8 @@ def evaluate_period_loss_limits(
     daily_relative_profit: float,
     weekly_relative_profit: float,
     *,
-    daily_loss_limit_pct: float = 0.015,
-    weekly_loss_limit_pct: float = 0.03,
+    daily_loss_limit_pct: float = DEFAULT_DAILY_LOSS_LIMIT_PCT,
+    weekly_loss_limit_pct: float = DEFAULT_WEEKLY_LOSS_LIMIT_PCT,
 ) -> PeriodLossDecision:
     """Trigger a stop-entry lock when daily/weekly mark-to-market PnL breaches a cap.
 
