@@ -201,28 +201,45 @@ class FreqtradeConnector(AtlasConnector):
         if self._client is None:
             return None
         try:
-            resp = await self._authenticated_get("/trades", params={"limit": 100})
-            if resp is None or resp.status_code != 200:
+            # /status returns open trades only; /trades also contains closed history.
+            response = await self._authenticated_get("/status")
+            if response is None or response.status_code != 200:
                 return None
-            data = resp.json()
-            positions = []
+            data = response.json()
+            if not isinstance(data, list):
+                return None
+            positions: list[NormalizedPosition] = []
             total_value = 0.0
-            for trade in data.get("trades", []):
-                val = float(trade.get("current_profit", 0)) * float(trade.get("stake_amount", 0))
-                total_value += val
+            for trade in data:
+                if not isinstance(trade, dict):
+                    return None
+                quantity = float(trade["amount"])
+                average_price = float(trade["open_rate"])
+                current_price = float(trade["current_rate"])
+                profit_abs = float(trade["profit_abs"])
+                profit_ratio = float(trade["profit_ratio"])
+                if not all(
+                    math.isfinite(value)
+                    for value in (quantity, average_price, current_price, profit_abs, profit_ratio)
+                ):
+                    return None
+                if quantity <= 0 or current_price <= 0:
+                    return None
+                value = quantity * current_price
+                total_value += value
                 positions.append(
                     NormalizedPosition(
-                        symbol=trade.get("pair", ""),
+                        symbol=str(trade.get("pair", "")),
                         asset_type="crypto",
-                        quantity=float(trade.get("amount", 0)),
-                        avg_price=float(trade.get("open_rate", 0)),
-                        current_price=float(trade.get("current_rate", 0)),
-                        value=val,
-                        pnl_percent=float(trade.get("current_profit", 0)) * 100,
+                        quantity=quantity,
+                        avg_price=average_price,
+                        current_price=current_price,
+                        value=value,
+                        pnl_percent=profit_ratio * 100,
                     )
                 )
             return NormalizedPortfolio(total_value=total_value, positions=positions, provider="freqtrade")
-        except Exception as exc:
+        except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError) as exc:
             logger.warning("Freqtrade portfolio failed: %s", type(exc).__name__)
             return None
 
