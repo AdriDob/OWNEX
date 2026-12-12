@@ -752,12 +752,21 @@ async def run_backtest(body: BacktestRequest) -> dict[str, Any]:
 # ─── OWNEX FreqAI pilot (paper-only) ─────────────────────────────────────────
 
 
+@router.on_event("startup")
+async def _resume_freqai_risk_supervisor() -> None:
+    """Reattach the risk watchdog to a paper bot after an OWNEX API restart."""
+    from core.investment.adapters.freqtrade_adapter import FreqtradeAdapter
+
+    await FreqtradeAdapter().ensure_risk_supervisor()
+
+
 @router.get("/freqai/status")
 async def freqai_status() -> dict[str, Any]:
     """Report FreqAI readiness without exposing local credentials or secrets."""
     from core.investment.adapters.freqtrade_adapter import FreqtradeAdapter
 
     adapter = FreqtradeAdapter()
+    await adapter.ensure_risk_supervisor()
     strategy_path = (
         Path(__file__).resolve().parents[2]
         / "core"
