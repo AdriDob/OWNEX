@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from core.investment.freqai.config import build_freqtrade_config
-from core.investment.freqai.risk import calculate_stake_amount, prediction_has_edge
+from core.investment.freqai.risk import calculate_stake_amount, evaluate_period_loss_limits, prediction_has_edge
 
 
 def test_config_reapplies_spot_paper_pilot_invariants() -> None:
@@ -191,3 +191,37 @@ def test_adapter_does_not_signal_unverified_recovered_pid(tmp_path: Path, monkey
     assert status["managed"] is False
     assert result["success"] is False
     assert "identity cannot be verified" in result["error"]
+
+
+
+def test_period_loss_limits_trip_daily_weekly_and_invalid_inputs() -> None:
+    daily = evaluate_period_loss_limits(-0.015, -0.01)
+    assert daily.triggered
+    assert daily.reason == "daily_loss_limit"
+
+    weekly = evaluate_period_loss_limits(-0.01, -0.03)
+    assert weekly.triggered
+    assert weekly.reason == "weekly_loss_limit"
+
+    healthy = evaluate_period_loss_limits(-0.014, -0.029)
+    assert healthy.approved
+    assert not healthy.triggered
+
+    invalid = evaluate_period_loss_limits(float("nan"), 0.0)
+    assert invalid.triggered
+    assert invalid.reason == "non_finite_risk_data"
+
+
+def test_adapter_risk_lock_blocks_restart_until_human_reset(tmp_path: Path) -> None:
+    from core.investment.adapters.freqtrade_adapter import FreqtradeAdapter
+
+    adapter = FreqtradeAdapter({"freqtrade_dir": str(tmp_path / "freqtrade")})
+    adapter._write_risk_lock("daily_loss_limit", {"daily": {"rel_profit": -0.02}})
+
+    status = adapter.get_bot_status()
+    result = asyncio.run(adapter.start_bot("OwnexFreqAIStrategy", dry_run=True))
+
+    assert status["risk_locked"] is True
+    assert status["risk_lock"]["requires_human_reset"] is True
+    assert result["success"] is False
+    assert "human must review" in result["error"]
