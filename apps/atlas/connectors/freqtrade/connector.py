@@ -1,20 +1,25 @@
-"""Freqtrade Connector — REST API to a running Freqtrade instance."""
+"""Freqtrade Connector — authenticated REST client for the local Freqtrade API."""
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
+from pathlib import Path
+from typing import Any
 
 import httpx
 
 from apps.atlas.connectors.base import AtlasConnector
+from core.investment._paths import adapter_dir
 from core.interfaces.connector import ConnectorHealth
 from core.normalizer.base import NormalizedPortfolio, NormalizedPosition, NormalizedPrice, NormalizedTransaction
 
 logger = logging.getLogger("orion.atlas.connectors.freqtrade")
 
-FREQTRADE_URL = os.environ.get("FREQTRADE_API_URL", "http://localhost:8091/api/v1")
+FREQTRADE_URL = os.environ.get("FREQTRADE_API_URL", "http://127.0.0.1:8091/api/v1")
+_ACCESS_TOKEN_TTL_SECONDS = 14 * 60
 
 
 class FreqtradeConnector(AtlasConnector):
@@ -23,23 +28,131 @@ class FreqtradeConnector(AtlasConnector):
 
     def __init__(self) -> None:
         self._client: httpx.AsyncClient | None = None
+        self._access_token: str | None = None
+        self._refresh_token: str | None = None
+        self._access_token_expires_at = 0.0
+
+    def _read_api_credentials(self) -> tuple[str, str] | None:
+        """Read the internal Freqtrade API credentials without exposing them.
+
+        Explicit environment values take precedence. Otherwise, read the
+        credentials from the private Freqtrade config written by the OWNEX
+        adapter (the config file is chmod 0600 on POSIX).
+        """
+        username = os.environ.get("FREQTRADE_API_USERNAME", "").strip()
+        password = os.environ.get("FREQTRADE_API_PASSWORD", "")
+        if username and password:
+            return username, password
+
+        config_path: Path = adapter_dir("freqtrade_user") / "config.json"
+        try:
+            config = json.loads(config_path.read_text(encoding="utf-8"))
+            api_config = config.get("api_server", {})
+            username = str(api_config.get("username", "")).strip()
+            password = str(api_config.get("password", ""))
+        except (OSError, json.JSONDecodeError, AttributeError, TypeError):
+            return None
+        if not username or not password:
+            return None
+        return username, password
+
+    def _set_access_token(self, token: str) -> None:
+        self._access_token = token
+        self._access_token_expires_at = time.monotonic() + _ACCESS_TOKEN_TTL_SECONDS
+        if self._client is not None:
+            self._client.headers["Authorization"] = f"Bearer {token}"
+
+    async def _login(self) -> bool:
+        if self._client is None:
+            return False
+        credentials = self._read_api_credentials()
+        if credentials is None:
+            logger.warning("Freqtrade API credentials are unavailable; initialize the OWNEX paper adapter first")
+            return False
+        try:
+            response = await self._client.post("/token/login", auth=credentials)
+            if response.status_code != 200:
+                logger.warning("Freqtrade API login failed with HTTP %s", response.status_code)
+                return False
+            payload = response.json()
+            access_token = payload.get("access_token")
+            refresh_token = payload.get("refresh_token")
+            if not isinstance(access_token, str) or not access_token:
+                logger.warning("Freqtrade API login returned no access token")
+                return False
+            self._refresh_token = refresh_token if isinstance(refresh_token, str) and refresh_token else None
+            self._set_access_token(access_token)
+            return True
+        except (httpx.HTTPError, ValueError, TypeError) as exc:
+            logger.warning("Freqtrade API login failed: %s", type(exc).__name__)
+            return False
+
+    async def _refresh_access_token(self) -> bool:
+        if self._client is None or not self._refresh_token:
+            return False
+        try:
+            response = await self._client.post(
+                "/token/refresh",
+                headers={"Authorization": f"Bearer {self._refresh_token}"},
+            )
+            if response.status_code != 200:
+                return False
+            payload = response.json()
+            access_token = payload.get("access_token")
+            if not isinstance(access_token, str) or not access_token:
+                return False
+            self._set_access_token(access_token)
+            return True
+        except (httpx.HTTPError, ValueError, TypeError):
+            return False
+
+    async def _ensure_authenticated(self) -> bool:
+        if self._client is None:
+            return False
+        if self._access_token and time.monotonic() < self._access_token_expires_at - 30:
+            return True
+        if await self._refresh_access_token():
+            return True
+        self._access_token = None
+        self._refresh_token = None
+        self._access_token_expires_at = 0.0
+        return await self._login()
+
+    async def _authenticated_get(self, path: str, **kwargs: Any) -> httpx.Response | None:
+        if self._client is None or not await self._ensure_authenticated():
+            return None
+        response = await self._client.get(path, **kwargs)
+        if response.status_code == 401:
+            self._access_token = None
+            self._access_token_expires_at = 0.0
+            if not await self._login():
+                return response
+            response = await self._client.get(path, **kwargs)
+        return response
 
     async def connect(self) -> bool:
         self._client = httpx.AsyncClient(base_url=FREQTRADE_URL, timeout=10)
         try:
             resp = await self._client.get("/ping")
-            ok = resp.status_code == 200
-            if ok:
-                logger.info("Freqtrade connected at %s", FREQTRADE_URL)
-            return ok
+            if resp.status_code != 200:
+                return False
+            if not await self._ensure_authenticated():
+                await self.disconnect()
+                return False
+            logger.info("Authenticated Freqtrade connection established at %s", FREQTRADE_URL)
+            return True
         except Exception as exc:
-            logger.warning("Freqtrade connect failed: %s", exc)
+            logger.warning("Freqtrade connect failed: %s", type(exc).__name__)
+            await self.disconnect()
             return False
 
     async def disconnect(self) -> None:
         if self._client:
             await self._client.aclose()
             self._client = None
+        self._access_token = None
+        self._refresh_token = None
+        self._access_token_expires_at = 0.0
 
     async def health(self) -> ConnectorHealth:
         try:
@@ -47,17 +160,24 @@ class FreqtradeConnector(AtlasConnector):
             if self._client is None:
                 return ConnectorHealth(connected=False, error="Not connected")
             resp = await self._client.get("/ping")
+            if resp.status_code != 200:
+                return ConnectorHealth(connected=False, error=f"Freqtrade ping returned HTTP {resp.status_code}")
+            authenticated = await self._ensure_authenticated()
             latency = (time.time() - start) * 1000
-            return ConnectorHealth(connected=resp.status_code == 200, latency_ms=round(latency, 1))
+            return ConnectorHealth(
+                connected=authenticated,
+                latency_ms=round(latency, 1),
+                error=None if authenticated else "Freqtrade API authentication failed",
+            )
         except Exception as exc:
-            return ConnectorHealth(connected=False, error=str(exc))
+            return ConnectorHealth(connected=False, error=type(exc).__name__)
 
     async def get_portfolio(self) -> NormalizedPortfolio | None:
         if self._client is None:
             return None
         try:
-            resp = await self._client.get("/trades", params={"limit": 100})
-            if resp.status_code != 200:
+            resp = await self._authenticated_get("/trades", params={"limit": 100})
+            if resp is None or resp.status_code != 200:
                 return None
             data = resp.json()
             positions = []
@@ -78,7 +198,7 @@ class FreqtradeConnector(AtlasConnector):
                 )
             return NormalizedPortfolio(total_value=total_value, positions=positions, provider="freqtrade")
         except Exception as exc:
-            logger.warning("Freqtrade portfolio failed: %s", exc)
+            logger.warning("Freqtrade portfolio failed: %s", type(exc).__name__)
             return None
 
     async def get_transactions(self, since_days: int = 30) -> list[NormalizedTransaction]:
@@ -92,5 +212,5 @@ class FreqtradeConnector(AtlasConnector):
 
     async def get_config_fields(self) -> list[dict]:
         return [
-            {"key": "FREQTRADE_API_URL", "label": "API URL", "type": "text", "default": "http://localhost:8091/api/v1"},
+            {"key": "FREQTRADE_API_URL", "label": "API URL", "type": "text", "default": "http://127.0.0.1:8091/api/v1"},
         ]
