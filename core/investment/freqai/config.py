@@ -10,6 +10,12 @@ from copy import deepcopy
 from secrets import token_urlsafe
 from typing import Any
 
+from core.investment.freqai.risk import (
+    DEFAULT_DAILY_LOSS_LIMIT_PCT,
+    DEFAULT_MAX_DRAWDOWN_30D_PCT,
+    DEFAULT_WEEKLY_LOSS_LIMIT_PCT,
+)
+
 
 DEFAULT_PAPER_CAPITAL_USDT = 25.0
 DEFAULT_MAX_STAKE_USDT = 10.0
@@ -31,7 +37,7 @@ DEFAULT_PAPER_PROTECTIONS: list[dict[str, Any]] = [
         "lookback_period_candles": 288,
         "trade_limit": 1,
         "stop_duration_candles": 288,
-        "max_allowed_drawdown": 0.015,
+        "max_allowed_drawdown": DEFAULT_DAILY_LOSS_LIMIT_PCT,
     },
     {
         "method": "MaxDrawdown",
@@ -39,7 +45,7 @@ DEFAULT_PAPER_PROTECTIONS: list[dict[str, Any]] = [
         "lookback_period_candles": 2016,
         "trade_limit": 1,
         "stop_duration_candles": 2016,
-        "max_allowed_drawdown": 0.03,
+        "max_allowed_drawdown": DEFAULT_WEEKLY_LOSS_LIMIT_PCT,
     },
     {
         "method": "MaxDrawdown",
@@ -47,7 +53,7 @@ DEFAULT_PAPER_PROTECTIONS: list[dict[str, Any]] = [
         "lookback_period_candles": 8640,
         "trade_limit": 1,
         "stop_duration_candles": 8640,
-        "max_allowed_drawdown": 0.08,
+        "max_allowed_drawdown": DEFAULT_MAX_DRAWDOWN_30D_PCT,
     },
 ]
 
