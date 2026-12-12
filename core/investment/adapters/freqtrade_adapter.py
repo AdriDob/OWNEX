@@ -26,7 +26,7 @@ logger = logging.getLogger("orion.investment.freqtrade")
 _ACTIVE_PROCESSES: dict[str, subprocess.Popen] = {}
 _RISK_SUPERVISOR_TASKS: dict[str, asyncio.Task[Any]] = {}
 _RISK_POLL_INTERVAL_SECONDS = 30
-_RISK_MONITOR_FAILURE_LIMIT = 3
+_RISK_MONITOR_FAILURE_LIMIT = 10  # 5-minute startup/network grace at a 30-second poll
 
 
 class FreqtradeAdapter:
