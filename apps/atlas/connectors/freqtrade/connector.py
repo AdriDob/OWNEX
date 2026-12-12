@@ -14,7 +14,7 @@ from core.normalizer.base import NormalizedPortfolio, NormalizedPosition, Normal
 
 logger = logging.getLogger("orion.atlas.connectors.freqtrade")
 
-FREQTRADE_URL = os.environ.get("FREQTRADE_API_URL", "http://localhost:8080/api/v1")
+FREQTRADE_URL = os.environ.get("FREQTRADE_API_URL", "http://localhost:8091/api/v1")
 
 
 class FreqtradeConnector(AtlasConnector):
@@ -92,5 +92,5 @@ class FreqtradeConnector(AtlasConnector):
 
     async def get_config_fields(self) -> list[dict]:
         return [
-            {"key": "FREQTRADE_API_URL", "label": "API URL", "type": "text", "default": "http://localhost:8080/api/v1"},
+            {"key": "FREQTRADE_API_URL", "label": "API URL", "type": "text", "default": "http://localhost:8091/api/v1"},
         ]

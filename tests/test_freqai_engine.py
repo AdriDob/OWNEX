@@ -33,6 +33,7 @@ def test_config_reapplies_spot_paper_pilot_invariants() -> None:
     assert config["freqai"]["enabled"] is True
     assert config["initial_state"] == "stopped"
     assert config["api_server"]["listen_ip_address"] == "127.0.0.1"
+    assert config["api_server"]["listen_port"] == 8091
     assert len(config["api_server"]["jwt_secret_key"]) >= 32
 
 
@@ -118,3 +119,9 @@ def test_strategy_isolated_stake_sizing_fails_closed_for_unaffordable_minimum() 
     modeled_loss_fraction = 0.02 + 2 * 0.001 + 2 * 0.001
     safe_stake = risk_budget / modeled_loss_fraction
     assert safe_stake < 6.0
+
+
+
+def test_config_uses_default_for_non_finite_paper_wallet() -> None:
+    config = build_freqtrade_config(paper_capital_usdt=float("inf"))
+    assert config["dry_run_wallet"] == 25.0

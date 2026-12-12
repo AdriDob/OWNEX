@@ -6,6 +6,7 @@ configurable through this module.
 from __future__ import annotations
 
 from copy import deepcopy
+import math
 from secrets import token_urlsafe
 from typing import Any
 
@@ -28,7 +29,7 @@ def _positive_float(value: Any, default: float) -> float:
         parsed = float(value)
     except (TypeError, ValueError):
         return default
-    return parsed if parsed > 0 else default
+    return parsed if math.isfinite(parsed) and parsed > 0 else default
 
 
 def build_freqtrade_config(
@@ -103,7 +104,7 @@ def build_freqtrade_config(
         "api_server": {
             "enabled": True,
             "listen_ip_address": "127.0.0.1",
-            "listen_port": 8080,
+            "listen_port": 8091,
             "verbosity": "error",
             "enable_openapi": False,
             "username": "",
