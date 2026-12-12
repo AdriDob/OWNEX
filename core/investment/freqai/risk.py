@@ -90,3 +90,49 @@ def prediction_has_edge(predicted_return: float, do_predict: int | float, *, min
     except (TypeError, ValueError, OverflowError):
         return False
     return gate == 1 and math.isfinite(prediction) and prediction >= minimum_edge
+
+
+@dataclass(frozen=True)
+class PeriodLossDecision:
+    """Result of the paper bot's realized daily/weekly loss circuit breaker."""
+
+    approved: bool
+    triggered: bool
+    reason: str
+    daily_relative_profit: float
+    weekly_relative_profit: float
+
+
+def evaluate_period_loss_limits(
+    daily_relative_profit: float,
+    weekly_relative_profit: float,
+    *,
+    daily_loss_limit_pct: float = 0.015,
+    weekly_loss_limit_pct: float = 0.03,
+) -> PeriodLossDecision:
+    """Trigger a hard stop when realized PnL breaches either period loss cap.
+
+    PnL inputs are relative returns in decimal form (e.g. -0.015 = -1.5%).
+    These inputs must come from Freqtrade's authenticated /daily and /weekly
+    endpoints. Non-finite or invalid policy data fails closed.
+    """
+    values = (
+        daily_relative_profit,
+        weekly_relative_profit,
+        daily_loss_limit_pct,
+        weekly_loss_limit_pct,
+    )
+    try:
+        numeric = tuple(float(value) for value in values)
+    except (TypeError, ValueError, OverflowError):
+        return PeriodLossDecision(False, True, "invalid_risk_data", 0.0, 0.0)
+    daily, weekly, daily_limit, weekly_limit = numeric
+    if not all(math.isfinite(value) for value in numeric):
+        return PeriodLossDecision(False, True, "non_finite_risk_data", daily, weekly)
+    if not 0 < daily_limit <= 0.05 or not 0 < weekly_limit <= 0.10:
+        return PeriodLossDecision(False, True, "invalid_loss_policy", daily, weekly)
+    if daily <= -daily_limit:
+        return PeriodLossDecision(False, True, "daily_loss_limit", daily, weekly)
+    if weekly <= -weekly_limit:
+        return PeriodLossDecision(False, True, "weekly_loss_limit", daily, weekly)
+    return PeriodLossDecision(True, False, "within_period_loss_limits", daily, weekly)
