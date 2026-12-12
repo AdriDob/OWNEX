@@ -19,6 +19,7 @@ def test_config_reapplies_spot_paper_pilot_invariants() -> None:
             "max_open_trades": 12,
             "exchange": {"pair_whitelist": ["MEME/USDT"], "key": "old-key", "secret": "old-secret"},
             "freqai": {"enabled": False},
+            "protections": [],
         }
     )
     assert config["dry_run"] is True
@@ -35,6 +36,12 @@ def test_config_reapplies_spot_paper_pilot_invariants() -> None:
     assert config["api_server"]["listen_ip_address"] == "127.0.0.1"
     assert config["api_server"]["listen_port"] == 8091
     assert len(config["api_server"]["jwt_secret_key"]) >= 32
+    protection_methods = [item["method"] for item in config["protections"]]
+    assert protection_methods.count("MaxDrawdown") == 3
+    assert "StoplossGuard" in protection_methods
+    assert config["protections"][1]["max_allowed_drawdown"] == 0.015
+    assert config["protections"][2]["max_allowed_drawdown"] == 0.03
+    assert config["protections"][3]["max_allowed_drawdown"] == 0.08
 
 
 def test_config_preserves_custom_paper_capital_but_not_unsafe_overrides() -> None:
@@ -89,7 +96,8 @@ def test_strategy_file_parses_and_is_spot_long_only() -> None:
     ast.parse(source)
     assert "can_short = False" in source
     assert "def custom_stake_amount(" in source
-    assert "prediction_has_edge" not in source
+    assert "np.isfinite" in source
+    assert "minimum_gross_edge" in source
     assert "from core.investment" not in source
 
 
