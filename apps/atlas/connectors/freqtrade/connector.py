@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import time
 from pathlib import Path
@@ -200,6 +201,59 @@ class FreqtradeConnector(AtlasConnector):
         except Exception as exc:
             logger.warning("Freqtrade portfolio failed: %s", type(exc).__name__)
             return None
+
+    async def _authenticated_post(self, path: str, **kwargs: Any) -> httpx.Response | None:
+        if self._client is None or not await self._ensure_authenticated():
+            return None
+        response = await self._client.post(path, **kwargs)
+        if response.status_code == 401:
+            self._access_token = None
+            self._access_token_expires_at = 0.0
+            if not await self._login():
+                return response
+            response = await self._client.post(path, **kwargs)
+        return response
+
+    async def get_profit_windows(self) -> dict[str, dict[str, float]] | None:
+        """Return current realized daily and weekly PnL from Freqtrade.
+
+        Freqtrade's daily/weekly endpoints report closed-trade PnL only.
+        Open/unrealized PnL remains protected by per-trade stoploss and
+        MaxDrawdown's closed-trade protection, not by this period monitor.
+        """
+        if self._client is None:
+            return None
+        try:
+            output: dict[str, dict[str, float]] = {}
+            for period, endpoint in (("daily", "/daily"), ("weekly", "/weekly")):
+                response = await self._authenticated_get(endpoint, params={"timescale": 1})
+                if response is None or response.status_code != 200:
+                    return None
+                records = response.json().get("data", [])
+                if not isinstance(records, list) or not records or not isinstance(records[0], dict):
+                    return None
+                record = records[0]
+                profit = float(record["abs_profit"])
+                starting_balance = float(record["starting_balance"])
+                relative_profit = float(record.get("rel_profit", profit / starting_balance))
+                if (
+                    not all(math.isfinite(value) for value in (profit, starting_balance, relative_profit))
+                    or starting_balance <= 0
+                ):
+                    return None
+                output[period] = {
+                    "abs_profit": profit,
+                    "starting_balance": starting_balance,
+                    "rel_profit": relative_profit,
+                }
+            return output
+        except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
+            return None
+
+    async def stop_trader(self) -> bool:
+        """Ask Freqtrade to stop its trading worker through the authenticated API."""
+        response = await self._authenticated_post("/stop")
+        return response is not None and response.status_code == 200
 
     async def get_transactions(self, since_days: int = 30) -> list[NormalizedTransaction]:
         return []
