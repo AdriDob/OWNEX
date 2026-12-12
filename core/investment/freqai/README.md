@@ -20,18 +20,20 @@ guarantee or a production-ready strategy.
 ## Install Freqtrade with FreqAI
 
 Use the official Freqtrade installation instructions and choose the FreqAI
-dependencies. For Docker, use the official `freqtradeorg/freqtrade:stable_freqai`
-image. Freqtrade currently documents Python 3.12+ for its standard installation.
-See:
+dependencies. Freqtrade currently documents Python 3.12+ for its standard
+installation. The adapter in this branch invokes a local `freqtrade` executable
+from an isolated environment; Docker/container process orchestration is not
+wired into this branch yet. See:
 
 - https://www.freqtrade.io/en/stable/freqai/
+- https://www.freqtrade.io/en/stable/docker_quickstart/
 - https://www.freqtrade.io/en/latest/installation/
 - https://www.freqtrade.io/en/2026.7/freqai-feature-engineering/
 
 The Freqtrade executable must be available to the OWNEX backend process. The
 strategy file is self-contained and does not import OWNEX's investment package;
 the main backend passes the project path only for runtime tooling. Install
-Freqtrade separately; do not add its dependency stack to OWNEX's main Python environment.
+Freqtrade separately; do not add its dependency stack to OWNEX's main Python environment. The local API server binds to 127.0.0.1:8091 to avoid OWNEX/Kestra's 8080 port.
 
 ## Research and validation
 

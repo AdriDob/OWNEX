@@ -5,8 +5,8 @@ configurable through this module.
 """
 from __future__ import annotations
 
-from copy import deepcopy
 import math
+from copy import deepcopy
 from secrets import token_urlsafe
 from typing import Any
 
@@ -138,18 +138,24 @@ def build_freqtrade_config(
 
     stake_ceiling = min(_positive_float(max_stake_usdt, DEFAULT_MAX_STAKE_USDT), DEFAULT_MAX_STAKE_USDT)
     config["stake_amount"] = stake_ceiling
-    config["exchange"] = config.get("exchange") or {}
+    config["exchange"] = config.get("exchange")
+    if not isinstance(config["exchange"], dict):
+        config["exchange"] = {}
     config["exchange"]["name"] = "binance"
     # No exchange credentials are written to Freqtrade's config in this pilot.
     config["exchange"]["key"] = ""
     config["exchange"]["secret"] = ""
     config["exchange"]["pair_whitelist"] = ["BTC/USDT"]
     config["exchange"]["pair_blacklist"] = []
-    config["exchange"].setdefault("ccxt_config", {})["enableRateLimit"] = True
-    config["exchange"].setdefault("ccxt_async_config", {})["enableRateLimit"] = True
+    for field in ("ccxt_config", "ccxt_async_config"):
+        if not isinstance(config["exchange"].get(field), dict):
+            config["exchange"][field] = {}
+        config["exchange"][field]["enableRateLimit"] = True
     config["pairlists"] = [{"method": "StaticPairList"}]
 
-    config["freqai"] = config.get("freqai") or {}
+    config["freqai"] = config.get("freqai")
+    if not isinstance(config["freqai"], dict):
+        config["freqai"] = {}
     config["freqai"]["enabled"] = True
     config["freqai"].setdefault("purge_old_models", 2)
     config["freqai"].setdefault("train_period_days", 90)
@@ -173,7 +179,9 @@ def build_freqtrade_config(
     config["freqai"].setdefault("data_split_parameters", {"test_size": 0.2, "random_state": 42})
     config["freqai"].setdefault("model_training_parameters", {"verbosity": -1})
 
-    api_server = config.get("api_server") or {}
+    api_server = config.get("api_server")
+    if not isinstance(api_server, dict):
+        api_server = {}
     api_server["enabled"] = True
     api_server["listen_ip_address"] = "127.0.0.1"
     api_server["listen_port"] = 8080

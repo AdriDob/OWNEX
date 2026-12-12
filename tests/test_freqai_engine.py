@@ -125,3 +125,12 @@ def test_strategy_isolated_stake_sizing_fails_closed_for_unaffordable_minimum() 
 def test_config_uses_default_for_non_finite_paper_wallet() -> None:
     config = build_freqtrade_config(paper_capital_usdt=float("inf"))
     assert config["dry_run_wallet"] == 25.0
+
+
+def test_config_repairs_malformed_nested_exchange_and_freqai_sections() -> None:
+    config = build_freqtrade_config(
+        {"exchange": None, "freqai": None, "api_server": None}
+    )
+    assert config["exchange"]["ccxt_config"]["enableRateLimit"] is True
+    assert config["freqai"]["enabled"] is True
+    assert config["api_server"]["listen_port"] == 8091
