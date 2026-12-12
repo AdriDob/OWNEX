@@ -46,7 +46,14 @@ class FakeFreqtradeClient:
             return FakeResponse(200, {"status": "pong"})
         if path == "/status":
             assert self.headers.get("Authorization") == "Bearer access-test"
-            return FakeResponse(200, [{"profit_abs": -0.05}])
+            return FakeResponse(200, [{
+                "profit_abs": -0.05,
+                "profit_ratio": -0.001,
+                "pair": "BTC/USDT",
+                "amount": 0.001,
+                "open_rate": 50000.0,
+                "current_rate": 49950.0,
+            }])
         if path == "/trades":
             assert self.headers.get("Authorization") == "Bearer access-test"
             return FakeResponse(200, {"trades": []})
@@ -161,3 +168,22 @@ def test_connector_allows_loopback_http_and_remote_https() -> None:
     assert not safe._api_url_has_safe_transport("http://freqtrade.example.com/api/v1")
     assert not safe._api_url_has_safe_transport("ftp://127.0.0.1/api/v1")
     assert not safe._api_url_has_safe_transport("http://user:pass@localhost:8091/api/v1")
+
+
+
+def test_connector_portfolio_uses_open_position_value_and_profit_fields(monkeypatch: Any) -> None:
+    connector = connector_module.FreqtradeConnector()
+    fake_client = FakeFreqtradeClient()
+    connector._client = fake_client  # type: ignore[assignment]
+    monkeypatch.setattr(connector, "_read_api_credentials", lambda: ("ownex-user", "secret"))
+
+    async def scenario() -> None:
+        portfolio = await connector.get_portfolio()
+        assert portfolio is not None
+        assert portfolio.provider == "freqtrade"
+        assert portfolio.total_value == 49.95
+        assert len(portfolio.positions) == 1
+        assert portfolio.positions[0].symbol == "BTC/USDT"
+        assert portfolio.positions[0].pnl_percent == -0.1
+
+    asyncio.run(scenario())
