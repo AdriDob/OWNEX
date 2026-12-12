@@ -174,6 +174,7 @@ class FreqtradeAdapter:
                 timeframe,
                 "--strategy-path",
                 str(self._strategies_dir),
+                "--enable-protections",
                 "--freqaimodel",
                 "LightGBMRegressor",
                 "--export",
