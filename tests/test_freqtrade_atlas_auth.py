@@ -36,7 +36,7 @@ class FakeFreqtradeClient:
         if path == "/token/refresh":
             assert headers == {"Authorization": "Bearer refresh-test"}
             return FakeResponse(200, {"access_token": "access-refreshed"})
-        if path == "/stop":
+        if path == "/stopbuy":
             return FakeResponse(200, {"status": "stopping trader"})
         return FakeResponse(404, {})
 
@@ -130,11 +130,11 @@ def test_connector_reads_daily_weekly_realized_pnl_and_can_stop_trader(monkeypat
         assert windows is not None
         assert windows["daily"]["rel_profit"] == -0.008
         assert windows["weekly"]["rel_profit"] == -0.012
-        stopped = await connector.stop_trader()
+        stopped = await connector.stop_new_entries()
         assert stopped is True
         assert any(path == "/daily" for path, _ in fake_client.get_calls)
         assert any(path == "/weekly" for path, _ in fake_client.get_calls)
-        assert any(path == "/stop" for path, _ in fake_client.login_calls)
+        assert any(path == "/stopbuy" for path, _ in fake_client.login_calls)
 
     asyncio.run(scenario())
 
