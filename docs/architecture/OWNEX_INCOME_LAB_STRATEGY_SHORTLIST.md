@@ -54,7 +54,7 @@ Un experimento posterior debe crear un `ExperimentRun` inmutable con, entre otro
 
 ## 4. Primeras StrategySpec propuestas
 
-Estas son plantillas de diseño; no son objetos ya creados ni estrategias implementadas.
+Estas son plantillas de diseño; no son estrategias implementadas. Solo TSMOM tiene un `StrategySpec` declarativo creado: `config/income_lab_strategies/tsmom-binance-spot-long-flat.v0.1.0.json`, cargado por `core/quant/strategy_catalog.py` con estado `PROPOSED_NOT_READY_FOR_EXPERIMENT`. No es evidencia, no está aprobado para experimento ni para paper, y sus bloqueos están listados en el propio archivo.
 
 ### 4.1 TSMOM — prioridad 1
 
