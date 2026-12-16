@@ -14,9 +14,9 @@ class OllamaProvider(BaseProvider):
     """Local Ollama provider — qwen3-coder, hermes-orion, etc."""
 
     def __init__(self, config: ProviderConfig | None = None) -> None:
-        super().__init__(config or ProviderConfig(name="ollama", priority=30, models=["qwen3-coder:8b", "hermes-orion"]))
+        super().__init__(config or ProviderConfig(name="ollama", priority=30, models=["qwen2.5:3b-instruct", "qwen3.5:cloud"]))
         self._base_url = self._config.extra.get("base_url", "http://localhost:11434")
-        self._default_model = self._config.models[0] if self._config.models else "qwen3-coder:8b"
+        self._default_model = self._config.models[0] if self._config.models else "qwen2.5:3b-instruct"
 
     async def check(self) -> bool:
         try:

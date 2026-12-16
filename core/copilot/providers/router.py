@@ -56,31 +56,41 @@ class ProviderRouter:
         if task_type == TASK_SYSTEM:
             return ProviderResponse(content="", provider="system", model="deterministic")
 
-        # OmniRoute first (free models, same as IDE/MERLIN)
-        if provider := self.get_provider("omniroute"):
-            if await provider.check():
-                return await provider.chat(messages, **kwargs)
-            logger.warning("OmniRoute unavailable, falling back")
+        # Ordered candidates per task type; first healthy provider wins,
+        # and we fall through to the next one when it returns an error.
+        candidates: list[BaseProvider] = []
 
-        if task_type == TASK_CODE and (provider := self.get_provider("opencode")):
-            if await provider.check():
-                return await provider.chat(messages, **kwargs)
-            logger.warning("OpenCode unavailable, falling back to FCC")
+        def add(name: str) -> None:
+            if (p := self.get_provider(name)) and p not in candidates:
+                candidates.append(p)
 
-        if task_type in (TASK_REASON, TASK_CODE) and (provider := self.get_provider("fcc")):
-            if await provider.check():
-                return await provider.chat(messages, **kwargs)
-            logger.warning("FCC unavailable, falling back to NVIDIA")
+        add("omniroute")  # Free models, same as IDE/MERLIN — all tasks
+        if task_type == TASK_CODE:
+            add("opencode")
+        if task_type in (TASK_REASON, TASK_CODE):
+            add("fcc")
+        if task_type != TASK_CODE:
+            add("nvidia")
+        add("ollama")
 
-        if task_type != TASK_CODE and (provider := self.get_provider("nvidia")):
-            if await provider.check():
-                return await provider.chat(messages, **kwargs)
-            logger.warning("NVIDIA unavailable, falling back to Ollama")
+        last_error = "all providers unavailable"
+        for provider in candidates:
+            try:
+                if not await provider.check():
+                    logger.warning("%s unavailable, falling back", provider.name)
+                    continue
+                result = await provider.chat(messages, **kwargs)
+                if result.error:
+                    logger.warning("%s returned error (%s), falling back", provider.name, result.error)
+                    last_error = result.error
+                    continue
+                return result
+            except Exception as exc:
+                logger.warning("%s chat failed: %s, falling back", provider.name, exc)
+                last_error = str(exc)
+                continue
 
-        if provider := self.get_provider("ollama"):
-            return await provider.chat(messages, **kwargs)
-
-        return ProviderResponse(content="No available provider", provider="none", error="all providers unavailable")
+        return ProviderResponse(content="", provider="none", error=last_error)
 
     @staticmethod
     async def _iter_chat_stream(provider: Any, messages: list[dict[str, str]], **kwargs: Any):
@@ -102,23 +112,38 @@ class ProviderRouter:
         messages = messages or []
         self.last_stream_provider = None
 
-        # OmniRoute first (free models, same as IDE/MERLIN)
-        if (provider := self.get_provider("omniroute")) and await provider.check() and hasattr(provider, "chat_stream"):
-            self.last_stream_provider = provider.name
-            async for token in self._iter_chat_stream(provider, messages, **kwargs):
-                yield token
-            return
+        candidates: list[BaseProvider] = []
 
-        if task_type == TASK_REASON and (provider := self.get_provider("fcc")) and await provider.check() and hasattr(provider, "chat_stream"):
-            self.last_stream_provider = provider.name
-            async for token in self._iter_chat_stream(provider, messages, **kwargs):
-                yield token
-            return
+        def add(name: str) -> None:
+            if (p := self.get_provider(name)) and p not in candidates:
+                candidates.append(p)
 
-        if (provider := self.get_provider("ollama")) and hasattr(provider, "chat_stream"):
+        add("omniroute")  # Free models, same as IDE/MERLIN — all tasks
+        if task_type == TASK_REASON:
+            add("fcc")
+        add("ollama")
+
+        for provider in candidates:
+            if not hasattr(provider, "chat_stream"):
+                continue
+            try:
+                if not await provider.check():
+                    logger.warning("%s unavailable for stream, falling back", provider.name)
+                    continue
+            except Exception as exc:
+                logger.warning("%s stream check failed: %s", provider.name, exc)
+                continue
             self.last_stream_provider = provider.name
-            async for token in self._iter_chat_stream(provider, messages, **kwargs):
-                yield token
+            produced = False
+            try:
+                async for token in self._iter_chat_stream(provider, messages, **kwargs):
+                    produced = True
+                    yield token
+            except Exception as exc:
+                logger.warning("%s stream failed: %s", provider.name, exc)
+            if produced:
+                return
+            logger.warning("%s stream produced no tokens, falling back", provider.name)
 
 
 _router: ProviderRouter | None = None
