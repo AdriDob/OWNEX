@@ -15,6 +15,9 @@ Full architecture docs already exist in `.ai/` (the project's source of truth). 
 | Debt | `.ai/TECHNICAL_DEBT.md`, `.ai/KNOWN_DEBT.md` |
 | Duplication audit | `.ai/OWNEX_DUPLICATION_CONSOLIDATION.md`, `.ai/OWNEX_GLOBAL_ARCHITECTURE_AUDIT.md` |
 | Canonical components | `docs/architecture/CANONICAL_COMPONENTS.md` |
+| Income Lab architecture | `docs/architecture/OWNEX_INCOME_LAB_SPEC.md` (proposed architecture; not implemented) |
+| Income Lab UX/UI | `docs/architecture/OWNEX_INCOME_LAB_UX_SPEC.md` (proposed frontend; not implemented) |
+| Quant research / Income Lab | `docs/architecture/OWNEX_INCOME_LAB_SPEC.md` (proposal; implementation not started) |
 | Multi-agent governance | `.agents/AGENT_REGISTRY.md`, `.agents/INTEGRATION_PROTOCOL.md` |
 
 ## Runtime shape (verified)
@@ -22,7 +25,7 @@ Full architecture docs already exist in `.ai/` (the project's source of truth). 
 - **Backend**: FastAPI monolith (`api/main.py`), ~80 routers under `/api/*`, SQLAlchemy + SQLite dev / Postgres prod.
 - **Twin trees**: `core/` (runtime scheduler lives here) and `cores/` (newer connections/finance work) — consolidation pending; see CANONICAL_COMPONENTS for which side owns each responsibility.
 - **Frontend**: `frontend/` Vue 3 + TS + Vite + Tailwind v4, ~92 routed pages, builds green.
-- **Data**: `database/catseye.db` (SQLite) for core entities; JSON files under OWNEX data dir for connections snapshots/normalized/imports/sync_history/mcp audit/user profile/remote jobs.
+- **Data**: `database/catseye.db` (SQLite) for core entities; JSON files under OWNEX data dir for connections snapshots/normalized/imports/sync_history/MCP audit/user profile/remote jobs.
 - **Scheduler**: `core/scheduler/jobs.py`.
 - **Agents**: OAR runtime + OWNEX MCP stdio server for external agents.
 
