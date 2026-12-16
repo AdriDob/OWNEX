@@ -46,6 +46,14 @@ MAKEFUN_BASE = "https://make.fun"
 
 MIN_REWARD_USD = 10.0
 MIN_DEADLINE_HOURS = 24.0
+# Size/score-golf contests reward extreme byte-size or benchmark optimization —
+# our builds place mid-field there (0 prizes in 7 resolved entries). Skip them;
+# judged-quality comps have better EV for a generalist builder.
+GOLF_RE = re.compile(
+    r"tiny[- ]|golf|smallest|fewest bytes|\d+\s*(kb|bytes)|compressed entry|"
+    r"beat the baseline|strongest .* engine|fastest .* in \d+",
+    re.IGNORECASE,
+)
 MAX_BUILDS_PER_DAY = 2
 MAX_CONCURRENT_BUILDS = 2
 BUILD_TIMEOUT_H = 3.0
@@ -125,6 +133,9 @@ def _criteria_ok(comp: dict) -> tuple[bool, str]:
     reward = float(comp.get("reward") or 0)
     if reward < MIN_REWARD_USD:
         return False, f"reward ${reward:.2f} < ${MIN_REWARD_USD}"
+    hay = f"{slug} {comp.get('title') or ''}"
+    if GOLF_RE.search(hay):
+        return False, "size/score-golf contest (low EV for builder agents)"
     deadline = _parse_dt(comp.get("deadline"))
     if deadline and deadline - _now() < timedelta(hours=MIN_DEADLINE_HOURS):
         return False, "deadline too close"
