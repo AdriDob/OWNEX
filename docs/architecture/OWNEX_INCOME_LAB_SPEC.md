@@ -1,6 +1,6 @@
 # OWNEX Income Lab — Especificación técnica
 
-> **Estado:** PROPUESTA TÉCNICA — F0 (spec) y F1 (contratos + Evaluation Gate) implementadas; F2–F7 pendientes  
+> **Estado:** PROPUESTA TÉCNICA — F0 (spec) y F1 (contratos + Evaluation Gate) implementadas; F4 núcleo persistente implementado parcialmente (`capital.py` + `runtime.py`); F2, F3, F5, F6, F7 pendientes  
 > **Versión:** 1.0  
 > **Fecha:** 2026-12-16  
 > **Rama de trabajo:** `feat/ownex-income-lab-spec`  
@@ -382,7 +382,7 @@ Cada fase se considera incompleta hasta tener prueba reproducible, evidencia obs
 | F1 — Evaluation Gate | Contratos mínimos + siete gates sobre fixtures sintéticos deterministas. Implementado: `core/quant/contracts.py`, `core/quant/evaluation.py`, `config/income_lab_gates.json`, `tests/test_income_lab_evaluation.py` (33 tests verdes con ruff) | Tests de leakage, costos, OOS, walk-forward, drawdown, DSR y decisión reproducible; sin API ni trading |
 | F2 — Data Lab | Catálogo de datasets, manifiestos/hash, Parquet + DuckDB en entorno aislado | Reproducir un dataset y detectar gaps/duplicados/timestamps corruptos |
 | F3 — Strategy adapters | Conectar el backtest actual y FreqAI; simulador local Polymarket; paper Hummingbot solo tras añadir modo paper seguro | Cada familia tiene datos y modelo de fills apropiados; capability matrix actualizada |
-| F4 — Orquestador persistente | LabRun durable, workers supervisados, lifecycle iniciar/pausar/reanudar/detener, sesiones paper, exposición/correlación y límites globales | Restart/recovery, heartbeat, leases, idempotencia, stop y risk lock probados sin duplicar workers/sesiones |
+| F4 — Orquestador persistente | LabRun durable, workers supervisados, lifecycle iniciar/pausar/reanudar/detener, sesiones paper, exposición/correlación y límites globales. Implementado parcial: `core/quant/capital.py` (CapitalPolicy con Decimal exacto), `core/quant/runtime.py` (LabRun en SQLite, start/pause/resume/stop/emergency-stop idempotentes, leases, heartbeat, recovery, solo modo SUPERVISED), `tests/test_income_lab_runtime.py` (26 tests verdes). Pendiente: workers supervisados, sesiones paper, exposición/correlación y límites globales | Restart/recovery, heartbeat, leases, idempotencia, stop y risk lock probados sin duplicar workers/sesiones |
 | F5 — Frontend | Wizard de presupuesto/riesgo/autonomía + dashboard Income Lab responsive | Iniciar/pausar/reanudar/detener con estado backend persistente y observabilidad real |
 | F6 — Research agents | Agentes Scout/Researcher/Critic/Validator con sandbox y propuestas | Generan experimentos reproducibles; no tienen permisos de órdenes ni merge |
 | F7 — Forward paper | Al menos 30 días de forward paper y muestra definida por familia | Reporte de estabilidad, net PnL paper, costos reales estimados, fallos y límites; revisión humana |
