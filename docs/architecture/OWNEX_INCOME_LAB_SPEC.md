@@ -1,6 +1,6 @@
 # OWNEX Income Lab — Especificación técnica
 
-> **Estado:** PROPUESTA TÉCNICA — documentación solamente  
+> **Estado:** PROPUESTA TÉCNICA — F0 (spec) y F1 (contratos + Evaluation Gate) implementadas; F2–F7 pendientes  
 > **Versión:** 1.0  
 > **Fecha:** 2026-12-16  
 > **Rama de trabajo:** `feat/ownex-income-lab-spec`  
@@ -267,7 +267,7 @@ El crítico no puede cambiar la estrategia ni borrar resultados. Solo adjunta ha
 
 ### Umbrales iniciales orientativos
 
-Para estrategias direccionales líquidas, se puede evaluar inicialmente `min_trades=100`, `min_oos_sharpe=0.8`, `max_drawdown_pct=8`, `min_positive_walk_forward_ratio=0.60`, `cost_stress_multiplier=2.0` y `min_dsr=0.95`. Estos valores deben vivir en configuración versionada y revisarse por familia. No deben aplicarse automáticamente a arbitraje binario, market-making o estrategias de baja frecuencia. Un número de operaciones no reemplaza la calidad estadística ni la diversidad de condiciones de mercado.
+Para estrategias direccionales líquidas, se puede evaluar inicialmente `min_trades=100`, `min_oos_sharpe=0.8`, `max_drawdown_pct=8`, `min_positive_walk_forward_ratio=0.60`, `cost_stress_multiplier=2.0` y `min_dsr=0.95`. Estos valores deben vivir en configuración versionada y revisarse por familia. No deben aplicarse automáticamente a arbitraje binario, market-making o estrategias de baja frecuencia. Un número de operaciones no reemplaza la calidad estadística ni la diversidad de condiciones de mercado. En F1 los umbrales viven en `config/income_lab_gates.json` (campos `gate_version` y `config_version`); la familia sin perfil aprobado devuelve `NEEDS_MORE_DATA` en lugar de reutilizar umbrales direccionales.
 
 ## 8. Modelo de ejecución y costes
 
@@ -379,7 +379,7 @@ Cada fase se considera incompleta hasta tener prueba reproducible, evidencia obs
 | Fase | Entregable | Criterio de salida |
 |---|---|---|
 | F0 — Especificación | Este documento, decisiones registradas y límites | Revisión de arquitectura y alcance aprobados |
-| F1 — Evaluation Gate | Contratos mínimos + siete gates sobre fixtures sintéticos deterministas | Tests de leakage, costos, OOS, walk-forward, drawdown, DSR y decisión reproducible; sin API ni trading |
+| F1 — Evaluation Gate | Contratos mínimos + siete gates sobre fixtures sintéticos deterministas. Implementado: `core/quant/contracts.py`, `core/quant/evaluation.py`, `config/income_lab_gates.json`, `tests/test_income_lab_evaluation.py` (33 tests verdes con ruff) | Tests de leakage, costos, OOS, walk-forward, drawdown, DSR y decisión reproducible; sin API ni trading |
 | F2 — Data Lab | Catálogo de datasets, manifiestos/hash, Parquet + DuckDB en entorno aislado | Reproducir un dataset y detectar gaps/duplicados/timestamps corruptos |
 | F3 — Strategy adapters | Conectar el backtest actual y FreqAI; simulador local Polymarket; paper Hummingbot solo tras añadir modo paper seguro | Cada familia tiene datos y modelo de fills apropiados; capability matrix actualizada |
 | F4 — Orquestador persistente | LabRun durable, workers supervisados, lifecycle iniciar/pausar/reanudar/detener, sesiones paper, exposición/correlación y límites globales | Restart/recovery, heartbeat, leases, idempotencia, stop y risk lock probados sin duplicar workers/sesiones |
