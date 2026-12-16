@@ -151,7 +151,25 @@ def _guard_real_stores_untouched():
     # server's live store (a running uvicorn process writes it continuously),
     # so changes there cannot be attributed to the test suite. Isolation for
     # that root relies on OWNEX_DATA_DIR being set before stores resolve it.
-    skip_dirs = {"targets", "backups", "database", "evidence_vault", "__pycache__"}
+    # Autopilot/timer state dirs are written continuously by systemd timers
+    # (payout radar, makefun/devbounty/taskmarket autopilots, watchers) —
+    # changes there cannot be attributed to the test suite.
+    skip_dirs = {
+        "targets", "backups", "database", "evidence_vault", "__pycache__",
+        "payouts", "makefun_autopilot", "devbounty_autopilot",
+        "taskmarket_autopilot", "agent_platforms", "security_research",
+        "huntr", "mindrift", "security_bounty_radar", "clawlancer",
+        "runtime",
+    }
+    # Volatile files at ~/.ownex root written by autopilot timers.
+    skip_files = {
+        "makefun_pending_approvals.json", "makefun_submissions_state.json",
+        "makefun_watch_state.json", "devbounty_pending.json",
+        "taskmarket_pending_approvals.json", "scheduler_runs.jsonl",
+        "live_opportunities.json", "recon_change_alerts.jsonl",
+        "github_repo_cache.json", "issue_amount_cache.json",
+        "capabilities_registry.json", "recovery_history.db",
+    }
     max_hash_bytes = 64 * 1024 * 1024
     # _REAL_HOME was captured before HOME was redirected — the guard must
     # watch the user's REAL stores, not the isolated session home.
@@ -186,56 +204,7 @@ def _guard_real_stores_untouched():
                     continue
                 if skip_dirs & set(rel_parts):
                     continue
-                snap[str(f)] = _fingerprint(f)
-        return snap
-
-    before = _snapshot()
-    yield
-    after = _snapshot()
-    changed = sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p))
-    if changed:
-        raise AssertionError(
-            "Test suite modified real user stores (~/.ownex, ~/.orion, ~/.local/share/OWNEX):\n" + "\n".join(changed[:50])
-        )
-
-    # Real persistent roots. Huge/irrelevant subtrees are excluded by name;
-    # oversized files are fingerprinted by size+mtime instead of content hash
-    # so the guard stays cheap on multi-GB stores while still detecting
-    # create/modify/delete of every file.
-    # NOTE: repo ``data/`` is intentionally NOT watched — it is the dev
-    # server's live store (a running uvicorn process writes it continuously),
-    # so changes there cannot be attributed to the test suite. Isolation for
-    # that root relies on OWNEX_DATA_DIR being set before stores resolve it.
-    skip_dirs = {"targets", "backups", "database", "evidence_vault", "__pycache__"}
-    max_hash_bytes = 64 * 1024 * 1024
-    # _REAL_HOME was captured before HOME was redirected — the guard must
-    # watch the user's REAL stores, not the isolated session home.
-    real_home = Path(os.environ.get("ORIGINAL_HOME", str(Path.home())))
-    roots = [
-        real_home / ".ownex",
-        real_home / ".orion",
-        real_home / ".local" / "share" / "OWNEX",
-    ]
-
-    def _fingerprint(f: Path) -> str:
-        try:
-            size = f.stat().st_size
-        except OSError:
-            return "unreadable"
-        if size > max_hash_bytes:
-            st = f.stat()
-            return f"meta:{size}:{st.st_mtime_ns}"
-        return "sha256:" + hashlib.sha256(f.read_bytes()).hexdigest()
-
-    def _snapshot() -> dict[str, str]:
-        snap: dict[str, str] = {}
-        for root in roots:
-            if not root.exists():
-                continue
-            for f in sorted(root.rglob("*")):
-                if not f.is_file():
-                    continue
-                if skip_dirs & set(f.relative_to(root).parts[:-1]):
+                if f.name in skip_files:
                     continue
                 snap[str(f)] = _fingerprint(f)
         return snap

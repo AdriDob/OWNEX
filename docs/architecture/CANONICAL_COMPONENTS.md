@@ -30,6 +30,7 @@ Verified against code on 2026-11-09. When two implementations exist, this table 
 | Capital engines | `cores/capital/*` (runway, risk, allocation…) | `core/investment/*` | PARTIAL — not wired to external portfolio (FX decision pending) |
 | Crypto data | `cores/crypto/*` (coingecko, evm, solana, tron…) | — | PARTIAL |
 | Quant strategies | `core/quant/{strategies,research,performance}` — EMPTY dirs | — | NOT_IMPLEMENTED |
+| Income Lab (research/evaluation/paper) | `docs/architecture/OWNEX_INCOME_LAB_SPEC.md` (spec only, no code) | — | SPEC PROPOSED — gate de evaluación, Market Data Lab y Strategy Factory sin implementar |
 
 ## Explicitly NOT canonical / do not use
 

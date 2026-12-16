@@ -160,3 +160,88 @@ class TestPolymarketLPMarketMaker:
         summary = await s.summary()
         assert isinstance(summary, dict)
         assert "active_orders" in summary
+
+
+# ── Read-only connection adapter (public address only, no signer) ─────────
+
+
+class TestReadOnlyAdapter:
+    def test_address_validation_rejects_non_evm(self) -> None:
+        from cores.connections import polymarket as adapter
+
+        assert adapter.is_valid_address("0x" + "a" * 40) is True
+        assert adapter.is_valid_address("0x123") is False
+        assert adapter.is_valid_address("metamask.eth") is False
+
+    def test_sync_rejects_invalid_address_without_network(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from cores.connections import polymarket as adapter
+
+        def boom(*_a, **_k):  # pragma: no cover - must not run
+            raise AssertionError("network must not be touched for an invalid address")
+
+        monkeypatch.setattr(adapter, "_get_json", boom)
+        with pytest.raises(adapter.PolymarketAddressError):
+            adapter.sync_polymarket("not-an-address")
+
+    def test_sync_returns_generic_snapshot_shape(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from cores.connections import polymarket as adapter
+
+        address = "0x" + "b" * 40
+
+        def fake_get_json(url: str, params=None, timeout: float = 15.0):
+            params = params or {}
+            if url.endswith("/positions"):
+                return [
+                    {
+                        "slug": "will-it-rain",
+                        "title": "Will it rain?",
+                        "size": 10.0,
+                        "avgPrice": 0.4,
+                        "curPrice": 0.5,
+                        "currentValue": 5.0,
+                        "percentPnl": 25.0,
+                        "outcome": "Yes",
+                        "conditionId": "0xcond",
+                    }
+                ]
+            if url.endswith("/value"):
+                return [{"user": address, "value": 5.0}]
+            if url.endswith("/activity"):
+                return [
+                    {
+                        "side": "BUY",
+                        "slug": "will-it-rain",
+                        "size": 10.0,
+                        "price": 0.4,
+                        "usdcSize": 4.0,
+                        "timestamp": 1767225600,
+                        "outcome": "Yes",
+                        "title": "Will it rain?",
+                    }
+                ]
+            if url.endswith("/markets"):
+                return [{"conditionId": "0xcond", "question": "Will it rain?", "slug": "will-it-rain", "outcomePrices": ["0.5", "0.5"], "volume": 1234.0, "endDate": "2026-12-31"}]
+            raise AssertionError(f"unexpected url {url}")
+
+        monkeypatch.setattr(adapter, "_get_json", fake_get_json)
+        snap = adapter.sync_polymarket(address)
+
+        assert snap["wallet_mode"] == "public_address_only"
+        assert snap["signer"] == "none"
+        assert snap["positions"][0]["asset_type"] == "prediction_market"
+        assert snap["positions"][0]["currency"] == "USDC"
+        assert snap["balances"] == [{"currency": "USDC", "amount": 5.0, "source": adapter.ENDPOINTS["value"]}]
+        assert snap["records"][0]["type"] == "buy"
+        assert snap["markets"][0]["market_id"] == "0xcond"
+        # No signing surface exists on the payload.
+        assert not {"private_key", "seed_phrase", "signer_key"} & set(snap)
+
+    def test_sync_propagates_unavailable(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from cores.connections import polymarket as adapter
+
+        def failing(*_a, **_k):
+            raise adapter.PolymarketUnavailableError("down")
+
+        monkeypatch.setattr(adapter, "_get_json", failing)
+        with pytest.raises(adapter.PolymarketUnavailableError):
+            adapter.sync_polymarket("0x" + "c" * 40)

@@ -228,5 +228,6 @@ def sync_polymarket(address: str, *, market_limit: int = 20, activity_limit: int
         "clob_reachable": "not_queried",
         "partial_errors": partial_errors,
         "fetched_at": _now(),
+        "synced_at": _now(),
         "sources": dict(ENDPOINTS),
     }

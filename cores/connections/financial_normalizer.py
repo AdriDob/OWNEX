@@ -277,12 +277,15 @@ def normalize_provider(provider: str, snapshot_data: dict[str, Any]) -> dict[str
             NormalizedPosition(
                 symbol=str(p.get("ticker") or p.get("symbol") or ""),
                 name=str(p.get("name") or p.get("description") or ""),
+                asset_type=str(p.get("asset_type") or ""),
                 quantity=_num(p.get("quantity") or p.get("amount")),
                 avg_price=_num(p.get("avg_price") or p.get("average_price")),
                 current_price=_num(p.get("price") or p.get("current_price")),
                 value=_num(p.get("value") or p.get("market_value")),
                 currency=str(p.get("currency") or "ARS"),
+                pnl_percent=_num(p.get("pnl_percent")),
                 exchange=provider,
+                extra=dict(p.get("extra") or {}),
             ).__dict__
             for p in positions
             if isinstance(p, dict)

@@ -287,8 +287,9 @@ def build_patrimony(*, record: bool = True) -> dict[str, Any]:
     """Compose the unified patrimony payload. Always returns a dict."""
     errors: list[str] = []
     try:
-        providers = financial_normalizer.consolidated_portfolio().get("providers") or {}
-        cash_by_currency = dict(financial_normalizer.consolidated_portfolio().get("cash_by_currency") or {})
+        consolidated = financial_normalizer.consolidated_portfolio()
+        providers = consolidated.get("providers") or {}
+        cash_by_currency = dict(consolidated.get("cash_by_currency") or {})
     except Exception as exc:
         providers, cash_by_currency = {}, {}
         errors.append(f"consolidated_portfolio: {exc}")

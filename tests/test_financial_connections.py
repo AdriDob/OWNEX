@@ -844,3 +844,93 @@ def test_iol_stream_error_and_build_subscribe() -> None:
         "quotes": ["GGAL|BCBA|T0"],
         "order_book": ["AL30|BCBA|T0"],
     }
+
+
+# ── Unified patrimony (FX provenance, no currency mixing, transfer dedupe) ──
+
+
+def test_patrimony_usd_equivalence_uses_real_rate_and_flags_peg(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cores.connections import patrimony
+
+    fx = {
+        "preferred": "blue",
+        "quotes": {"blue": {"pair": "USD/ARS", "rate": 1000.0, "source": "https://dolarapi.com", "fetched_at": "2026-01-01T00:00:00+00:00"}},
+    }
+    out = patrimony._usd_equivalent({"ARS": 100000.0, "USDC": 50.0, "EUR": 10.0}, fx)
+
+    assert out["by_currency"]["ARS"] == 100.0
+    assert out["by_currency"]["USDC"] == 50.0  # stablecoin peg, not a quote
+    assert out["unconverted"] == {"EUR": 10.0}  # never invented
+    assert out["total_usd"] == 150.0
+    assert out["fx"]["source"] == "https://dolarapi.com"
+    assert out["fx"]["rate"] == 1000.0
+    assert out["fx"]["fetched_at"] == "2026-01-01T00:00:00+00:00"
+
+
+def test_patrimony_ars_without_rate_stays_unconverted() -> None:
+    from cores.connections import patrimony
+
+    out = patrimony._usd_equivalent({"ARS": 5000.0}, {"preferred": None, "quotes": {}})
+
+    assert out["by_currency"] == {}
+    assert out["unconverted"] == {"ARS": 5000.0}
+    assert out["fx"]["rate"] is None
+
+
+def test_patrimony_detects_internal_transfers_across_providers() -> None:
+    from cores.connections import patrimony
+
+    txs = [
+        {"provider": "binance", "kind": "transfer", "total": 250.0, "currency": "USDT", "executed_at": "2026-01-01T10:00:00+00:00"},
+        {"provider": "kraken", "kind": "transfer", "total": 250.0, "currency": "USDT", "executed_at": "2026-01-01T14:00:00+00:00"},
+        # Same provider, same amount → not an inter-account transfer.
+        {"provider": "kraken", "kind": "transfer", "total": 250.0, "currency": "USDT", "executed_at": "2026-01-01T15:00:00+00:00"},
+        # Outside the 72h window → not paired.
+        {"provider": "iol", "kind": "transfer", "total": 900.0, "currency": "ARS", "executed_at": "2026-01-01T00:00:00+00:00"},
+        {"provider": "ppi", "kind": "transfer", "total": 900.0, "currency": "ARS", "executed_at": "2026-01-10T00:00:00+00:00"},
+    ]
+    pairs = patrimony.detect_internal_transfers(txs)
+
+    assert len(pairs) == 1
+    assert pairs[0]["from_provider"] == "binance"
+    assert pairs[0]["to_provider"] == "kraken"
+    assert pairs[0]["counted_as_income"] is False
+
+
+def test_patrimony_build_never_mixes_currencies_and_records_history(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from cores.connections import patrimony
+
+    monkeypatch.setattr(
+        patrimony.financial_normalizer,
+        "consolidated_portfolio",
+        lambda: {
+            "providers": {"binance": {"cash_by_currency": {"USDT": 100.0}, "normalized_at": "2026-01-01T00:00:00+00:00", "position_count": 0}},
+            "cash_by_currency": {"USDT": 100.0, "ARS": 50000.0},
+        },
+    )
+    monkeypatch.setattr(
+        patrimony.portfolio_view,
+        "external_positions",
+        lambda: [{"provider": "binance", "asset_type": "crypto", "value": 200.0, "currency": "USDT"}],
+    )
+    monkeypatch.setattr(patrimony.portfolio_view, "external_transactions", lambda limit=500: [])
+    monkeypatch.setattr(
+        patrimony,
+        "get_fx_snapshot",
+        lambda: {"preferred": "blue", "quotes": {"blue": {"pair": "USD/ARS", "rate": 1000.0, "source": "https://dolarapi.com", "fetched_at": "t"}}, "errors": []},
+    )
+    history_file = tmp_path / "patrimony_history.jsonl"
+    monkeypatch.setattr(patrimony, "_history_path", lambda: history_file)
+
+    payload = patrimony.build_patrimony(record=True)
+
+    assert payload["totals_by_currency"] == {"USDT": 300.0, "ARS": 50000.0}
+    assert payload["available_capital"] == {"USDT": 100.0, "ARS": 50000.0}
+    assert payload["committed_capital"] == {"USDT": 200.0}
+    assert payload["usd_equivalent"]["by_currency"] == {"USDT": 300.0, "ARS": 50.0}
+    assert payload["distribution"]["by_asset_type"] == {"crypto": {"USDT": 200.0}}
+    assert payload["errors"] == []
+    assert history_file.exists()
+    assert len(payload["history"]) == 1
