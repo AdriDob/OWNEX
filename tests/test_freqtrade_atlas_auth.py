@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from apps.atlas.connectors.freqtrade import connector as connector_module
 
 
@@ -139,7 +141,7 @@ def test_connector_reads_daily_weekly_realized_pnl_and_can_stop_trader(monkeypat
         windows = await connector.get_profit_windows()
         assert windows is not None
         assert windows["daily"]["rel_profit"] == -0.01
-        assert windows["weekly"]["rel_profit"] == -0.014
+        assert windows["weekly"]["rel_profit"] == pytest.approx(-0.014)
         assert windows["daily"]["open_unrealized_abs_profit"] == -0.05
         stopped = await connector.stop_new_entries()
         assert stopped is True
