@@ -10,7 +10,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -462,7 +464,39 @@ def invest_portfolio() -> dict[str, Any]:
     return out
 
 
-# ── Earn income ledger ───────────────────────────────────────────────
+@router.get("/invest/patrimony")
+def invest_patrimony(record: bool = Query(True)) -> dict[str, Any]:
+    """Unified patrimony: totals, FX with source+timestamp, distribution,
+    available vs committed, history, internal transfers, unreconciled diffs.
+
+    Internal transfers are surfaced as evidence and never counted as income.
+    """
+    try:
+        from cores.connections.patrimony import build_patrimony
+
+        return build_patrimony(record=record)
+    except Exception as exc:
+        logger.warning("[WORKSPACE] patrimony failed: %s", exc)
+        raise HTTPException(status_code=503, detail=f"patrimonio no disponible: {exc}") from exc
+
+
+@router.get("/invest/connections")
+def invest_connections() -> dict[str, Any]:
+    """Connected accounts from the Connection Manager (never returns secrets).
+
+    Same payload as ``/api/connection-manager/accounts`` plus the domains the
+    Workspace invest screen groups by (brokers AR, brokers global, wallets,
+    prediction markets, fintech).
+    """
+    from api.routers.connection_manager import list_accounts
+
+    payload = list_accounts()
+    by_domain: dict[str, list[str]] = {}
+    for account in payload.get("accounts", []):
+        domain = str(account.get("domain") or "opportunity")
+        by_domain.setdefault(domain, []).append(str(account.get("provider")))
+    payload["by_domain"] = {k: sorted(v) for k, v in sorted(by_domain.items())}
+    return payload
 
 
 @router.get("/earn/income")
@@ -1056,3 +1090,79 @@ def update_notification(notification_id: int, action: str) -> dict[str, Any]:
         return _notification_dict(row)
     finally:
         session.close()
+
+
+# ── Autopilot job control (RAM/bandwidth) ────────────────────────────
+
+_JOB_ROOTS = (
+    Path.home() / ".ownex" / "makefun_autopilot" / "jobs",
+    Path.home() / ".ownex" / "devbounty_autopilot" / "jobs",
+    Path.home() / ".ownex" / "taskmarket" / "jobs",
+    Path.home() / ".ownex" / "taskmarket_autopilot" / "jobs",
+    Path.home() / ".ownex" / "security_research",
+)
+
+
+def _pid_alive(pid: int | None) -> bool:
+    if not pid:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _pid_is_ours(pid: int) -> bool:
+    """Only allow killing processes that look like our agent workloads."""
+    try:
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\x00", b" ").decode(errors="ignore")
+    except OSError:
+        return False
+    return "devin" in cmdline or "makefun" in cmdline or "autopilot" in cmdline
+
+
+@router.get("/jobs")
+def list_jobs() -> dict[str, Any]:
+    """Running/pending autopilot jobs across lanes, with live pid status."""
+    jobs: list[dict[str, Any]] = []
+    for root in _JOB_ROOTS:
+        if not root.is_dir():
+            continue
+        for jf in root.glob("*/job.json"):
+            try:
+                d = json.loads(jf.read_text())
+            except Exception:
+                continue
+            pid = d.get("pid")
+            jobs.append({
+                "lane": root.parent.name,
+                "id": d.get("id") or jf.parent.name,
+                "title": d.get("title") or d.get("program") or jf.parent.name,
+                "status": d.get("status"),
+                "reward": d.get("reward") or d.get("reward_usd") or d.get("max_reward_usd"),
+                "pid": pid,
+                "alive": _pid_alive(pid) if isinstance(pid, int) else False,
+                "updated_at": d.get("updated_at") or d.get("finished_at"),
+            })
+    jobs.sort(key=lambda j: (not j["alive"], str(j.get("updated_at") or "")), reverse=True)
+    return {"jobs": jobs, "running": sum(1 for j in jobs if j["alive"])}
+
+
+class JobStopBody(BaseModel):
+    pid: int
+
+
+@router.post("/jobs/stop")
+def stop_job(body: JobStopBody) -> dict[str, Any]:
+    """SIGTERM an autopilot job pid. Refuses pids that don't look like ours."""
+    pid = body.pid
+    if not _pid_alive(pid):
+        return {"stopped": False, "reason": "process not running"}
+    if not _pid_is_ours(pid):
+        raise HTTPException(status_code=403, detail="pid does not look like an OWNEX agent job")
+    try:
+        os.kill(pid, 15)
+        return {"stopped": True, "pid": pid}
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
