@@ -382,7 +382,7 @@ Cada fase se considera incompleta hasta tener prueba reproducible, evidencia obs
 | F1 — Evaluation Gate | Contratos mínimos + siete gates sobre fixtures sintéticos deterministas | Tests de leakage, costos, OOS, walk-forward, drawdown, DSR y decisión reproducible; sin API ni trading |
 | F2 — Data Lab | Catálogo de datasets, manifiestos/hash, Parquet + DuckDB en entorno aislado | Reproducir un dataset y detectar gaps/duplicados/timestamps corruptos |
 | F3 — Strategy adapters | Conectar el backtest actual y FreqAI; simulador local Polymarket; paper Hummingbot solo tras añadir modo paper seguro | Cada familia tiene datos y modelo de fills apropiados; capability matrix actualizada |
-| F4 — Paper portfolio | Sesiones paper, agregación por estrategia, exposición/correlación y límites globales | Reinicio/recovery, risk lock y reconciliación de sesiones probados |
+| F4 — Orquestador persistente | LabRun durable, workers supervisados, lifecycle iniciar/pausar/reanudar/detener, sesiones paper, exposición/correlación y límites globales | Restart/recovery, heartbeat, leases, idempotencia, stop y risk lock probados sin duplicar workers/sesiones |
 | F5 — Frontend | Wizard de presupuesto/riesgo/autonomía + dashboard Income Lab responsive | Iniciar/pausar/reanudar/detener con estado backend persistente y observabilidad real |
 | F6 — Research agents | Agentes Scout/Researcher/Critic/Validator con sandbox y propuestas | Generan experimentos reproducibles; no tienen permisos de órdenes ni merge |
 | F7 — Forward paper | Al menos 30 días de forward paper y muestra definida por familia | Reporte de estabilidad, net PnL paper, costos reales estimados, fallos y límites; revisión humana |
