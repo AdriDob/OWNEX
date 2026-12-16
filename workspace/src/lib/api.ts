@@ -15,9 +15,43 @@ function getCookie(name: string): string | null {
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
+// Local single-user session: the backend's /api/auth/login issues a device
+// session without a password (localhost-only app). Token lives in memory only.
+let sessionToken: string | null = null
+let sessionPromise: Promise<void> | null = null
+
+export async function ensureSession(): Promise<void> {
+  if (sessionToken) return
+  sessionPromise ??= (async () => {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ device_id: 'ownex-workspace', device_info: { app: 'workspace' } }),
+    })
+    if (!res.ok) throw new ApiError(res.status, 'No se pudo crear sesión local')
+    const json = (await res.json()) as { data?: { token?: string } }
+    sessionToken = json.data?.token ?? null
+    if (!sessionToken) throw new ApiError(res.status, 'Respuesta de login sin token')
+  })().finally(() => {
+    sessionPromise = null
+  })
+  return sessionPromise
+}
+
+async function tryRefreshSession(): Promise<boolean> {
+  sessionToken = null
+  try {
+    await ensureSession()
+    return true
+  } catch {
+    return false
+  }
+}
+
 export async function api<T = unknown>(
   path: string,
-  options: { method?: string; body?: unknown; skipAuthRedirect?: boolean } = {},
+  options: { method?: string; body?: unknown; skipAuthRedirect?: boolean; _retried?: boolean } = {},
 ): Promise<T> {
   const method = options.method ?? (options.body !== undefined ? 'POST' : 'GET')
   const headers: Record<string, string> = { Accept: 'application/json' }
@@ -25,6 +59,14 @@ export async function api<T = unknown>(
   if (MUTATING.has(method)) {
     const csrf = getCookie('csrf-token')
     if (csrf) headers['X-CSRF-Token'] = csrf
+  }
+  if (!path.startsWith('/api/auth/')) {
+    try {
+      await ensureSession()
+    } catch {
+      /* backend down — let the request fail naturally */
+    }
+    if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`
   }
 
   const res = await fetch(path, {
@@ -34,7 +76,10 @@ export async function api<T = unknown>(
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   })
 
-  if (res.status === 401 && !options.skipAuthRedirect && !path.startsWith('/api/auth/')) {
+  if (res.status === 401 && !options._retried && !options.skipAuthRedirect && !path.startsWith('/api/auth/')) {
+    if (await tryRefreshSession()) {
+      return api<T>(path, { ...options, _retried: true })
+    }
     window.dispatchEvent(new CustomEvent('ownex:unauthorized'))
     throw new ApiError(401, 'Sesión expirada')
   }

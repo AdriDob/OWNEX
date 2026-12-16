@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { get, post } from '@/lib/api'
+import { get, post, ensureSession } from '@/lib/api'
 import type { HealthResponse, LoginResponse } from '@/lib/types'
 
 export const useAuthStore = defineStore('auth', () => {
@@ -28,8 +28,11 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function checkSession() {
     try {
-      const res = await get<{ user?: LoginResponse['user']; authenticated?: boolean }>('/api/auth/users/me')
-      user.value = res.user ?? null
+      await ensureSession()
+      const res = await get<unknown>('/api/auth/me')
+      const env = res as { data?: Record<string, unknown> }
+      const me = (env.data ?? res) as Record<string, unknown>
+      user.value = me.authenticated ? { username: 'ownex-workspace' } : null
     } catch {
       user.value = null
     } finally {

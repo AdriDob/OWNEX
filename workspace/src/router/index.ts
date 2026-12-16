@@ -47,6 +47,7 @@ router.beforeEach(async (to) => {
   if (to.meta.public) return true
   const auth = useAuthStore()
   if (!auth.ready) await auth.checkSession()
-  if (!auth.user) return { name: 'login', query: { redirect: to.fullPath } }
+  // Local single-user app: never force the login page — pages degrade
+  // gracefully if the backend session can't be established.
   return true
 })

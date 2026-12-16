@@ -13,8 +13,9 @@ let healthTimer: ReturnType<typeof setInterval>
 let notifTimer: ReturnType<typeof setInterval>
 
 function onUnauthorized() {
+  // api.ts already retried with a fresh local session; reaching here means
+  // the backend itself rejected us — stay on the page, data shows degraded.
   auth.user = null
-  router.push({ name: 'login' })
 }
 
 window.addEventListener('ownex:unauthorized', onUnauthorized)
