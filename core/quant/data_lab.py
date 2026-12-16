@@ -41,8 +41,9 @@ INGESTION_VERSION = "income-lab-data-v1.0.0"
 MANIFEST_VERSION = "income-lab-manifest-v1.0.0"
 DEFAULT_FETCH_LIMIT = 1000
 MAX_FETCH_PAGES = 10_000
-MAX_RETRIES_429 = 3
+MAX_RETRIES = 3
 DEFAULT_RETRY_BACKOFF_SECONDS = 1.0
+MAX_TRANSIENT_BACKOFF_SECONDS = 8.0
 MAX_RETRY_AFTER_SECONDS = 60.0
 HTTP_TIMEOUT_SECONDS = 30
 
@@ -254,16 +255,21 @@ def _retry_after_seconds(exc: HTTPError) -> float | None:
     return min(parsed, MAX_RETRY_AFTER_SECONDS)
 
 
+def _transient_backoff(attempt: int) -> float:
+    """Bounded exponential backoff for HTTP 5xx and transient network errors."""
+    return min(DEFAULT_RETRY_BACKOFF_SECONDS * (2 ** (attempt - 1)), MAX_TRANSIENT_BACKOFF_SECONDS)
+
+
 def request_json(
     url: str,
     params: Mapping[str, Any],
     *,
     opener: Callable[..., Any] = urlopen,
     sleep: Callable[[float], None] = time.sleep,
-    max_retries: int = MAX_RETRIES_429,
+    max_retries: int = MAX_RETRIES,
     log: LogSink | None = None,
 ) -> Any:
-    """GET a public JSON endpoint. Bounded retries on HTTP 429, stop on HTTP 418."""
+    """GET a public JSON endpoint. Bounded retries on HTTP 429 and transient errors, stop on HTTP 418."""
     ordered_params = {key: params[key] for key in sorted(params)}
     query = urlencode(ordered_params)
     full_url = f"{url}?{query}"
@@ -290,19 +296,40 @@ def request_json(
                 _emit(log, record)
                 raise DataLabError(f"provider banned the client (HTTP 418) for {url}; stop without retry") from exc
             if status == 429 and attempt <= max_retries:
+                delay = retry_after if retry_after is not None else _transient_backoff(attempt)
                 record["error"] = "http_429_rate_limited"
-                record["sleep_seconds"] = retry_after if retry_after is not None else DEFAULT_RETRY_BACKOFF_SECONDS
+                record["sleep_seconds"] = delay
                 _emit(log, record)
-                sleep(retry_after if retry_after is not None else DEFAULT_RETRY_BACKOFF_SECONDS * attempt)
+                sleep(delay)
+                continue
+            if 500 <= status <= 599 and attempt <= max_retries:
+                delay = _transient_backoff(attempt)
+                record["error"] = f"http_{status}_transient"
+                record["sleep_seconds"] = delay
+                _emit(log, record)
+                sleep(delay)
                 continue
             record["error"] = f"http_{status}"
             _emit(log, record)
             raise DataLabError(f"provider error HTTP {status} for {url}") from exc
-        except (URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        except (URLError, TimeoutError, OSError) as exc:
+            if attempt <= max_retries:
+                delay = _transient_backoff(attempt)
+                record["status"] = None
+                record["error"] = f"{type(exc).__name__}_transient"
+                record["sleep_seconds"] = delay
+                _emit(log, record)
+                sleep(delay)
+                continue
             record["status"] = None
             record["error"] = type(exc).__name__
             _emit(log, record)
             raise DataLabError(f"request failed for {url}: {type(exc).__name__}") from exc
+        except json.JSONDecodeError as exc:
+            record["status"] = None
+            record["error"] = "JSONDecodeError"
+            _emit(log, record)
+            raise DataLabError(f"request failed for {url}: JSONDecodeError") from exc
 
 
 def _http_get_json(url: str, params: Mapping[str, Any]) -> Any:
@@ -340,7 +367,7 @@ def fetch_binance_spot_klines(
     fetcher: Fetcher | None = None,
     limit: int = DEFAULT_FETCH_LIMIT,
     max_pages: int = MAX_FETCH_PAGES,
-    max_retries: int = MAX_RETRIES_429,
+    max_retries: int = MAX_RETRIES,
     sleep: Callable[[float], None] = time.sleep,
     log: LogSink | None = None,
 ) -> KlinesFetch:
@@ -622,7 +649,7 @@ def ingest_binance_spot_klines(
     fetched_at_utc: str | None = None,
     limit: int = DEFAULT_FETCH_LIMIT,
     max_pages: int = MAX_FETCH_PAGES,
-    max_retries: int = MAX_RETRIES_429,
+    max_retries: int = MAX_RETRIES,
     sleep: Callable[[float], None] = time.sleep,
     request_log: str | Path | None = None,
 ) -> DatasetManifest:

@@ -10,7 +10,7 @@ from decimal import Decimal
 from email.message import Message
 from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 import pytest
 
@@ -464,6 +464,10 @@ def _rate_limit_error(retry_after: str | None) -> HTTPError:
     return HTTPError(BINANCE_SPOT_KLINES_URL, 429, "Too Many Requests", headers, None)
 
 
+def _http_error(status: int) -> HTTPError:
+    return HTTPError(BINANCE_SPOT_KLINES_URL, status, f"HTTP {status}", Message(), None)
+
+
 def test_http_429_respects_retry_after_and_succeeds() -> None:
     responses: list[Any] = [_rate_limit_error("2.5"), _FakeResponse([[1]])]
     calls: list[Any] = []
@@ -521,6 +525,113 @@ def test_http_418_stops_without_retry() -> None:
     assert len(attempts) == 1
     assert sleeps == []
     assert records[-1]["error"] == "http_418_banned"
+
+
+def test_http_5xx_retries_with_bounded_backoff_then_succeeds() -> None:
+    responses: list[Any] = [_http_error(503), _FakeResponse([[1]])]
+    sleeps: list[float] = []
+    records: list[dict[str, Any]] = []
+
+    def opener(request: Any, timeout: int = 0) -> Any:
+        item = responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    payload = request_json(BINANCE_SPOT_KLINES_URL, {"symbol": "BTCUSDT"}, opener=opener, sleep=sleeps.append, log=records.append)
+    assert payload == [[1]]
+    assert sleeps == [1.0]
+    assert records[0]["error"] == "http_503_transient"
+    assert records[1]["status"] == 200
+
+
+def test_http_5xx_stops_after_bounded_retries() -> None:
+    attempts: list[int] = []
+    sleeps: list[float] = []
+
+    def opener(request: Any, timeout: int = 0) -> Any:
+        attempts.append(1)
+        raise _http_error(500)
+
+    with pytest.raises(DataLabError, match="HTTP 500"):
+        request_json(BINANCE_SPOT_KLINES_URL, {"symbol": "BTCUSDT"}, opener=opener, sleep=sleeps.append, max_retries=2)
+    assert len(attempts) == 3
+    assert sleeps == [1.0, 2.0]
+
+
+def test_transient_network_error_retries_then_succeeds() -> None:
+    responses: list[Any] = [URLError("connection reset"), _FakeResponse([[2]])]
+    sleeps: list[float] = []
+    records: list[dict[str, Any]] = []
+
+    def opener(request: Any, timeout: int = 0) -> Any:
+        item = responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    payload = request_json(BINANCE_SPOT_KLINES_URL, {"symbol": "BTCUSDT"}, opener=opener, sleep=sleeps.append, log=records.append)
+    assert payload == [[2]]
+    assert sleeps == [1.0]
+    assert records[0]["error"] == "URLError_transient"
+
+
+def test_transient_network_error_stops_after_bounded_retries() -> None:
+    attempts: list[int] = []
+    sleeps: list[float] = []
+
+    def opener(request: Any, timeout: int = 0) -> Any:
+        attempts.append(1)
+        raise TimeoutError("read timed out")
+
+    with pytest.raises(DataLabError, match="TimeoutError"):
+        request_json(BINANCE_SPOT_KLINES_URL, {"symbol": "BTCUSDT"}, opener=opener, sleep=sleeps.append, max_retries=1)
+    assert len(attempts) == 2
+    assert sleeps == [1.0]
+
+
+def test_candle_write_failure_leaves_no_dataset_and_no_staging(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data_dir = _data_dir(tmp_path)
+
+    def fail_write_bytes(self: Path, data: bytes) -> int:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_bytes", fail_write_bytes)
+    with pytest.raises(OSError, match="disk full"):
+        write_dataset(
+            _candles(_rows(2)),
+            symbol="BTCUSDT",
+            interval="1d",
+            fetched_at_utc=FETCHED_AT,
+            raw_sha256="sha256:abc",
+            data_dir=data_dir,
+        )
+    datasets_root = data_dir / "datasets"
+    assert not datasets_root.exists() or not any(datasets_root.iterdir())
+    staging_root = data_dir / "staging"
+    assert not staging_root.exists() or not any(staging_root.iterdir())
+
+
+def test_manifest_write_failure_leaves_no_dataset_and_no_staging(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data_dir = _data_dir(tmp_path)
+
+    def fail_write_text(self: Path, data: str, *args: Any, **kwargs: Any) -> int:
+        raise OSError("manifest write failed")
+
+    monkeypatch.setattr(Path, "write_text", fail_write_text)
+    with pytest.raises(OSError, match="manifest write failed"):
+        write_dataset(
+            _candles(_rows(2)),
+            symbol="BTCUSDT",
+            interval="1d",
+            fetched_at_utc=FETCHED_AT,
+            raw_sha256="sha256:abc",
+            data_dir=data_dir,
+        )
+    datasets_root = data_dir / "datasets"
+    assert not datasets_root.exists() or not any(datasets_root.iterdir())
+    staging_root = data_dir / "staging"
+    assert not staging_root.exists() or not any(staging_root.iterdir())
 
 
 def test_failed_publish_leaves_no_dataset_and_no_staging(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
