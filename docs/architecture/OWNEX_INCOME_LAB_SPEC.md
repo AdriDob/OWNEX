@@ -383,7 +383,7 @@ Cada fase se considera incompleta hasta tener prueba reproducible, evidencia obs
 | F2 — Data Lab | Catálogo de datasets, manifiestos/hash, Parquet + DuckDB en entorno aislado | Reproducir un dataset y detectar gaps/duplicados/timestamps corruptos |
 | F3 — Strategy adapters | Conectar el backtest actual y FreqAI; simulador local Polymarket; paper Hummingbot solo tras añadir modo paper seguro | Cada familia tiene datos y modelo de fills apropiados; capability matrix actualizada |
 | F4 — Paper portfolio | Sesiones paper, agregación por estrategia, exposición/correlación y límites globales | Reinicio/recovery, risk lock y reconciliación de sesiones probados |
-| F5 — Atlas | API + panel Income Lab con estados, gates, métricas y trazabilidad | Flujo end-to-end visible desde candidato hasta paper y tras restart |
+| F5 — Frontend | Wizard de presupuesto/riesgo/autonomía + dashboard Income Lab responsive | Iniciar/pausar/reanudar/detener con estado backend persistente y observabilidad real |
 | F6 — Research agents | Agentes Scout/Researcher/Critic/Validator con sandbox y propuestas | Generan experimentos reproducibles; no tienen permisos de órdenes ni merge |
 | F7 — Forward paper | Al menos 30 días de forward paper y muestra definida por familia | Reporte de estabilidad, net PnL paper, costos reales estimados, fallos y límites; revisión humana |
 
@@ -415,7 +415,129 @@ OWNEX Income Lab no se declara DONE hasta que:
 6. **UI:** decidir si Income Lab vive como sección dentro de Investment Hub/Atlas o como vista propia de OWNEX.
 7. **Promoción LIVE:** fuera de este alcance y requiere aprobación explícita futura.
 
-## 17. Referencias técnicas
+## 18. Capital configurable: no existe un monto universal de 25 USD
+
+El laboratorio debe admitir un presupuesto elegido por el usuario, expresado en la moneda de cuenta o de simulación. **25 USDT no es el límite ni el monto obligatorio de OWNEX Income Lab.** Es únicamente el valor inicial del piloto FreqAI documentado en `core/investment/freqai/README.md`; el stake máximo de 10 USDT también pertenece a ese perfil concreto.
+
+Requisitos:
+
+- El usuario puede ingresar cualquier importe positivo permitido por precisión monetaria, fuente de capital y venue. No se codifica un mínimo global ni se impone un máximo global de 25 USD.
+- Capital configurado, capital disponible, capital reservado, capital asignado, capital comprometido y capital efectivamente utilizado son campos separados.
+- No se asigna automáticamente todo el saldo visible de una cuenta. El usuario indica explícitamente el presupuesto máximo que autoriza para el laboratorio y para cada estrategia.
+- Un perfil puede trabajar con 10 USD, 25 USD, 100 USD, 1.000 USD o un importe mayor, siempre que el mercado y el adaptador permitan el tamaño mínimo y la precisión correspondiente. Estos ejemplos no constituyen una recomendación de inversión.
+- Antes de aceptar un presupuesto se comprueban mínimos de orden/notional, cantidad mínima, step size, fees, spread, gas, costes de conversión, liquidez y posibilidad de diversificar. Si el importe no permite una ejecución válida, la UI explica por qué y ofrece investigación/backtest sin ejecución.
+- La política monetaria usa decimal exacto (Decimal/fixed-point), nunca igualdad o acumulación basada en floats binarios.
+- El tamaño de cada posición se deriva de límites de riesgo absolutos y porcentuales, no de porcentajes de capital elegidos por un agente.
+- Cada estrategia recibe un subpresupuesto y un límite de exposición. La suma de asignaciones no puede superar el presupuesto autorizado menos reservas y costes estimados.
+- Cambiar el capital no reescribe experimentos previos; una nueva política crea una versión nueva de configuración y se aplica a nuevas sesiones.
+- Las cuentas conectadas pueden mostrar saldo de solo lectura, pero el saldo total nunca se considera presupuesto autorizado por defecto.
+
+### Contrato CapitalPolicy (conceptual)
+
+| Campo | Propósito |
+|---|---|
+| `policy_id/version` | Identidad inmutable de la política |
+| `source_account_ref` | Cuenta/wallet seleccionada, si existe; nunca incluye credenciales |
+| `budget_amount` / `budget_currency` | Importe máximo autorizado por el usuario |
+| `reserved_amount` | Reserva no asignable |
+| `allocated_amount` | Suma de subpresupuestos vigentes |
+| `max_per_strategy` | Techo absoluto y/o porcentual por estrategia |
+| `max_open_exposure` | Exposición agregada permitida |
+| `daily_loss_limit` / `weekly_loss_limit` | Límites de pérdida absolutos y porcentuales |
+| `max_drawdown` | Límite de drawdown del presupuesto de la sesión |
+| `venue_constraints_snapshot` | Mínimos, precision, fees y restricciones consultadas |
+| `created_by/approved_at` | Usuario y confirmación explícita |
+
+No se debe aceptar capital sin moneda, ámbito (paper/live-review), fuente o tipo de saldo y versión de límites. La política de Income Lab no puede debilitar la política interna de un adaptador; siempre prevalece el límite más estricto.
+
+## 19. Modo semiautomático continuo (hasta detenerlo)
+
+La opción principal del producto será **“Iniciar laboratorio supervisado”**. Una vez iniciada, la sesión permanece activa en backend hasta que el usuario la pause o detenga explícitamente. Cerrar el navegador, cambiar de página o apagar el frontend no detiene por sí solo el worker. El estado y los trabajos pendientes deben persistir y recuperarse tras reinicios.
+
+### Alcance de autonomía
+
+Mientras el modo esté activo, OWNEX puede:
+
+1. Buscar fuentes y proponer hipótesis nuevas.
+2. Preparar experimentos y ejecutar backtests dentro de límites de cómputo.
+3. Ejecutar los siete gates, revisión adversarial y re-evaluaciones programadas.
+4. Ordenar candidatas por robustez, evidencia, capacidad y riesgo.
+5. Iniciar o mantener paper trading solo para adaptadores declarados y probados como paper.
+6. Monitorear sesiones paper, alertar sobre anomalías, detener nuevas entradas por límites y preparar informes.
+7. Reintentar tareas de investigación idempotentes con límites finitos y registrar cada intento.
+
+No puede, por iniciativa propia:
+
+- habilitar LIVE, crear/renovar grants, cambiar permisos o quitar el kill switch;
+- cambiar el capital autorizado, superar subpresupuestos o ampliar límites de riesgo;
+- mover, depositar o retirar fondos;
+- promover resultados sintéticos/backtest a PnL real;
+- desplegar código, instalar dependencias en el entorno principal o fusionar ramas;
+- reanudar una estrategia bloqueada por riesgo sin revisión/reseteo humano.
+
+### Controles de sesión
+
+| Acción | Comportamiento |
+|---|---|
+| **Iniciar** | Crea una `LabRun` persistente, valida políticas/capacidades y arranca el worker |
+| **Pausar** | No programa nuevas investigaciones ni nuevas entradas; deja que los trabajos cancelables terminen y conserva el estado |
+| **Reanudar** | Continúa desde el checkpoint, comprobando versión de política, salud y locks |
+| **Detener** | Deja de crear trabajos, cancela tareas cancelables, detiene paper sessions de forma ordenada y marca la sesión como STOPPED; no se auto-reinicia |
+| **Parada de emergencia** | Activa el kill switch global de órdenes reales, bloquea nuevas entradas y escala la intervención; no borra evidencia ni locks |
+
+La parada normal no debe deshabilitar protecciones de riesgo. Si un paper engine tiene posiciones simuladas abiertas, su comportamiento de cierre debe estar definido por la política de sesión; la UI debe explicarlo antes de detener. Cualquier futura sesión LIVE necesitaría una especificación y autorización separadas.
+
+### Persistencia y recuperación
+
+- `LabRun` almacena `run_id`, estado, configuración y `CapitalPolicy` versionados, hora de inicio, último heartbeat, worker/lease, checkpoint, próximo ciclo, límites de recursos, resumen y causa de parada.
+- Workers fuera del proceso FastAPI; scheduler coordina los ciclos y colas persistentes.
+- Leases y claves de idempotencia impiden doble ejecución tras restart o reconexión.
+- Heartbeat periódico y detección de worker huérfano; si no hay certeza del estado, pasar a `NEEDS_ATTENTION` y no crear nuevos trabajos/órdenes.
+- Stop/Pause son operaciones idempotentes. La UI muestra “solicitud enviada” hasta recibir confirmación del backend; nunca finge que una parada se completó.
+- “Hasta que lo detengas” significa continuidad mientras el servicio anfitrión esté disponible y saludable. Si la máquina/servidor está apagado, sin red o en mantenimiento, la UI debe mostrarlo como no disponible, no como activo.
+
+### Estados de LabRun
+
+`IDLE → STARTING → ACTIVE ↔ PAUSED → STOPPING → STOPPED`
+
+Estados laterales: `DEGRADED`, `NEEDS_ATTENTION`, `FAILED`. Cualquier estado no reconocido falla cerrado.
+
+### Límites de trabajo continuo
+
+El usuario puede configurar máximos de workers simultáneos, experimentos nuevos por ciclo/día, horas de cómputo, memoria, almacenamiento, llamadas API y presupuesto de proveedores IA. “Continuo” no significa loops ilimitados: cada tarea tiene timeout, presupuesto, reintentos finitos y criterios de parada. Al agotarse un presupuesto no financiero, se pausa la actividad que lo consume y se informa al usuario sin alterar capital.
+
+## 20. Experiencia de usuario y frontend
+
+La especificación visual y de interacción complementaria vive en `docs/architecture/OWNEX_INCOME_LAB_UX_SPEC.md`. Es parte de esta arquitectura y no una app separada.
+
+Decisiones obligatorias:
+
+- Una página propia integrada en Investment Hub, accesible desde la navegación existente; no una segunda aplicación ni una consola de terminal.
+- Vista simple por defecto. Los términos cuantitativos, parámetros y logs avanzados se muestran en secciones “Detalles”.
+- Wizard corto para definir presupuesto, límites, mercados, estrategia y nivel de autonomía antes de iniciar.
+- Un único estado global visible y botones primarios para Iniciar, Pausar, Reanudar y Detener; la parada de emergencia se separa visual y funcionalmente.
+- Dashboard de actividad continua: uptime, último heartbeat, etapa actual, workers, siguiente ciclo, investigaciones, estrategias en prueba, sesiones paper y alertas.
+- Capital, exposición y resultados separados por evidencia: backtest, paper, real sin conciliar, real conciliado y dinero recibido.
+- Toda cifra monetaria muestra moneda, fuente, fecha/antigüedad y procedencia. No se muestran ROI o rentabilidades esperadas sin evidencia.
+- Accesible y responsive para desktop y móvil; acciones peligrosas requieren confirmación contextual, y controles críticos no dependen de hover.
+- Reutiliza `AppLayout.vue`, `AppSidebar.vue`, `InvestmentHub.vue`, `Trading.vue`, `src/lib/api.ts`, componentes `src/components/ui/` y tokens de `src/design/OWNEX_DesignSystem.md`; no instala un template nuevo.
+- La vista no debe ampliar aún más `InvestmentHub.vue` (ya es una página grande con múltiples tabs): implementar una página/componente dedicado y una ruta hija del Investment Hub cuando empiece la fase de frontend.
+- No reutilizar los importes fijos o mensajes ROI estáticos de componentes de inversión existentes como datos ni como UX. Todo importe y resultado viene de configuración/estado real del backend.
+
+## 21. Criterios de aceptación UX y operación continua
+
+- [ ] Un usuario puede completar el setup desde el frontend sin editar archivos de configuración ni conocer Freqtrade/VectorBT/Hummingbot.
+- [ ] El usuario puede establecer un presupuesto propio no limitado a 25 USDT y ver restricciones reales de cada venue antes de iniciar.
+- [ ] Ningún saldo conectado se convierte automáticamente en presupuesto autorizado.
+- [ ] El usuario inicia el modo semiautomático una sola vez y ve el ciclo continuar aunque cierre el navegador.
+- [ ] Pausar, reanudar, detener y emergencia producen estados backend confirmados y sobreviven al reinicio.
+- [ ] El dashboard informa heartbeat, worker, último/ próximo ciclo, trabajos activos, alertas y motivo de degradación.
+- [ ] No hay ejecuciones duplicadas tras restart/retry.
+- [ ] El laboratorio no habilita LIVE ni cambia límites/grants al estar en modo semiautomático.
+- [ ] La UI no presenta backtest/paper como dinero real ni mezcla monedas.
+- [ ] La vista funciona en desktop y móvil, con estados loading/empty/error/offline y teclado/lectores de pantalla.
+
+## 22. Referencias técnicas
 
 - OWNEX canonical components: `docs/architecture/CANONICAL_COMPONENTS.md`
 - OWNEX architecture map: `docs/architecture/ARCHITECTURE_MAP.md`
