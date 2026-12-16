@@ -1,53 +1,34 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { useAuthStore } from '@/stores/auth'
 
-const routes = [
-  { path: '/login', name: 'login', component: () => import('@/pages/LoginPage.vue'), meta: { public: true } },
-  {
-    path: '/',
-    component: () => import('@/components/AppShell.vue'),
-    children: [
-      { path: '', redirect: '/hoy' },
-      { path: 'hoy', name: 'hoy', component: () => import('@/pages/HoyPage.vue') },
-      { path: 'earn', redirect: '/earn/workbank' },
-      { path: 'earn/workbank', name: 'workbank', component: () => import('@/pages/WorkBankPage.vue') },
-      { path: 'earn/fuentes', name: 'fuentes', component: () => import('@/pages/FuentesPage.vue') },
-      { path: 'earn/oportunidades', name: 'oportunidades', component: () => import('@/pages/OportunidadesPage.vue') },
-      { path: 'earn/entregas', name: 'entregas', component: () => import('@/pages/PlaceholderPage.vue'), props: { title: 'Entregas' } },
-      { path: 'earn/ingresos', name: 'ingresos', component: () => import('@/pages/PlaceholderPage.vue'), props: { title: 'Ingresos' } },
-      { path: 'invest', redirect: '/invest/overview' },
-      { path: 'invest/overview', name: 'invest-overview', component: () => import('@/pages/InvestOverviewPage.vue') },
-      { path: 'invest/conexiones', name: 'conexiones', component: () => import('@/pages/PlaceholderPage.vue'), props: { title: 'Conexiones' } },
-      { path: 'invest/portfolio', name: 'portfolio', component: () => import('@/pages/PlaceholderPage.vue'), props: { title: 'Portfolio' } },
-      { path: 'invest/trades', name: 'trades', component: () => import('@/pages/PlaceholderPage.vue'), props: { title: 'Trades' } },
-      { path: 'invest/riesgo', name: 'riesgo', component: () => import('@/pages/PlaceholderPage.vue'), props: { title: 'Riesgo' } },
-      { path: 'manage', redirect: '/manage/ledger' },
-      { path: 'manage/ledger', name: 'ledger', component: () => import('@/pages/PlaceholderPage.vue'), props: { title: 'Ledger' } },
-      { path: 'manage/presupuesto', name: 'presupuesto', component: () => import('@/pages/PlaceholderPage.vue'), props: { title: 'Presupuesto' } },
-      { path: 'manage/automatizaciones', name: 'automatizaciones', component: () => import('@/pages/PlaceholderPage.vue'), props: { title: 'Automatizaciones' } },
-      { path: 'agentes/devin', name: 'devin', component: () => import('@/pages/PlaceholderPage.vue'), props: { title: 'Devin' } },
-      { path: 'agentes/sesiones', name: 'sesiones', component: () => import('@/pages/PlaceholderPage.vue'), props: { title: 'Sesiones' } },
-      { path: 'agentes/cola', name: 'cola', component: () => import('@/pages/PlaceholderPage.vue'), props: { title: 'Cola' } },
-      { path: 'agentes/terminal', name: 'terminal', component: () => import('@/pages/PlaceholderPage.vue'), props: { title: 'Terminal' } },
-      { path: 'sistema/servicios', name: 'servicios', component: () => import('@/pages/SistemaPage.vue') },
-      { path: 'sistema/conectores', name: 'conectores', component: () => import('@/pages/PlaceholderPage.vue'), props: { title: 'Conectores' } },
-      { path: 'sistema/logs', name: 'logs', component: () => import('@/pages/PlaceholderPage.vue'), props: { title: 'Logs' } },
-      { path: 'sistema/config', name: 'config', component: () => import('@/pages/PlaceholderPage.vue'), props: { title: 'Config' } },
-    ],
-  },
-  { path: '/:pathMatch(.*)*', redirect: '/hoy' },
-]
+import { useAuthStore } from '@/stores/auth'
+import AgentsView from '@/views/AgentsView.vue'
+import AuditView from '@/views/AuditView.vue'
+import EarnView from '@/views/EarnView.vue'
+import InvestView from '@/views/InvestView.vue'
+import ManageView from '@/views/ManageView.vue'
+import MissionControlView from '@/views/MissionControlView.vue'
+import NotificationsView from '@/views/NotificationsView.vue'
+import RemoteView from '@/views/RemoteView.vue'
+import SystemView from '@/views/SystemView.vue'
 
 export const router = createRouter({
-  history: createWebHistory(),
-  routes,
+  history: createWebHistory(import.meta.env.BASE_URL),
+  routes: [
+    { path: '/', redirect: '/mission-control' },
+    { path: '/mission-control', name: 'mission-control', component: MissionControlView },
+    { path: '/earn', name: 'earn', component: EarnView },
+    { path: '/invest', name: 'invest', component: InvestView },
+    { path: '/manage', name: 'manage', component: ManageView },
+    { path: '/agents', name: 'agents', component: AgentsView },
+    { path: '/remote', name: 'remote', component: RemoteView },
+    { path: '/audit', name: 'audit', component: AuditView },
+    { path: '/notifications', name: 'notifications', component: NotificationsView },
+    { path: '/system', name: 'system', component: SystemView },
+    { path: '/:pathMatch(.*)*', redirect: '/mission-control' },
+  ],
 })
 
-router.beforeEach(async (to) => {
-  if (to.meta.public) return true
+router.beforeEach(async () => {
   const auth = useAuthStore()
-  if (!auth.ready) await auth.checkSession()
-  // Local single-user app: never force the login page — pages degrade
-  // gracefully if the backend session can't be established.
-  return true
+  if (!auth.ready) await auth.autoLogin()
 })

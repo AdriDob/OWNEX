@@ -1,61 +1,76 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
-import { get, post, ensureSession } from '@/lib/api'
-import type { HealthResponse, LoginResponse } from '@/lib/types'
+import { computed, ref } from 'vue'
+
+import { api, getToken, setToken } from '@/lib/api'
+
+const DEVICE_KEY = 'ownex-workspace-device-id'
+
+function ensureDeviceId(): string {
+  try {
+    const existing = localStorage.getItem(DEVICE_KEY)
+    if (existing) return existing
+  } catch {
+    /* ignore */
+  }
+  const id =
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
+  try {
+    localStorage.setItem(DEVICE_KEY, id)
+  } catch {
+    /* ignore */
+  }
+  return id
+}
+
+interface LoginResponse {
+  session?: { token?: string; expires_at?: string }
+  data?: { token?: string; expires_at?: string }
+  token?: string
+}
 
 export const useAuthStore = defineStore('auth', () => {
-  const user = ref<LoginResponse['user'] | null>(null)
+  const token = ref<string | null>(getToken())
   const ready = ref(false)
+  const error = ref<string | null>(null)
 
-  async function login(identifier: string, password: string) {
-    const res = await post<LoginResponse>('/api/auth/users/login', {
-      email: identifier.includes('@') ? identifier : undefined,
-      username: identifier.includes('@') ? undefined : identifier,
-      password,
-    })
-    user.value = res.user ?? null
-    return res
-  }
+  const isAuthenticated = computed(() => token.value !== null)
 
-  async function logout() {
+  async function autoLogin(): Promise<boolean> {
+    // Session cookie may already authenticate us — probe first.
     try {
-      await post('/api/auth/users/logout', {})
-    } catch {
-      /* ignore */
-    }
-    user.value = null
-  }
-
-  async function checkSession() {
-    try {
-      await ensureSession()
-      const res = await get<unknown>('/api/auth/me')
-      const env = res as { data?: Record<string, unknown> }
-      const me = (env.data ?? res) as Record<string, unknown>
-      user.value = me.authenticated ? { username: 'ownex-workspace' } : null
-    } catch {
-      user.value = null
-    } finally {
+      await api.get('/api/auth/session', undefined)
       ready.value = true
-    }
-  }
-
-  return { user, ready, login, logout, checkSession }
-})
-
-export const useHealthStore = defineStore('health', () => {
-  const status = ref<'ok' | 'degraded' | 'down' | 'unknown'>('unknown')
-  const version = ref('')
-
-  async function poll() {
-    try {
-      const res = await get<HealthResponse>('/api/health')
-      status.value = res.status === 'ok' || res.status === 'healthy' ? 'ok' : 'degraded'
-      version.value = res.version ?? ''
+      return true
     } catch {
-      status.value = 'down'
+      /* fall through to device login */
     }
+    try {
+      const res = await api.post<LoginResponse>(
+        '/api/auth/login',
+        { device_id: ensureDeviceId(), device_info: 'ownex-workspace' },
+        true,
+      )
+      const sessionToken = res?.session?.token ?? res?.data?.token ?? res?.token ?? null
+      if (sessionToken) {
+        token.value = sessionToken
+        setToken(sessionToken)
+        ready.value = true
+        return true
+      }
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : 'Login failed'
+    }
+    ready.value = true
+    return false
   }
 
-  return { status, version, poll }
+  function logout() {
+    token.value = null
+    setToken(null)
+    void api.post('/api/auth/logout', undefined, true).catch(() => undefined)
+  }
+
+  return { token, ready, error, isAuthenticated, autoLogin, logout }
 })
