@@ -1,0 +1,121 @@
+# OWNEX Income Lab — evaluación de estrategias externas
+
+> **Estado:** evaluación de investigación; no implica importación ni aprobación para paper.
+> **Fecha:** 2026-12-16
+> **Repositorio evaluado:** [Carm1ne6/quant-strategies](https://github.com/Carm1ne6/quant-strategies)
+> **Revisión fijada:** `main` en `0338f66b88e6244a773ae98d2e17332cb0e8c92e` (2026-12-11).
+> **Contrato OWNEX:** `core/quant/contracts.py` en la rama `feat/ownex-income-lab-f1`.
+
+## 1. Resultado ejecutivo
+
+El repositorio externo aporta implementaciones de señales cuantitativas, bots de datos y procedimientos de investigación. No es un motor listo para operar en Binance Spot: las estrategias se ejecutan principalmente sobre acciones/ETF estadounidenses con datos de Yahoo Finance, y el repositorio declara explícitamente sesgo de supervivencia en su universo de 65 acciones.
+
+**Orden recomendado para investigación inicial:**
+
+1. **AQR Time-Series Momentum (TSMOM)** — primera candidata de la familia `TREND`; tiene reglas compactas y una adaptación spot long/flat claramente definible.
+2. **Turtle Trading** — segunda candidata `TREND`; proporciona entradas, salidas y stops explícitos, pero la variante Spot debe eliminar el corto y revisar piramidación/exposición.
+3. **AQR Century Trend** — mantener como comparador/variante de robustez de TSMOM, no como estrategia independiente prioritaria porque comparte la misma idea de tendencia multi-horizonte.
+
+Esto es una **priorización de ingeniería**, no un resultado de rentabilidad. Ninguna de las tres se considera validada, rentable o aprobada para paper por aparecer en el repositorio externo. Cada adaptación de Spot debe tener un `strategy_id`, versión, reglas y evidencia propios.
+
+## 2. Criterio de comparación con `StrategySpec`
+
+El contrato OWNEX exige declarar:
+
+- `strategy_id`, `version` y una familia válida de `StrategyFamily`.
+- `market_scope`, hipótesis y reglas explícitas de entrada/salida.
+- `data_requirements` y `source_provenance`.
+- `cost_model_id` y `risk_profile_id` no vacíos.
+- `execution_adapter` no vacío y compatible con el mercado/modo solicitado.
+- `created_by`.
+
+La validación del contrato comprueba que estos campos estén declarados y que la familia pertenezca al enum. No demuestra por sí misma que los datos, costes, hipótesis o adaptador sean correctos.
+
+Un experimento posterior debe crear un `ExperimentRun` inmutable con, entre otros, `dataset_id`, `dataset_hash`, `code_commit`, `parameters_hash`, motor/versión, rango temporal, `cost_model_id` y `fill_model_id`. El Evaluation Gate también exige procedencia, control de lookahead, holdout intacto y `n_trials` declarado. No se debe fabricar evidencia para completar campos faltantes.
+
+## 3. Comparación de las 14 entradas
+
+| Entrada externa | Clasificación para OWNEX | Qué implementa la ficha externa | Evaluación / decisión |
+|---|---|---|---|
+| `aqr-tsmom` | `TREND` | Signo del retorno de 12 meses por instrumento; tamaño inverso a volatilidad EWMA; rebalanceo mensual. Usa 16 ETF como sustitutos de futuros. | **Prioridad 1.** Reglas relativamente simples. La versión original es long/short; para Binance Spot crear una variante long/flat distinta. La versión original no equivale a una estrategia cripto Spot. |
+| `turtle-trading` | `TREND` | Breakouts de 20/55 días, ATR/N, piramidación cada 0,5 N, stops 2 N y salidas por canales opuestos. | **Prioridad 2.** Buena candidata para probar reglas de salida y sensibilidad de fills. La ficha usa ETF sustitutos, admite cortos y hasta 2x gross; adaptar a Spot exige una versión nueva y límites propios, no copiar esos límites. |
+| `aqr-century-trend` | `TREND` | Blend de señales de 1, 3 y 12 meses, volatilidad objetivo y rebalanceo mensual sobre ETF. | **Prioridad 3 / comparador.** Útil para comparar horizontes frente a TSMOM. No duplicar como estrategia independiente en la primera cohorte sin justificar diversificación incremental. |
+| `aqr-momentum-rank` | Sin mapeo automático; posible subtipo de `TREND` | Momentum cross-sectional 2–12 meses, rank-weighted, long/short sobre 65 acciones. | **Diferir.** No es idéntico a time-series trend. Requiere decidir y documentar un subtipo cross-sectional y modelar borrow/short antes de clasificarlo. |
+| `aqr-betting-against-beta` | Sin familia exacta actual | Factor BAB: long baja beta y short alta beta, ambos lados escalados a beta 1. | **Diferir.** Factor long/short, no tendencia clásica ni arbitraje estadístico por defecto. Requiere taxonomía/subtipo y costes de corto. |
+| `pairs-trading-gatev` | `STAT_ARB` | Selección por distancia de pares, periodo de formación de 12 meses y trading de 6 meses; entrada cuando spread supera 2 desviaciones. | **Fase posterior.** La familia `STAT_ARB` no tiene perfil aprobado en el gate actual. Requiere costes de préstamo, ejecución de ambas patas y controles de disponibilidad/supervivencia del universo. |
+| `avellaneda-lee-stat-arb` | `STAT_ARB` | Reversión de residuos sector-hedged, estimación OU y entradas/salidas por s-score. | **Fase posterior.** La propia ficha declara que su implementación no incluye borrow ni financiación. No evaluar con el perfil `TREND`; primero definir perfil STAT_ARB y costes de ambos lados. |
+| `bollerslev-variance-risk-premium` | Sin familia exacta actual | Regresión de retorno futuro del S&P sobre VRP; regla propia alterna SPY y cash según predicción. | **Diferir.** No es una probabilidad de precio objetivo por el solo hecho de predecir retornos; no asignar `TARGET_PRICE_PROB` sin redefinir formalmente esa familia/objetivo. |
+| `worldquant-101-alphas` | Una `StrategySpec` por alpha; familia según fórmula | Runner de 86 fórmulas sobre aproximadamente 65 acciones; usa OHLCV y cuatro años. Algunas fórmulas se omiten por datos ausentes y el VWAP puede ser aproximado. | **Fuente de hipótesis, no una estrategia única.** No registrar las 86 como una sola StrategySpec. Cada fórmula requiere reglas, familia, features, prueba y `n_trials` propios; controlar data mining y DSR. |
+| `aqr-carry-currency` | Sin familia FX carry dedicada | Carry de nueve monedas contra USD, con diferencial de tasa a tres meses y rebalanceo mensual. | **Fuera de la primera cohorte.** Requiere mercado FX, tasas por moneda con frescura/procedencia controlada y un perfil de familia que hoy no existe. |
+| `bridgewater-all-weather` | Capa de asignación de cartera, no señal alfa | Asigna riesgo entre cuatro entornos macro y grupos de ETF; rebalanceo mensual. | **No va al StrategySpec de señal.** Considerar más adelante como referencia para PortfolioPolicy/asignación, con validación independiente. |
+| `fama-french-factors` | Benchmark / atribución de factores | Reconstruye SMB/HML, usa proxies ETF y mide exposiciones factoriales. | **Herramienta de benchmark/riesgo**, no candidata inicial de señal. Puede ayudar a explicar exposiciones y comparar resultados. |
+| `thorp-kelly-sizing` | Sizing / política de posición, no señal | Calculadora Kelly y sizing fraccional sobre ETF; la ficha usa 0,5 Kelly por defecto y permite hasta 2x gross. | **No va al StrategySpec.** No delegar la autoridad de capital a Kelly ni permitir que reemplace `CapitalPolicy`, límites globales o aprobaciones humanas. |
+| `almgren-chriss-execution` | Ejecución / modelo de impacto, no señal | Programa temporal de ejecución que intercambia coste esperado por riesgo; requiere supuestos de impacto y spread. | **Referencia para F3**, no estrategia candidata. Los parámetros asumidos deben calibrarse y validarse; no equivale a un fill model real. |
+
+## 4. Primeras StrategySpec propuestas
+
+Estas son plantillas de diseño; no son objetos ya creados ni estrategias implementadas.
+
+### 4.1 TSMOM — prioridad 1
+
+- **Familia:** `TREND` (perfil de gate actual: `directional_liquid`).
+- **Hipótesis:** la persistencia de tendencia a 12 meses puede aportar una señal direccional; la señal debe ser refutable fuera de muestra y neta de costes.
+- **Mercado inicial sugerido:** Binance Spot, barras diarias, universo pequeño y versionado de pares líquidos.
+- **Reglas de la variante Spot:** retorno pasado de 12 meses positivo = exposición long; retorno no positivo = cash. Esto elimina el lado short de la fuente, por lo tanto debe registrarse como variante propia y no como reproducción exacta de TSMOM.
+- **Datos:** OHLCV completo, UTC, velas cerradas, timestamps monotónicos, gaps/duplicados detectados, origen/proveedor, snapshot de universo y hash del dataset. No usar el universo ETF de Yahoo como si fuera cripto.
+- **Costos:** fee real por tier de cuenta, spread, slippage, impacto según liquidez y restricciones de notional mínimo. Spot no tiene funding; si se crea una variante Perpetual, funding y reglas de liquidación deben añadirse en otro coste/riesgo profile.
+- **Riesgo:** usar un `risk_profile_id` autorizado y `CapitalPolicy`; no heredar el 40% de volatilidad objetivo de la implementación de referencia como límite de riesgo de OWNEX.
+- **Adaptador:** backtest aislado primero; después, únicamente un adaptador paper cuya capacidad esté verificada. No LIVE.
+- **Proveniencia:** paper AQR citado por la skill externa, commit revisado del repositorio, URL/ruta de la implementación de referencia y commit OWNEX de la reimplementación.
+
+### 4.2 Turtle — prioridad 2
+
+- **Familia:** `TREND`.
+- **Hipótesis:** breakouts de canales pueden capturar tendencias persistentes; la pérdida debe limitarse por reglas N/ATR evaluadas en muestras no vistas.
+- **Reglas de fuente a preservar en la reproducción:** entradas System 1 (20 días) y System 2 (55 días), N basado en true range, adiciones cada 0,5 N, stops 2 N y salidas 10/20 días.
+- **Variante Binance Spot:** solo long/cash; no short. Cualquier decisión de limitar o retirar piramidación, cambiar sizing o canales crea una nueva versión y debe anotarse como desviación del sistema de origen.
+- **Datos/costos/riesgo/adaptador:** mismos controles de integridad de TSMOM; además verificar que el OHLCV sea suficiente para true range y que min-notional, fee, spread y slippage no hagan inviable la frecuencia de operación.
+
+### 4.3 Century Trend — prioridad 3 / benchmark
+
+- **Familia:** `TREND`.
+- **Hipótesis:** comparar un blend de 1/3/12 meses contra TSMOM de 12 meses.
+- **Uso inicial:** experimento comparativo con el mismo dataset, universo, costes y periodos temporales de TSMOM. Mantenerlo como candidato separado solo si aporta estabilidad/diversificación fuera de muestra; la similitud conceptual no demuestra independencia estadística.
+- **Variante Spot:** la señal short original también debe convertirse explícitamente en long/cash o evaluarse con un adaptador distinto habilitado para cortos.
+
+## 5. Bloqueos transversales antes de importar
+
+1. **Datos incompatibles con el objetivo cripto:** el repositorio externo usa principalmente `yfinance`, ETF/acciones y tasas de fuentes públicas. No aporta una serie histórica verificable de Binance Spot/Perpetual para OWNEX.
+2. **Sesgo del universo de acciones:** `strategies/_lib/universes.py` declara una lista fija de 65 large caps actuales y advierte sesgo de supervivencia. No usarla para afirmar resultados históricos libres de sesgo.
+3. **Costes incompletos:** el helper compartido de backtest tiene un default de 5 bps; no sustituye el modelo por mercado de fees, spread, slippage, impacto, borrow o funding. Algunas fichas declaran explícitamente omisiones de financiación/borrow.
+4. **Fill model:** las posiciones calculadas al close no prueban que la orden se habría ejecutado al precio supuesto. OWNEX debe asignar un `fill_model_id` verificable y probar gaps, latencia, liquidez y min-notional.
+5. **Validación y multiplicidad:** las estrategias WorldQuant representan muchas hipótesis; `n_trials` debe reflejar todos los ensayos/selecciones relevantes, no solo el alpha finalmente elegido.
+6. **Calibración de familia/frecuencia:** hoy el gate tiene perfil `directional_liquid` para `FREQAI`, `TREND` y `MEAN_REVERSION`; `STAT_ARB`, `MARKET_MAKING`, `BINARY_ARB`, `TARGET_PRICE_PROB` y `RL` no tienen perfil y deben devolver `NEEDS_MORE_DATA`. Los umbrales están marcados como provisionales. El perfil actual usa `periods_per_year=365`; no reutilizarlo para datos de acciones con 252 sesiones sin un perfil/calibración apropiado.
+7. **Licencias y atribución:** el repositorio declara licencia MIT, pero las fichas identifican fuentes, proyectos dependientes y en el caso de WorldQuant indican que las fórmulas siguen siendo propiedad de sus autores/WorldQuant. No copiar en bloque: revisar licencia de cada dependencia/artefacto y reimplementar desde la fuente publicada con atribución adecuada.
+
+## 6. Criterio de aceptación para la primera cohorte
+
+Una estrategia de la primera cohorte no pasa a experimento solo por aparecer en esta lista. Antes de crear un `StrategySpec` definitivo se debe cumplir:
+
+- Familia válida y semánticamente correcta, sin encajar a la fuerza señales no equivalentes.
+- Mercado, venue, tipo Spot/Perpetual, símbolos, timeframe y dirección (long/flat o long/short) explícitos.
+- Hipótesis, reglas, parámetros y desviaciones frente a la publicación documentados y versionados.
+- Dataset reproducible con proveedor, timestamp, cobertura, universo, hash y revisión de calidad.
+- `cost_model_id`, `fill_model_id`, `risk_profile_id` y `execution_adapter` presentes y compatibles con el scope.
+- Separación train/OOS intacta, walk-forward, perturbaciones, `n_trials` completo y controles de lookahead.
+- Gates F1 superados para la familia/perfil correspondiente antes de `APPROVE_PAPER`; sin excepción por resultados promocionales.
+- Paper únicamente con capital y límites explícitamente autorizados; ningún avance a LIVE forma parte de este shortlist.
+
+## 7. Fuentes revisadas
+
+- Repositorio externo: https://github.com/Carm1ne6/quant-strategies
+- Revisión fijada: https://github.com/Carm1ne6/quant-strategies/commit/0338f66b88e6244a773ae98d2e17332cb0e8c92e
+- Contratos OWNEX: `core/quant/contracts.py`.
+- Gate OWNEX: `core/quant/evaluation.py` y `config/income_lab_gates.json`.
+- Código compartido de backtest externo: https://github.com/Carm1ne6/quant-strategies/blob/0338f66b88e6244a773ae98d2e17332cb0e8c92e/strategies/_lib/bt.py
+- Universo externo: https://github.com/Carm1ne6/quant-strategies/blob/0338f66b88e6244a773ae98d2e17332cb0e8c92e/strategies/_lib/universes.py
+- Las reglas, datos y desviaciones de cada estrategia se describen en su `strategies/<name>/SKILL.md` dentro de la revisión fijada.
+
+---
+
+**Decisión:** incorporar TSMOM y Turtle como primeras hipótesis de investigación tras diseñar variantes compatibles con Spot; usar Century Trend como comparador. No importar todavía las demás entradas como estrategias ejecutables. Esta decisión no cambia permisos, capital autorizado, riesgo global ni el alcance de F1/F4.
