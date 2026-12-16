@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "gate_version": "income-lab-gate-v1.0.0",
+  "config_version": "2026-12-16.1",
+  "notes": "Initial screening thresholds for liquid directional strategies only (OWNEX_INCOME_LAB_SPEC.md section 7). These values are provisional and must be calibrated per family with real data. Families without an approved profile stay unconfigured and the gate answers NEEDS_MORE_DATA instead of reusing directional thresholds.",
+  "profiles": {
+    "directional_liquid": {
+      "min_trades": 100,
+      "min_coverage_days": 30,
+      "min_is_sharpe": 0.8,
+      "min_oos_sharpe": 0.8,
+      "max_drawdown_pct": 8.0,
+      "max_drawdown_duration_periods": 60,
+      "min_walk_forward_windows": 3,
+      "min_positive_walk_forward_ratio": 0.6,
+      "cost_stress_multiplier": 2.0,
+      "min_dsr": 0.95,
+      "periods_per_year": 365,
+      "critic_drop_top_trades": 3
+    }
+  },
+  "families": {
+    "FREQAI": "directional_liquid",
+    "TREND": "directional_liquid",
+    "MEAN_REVERSION": "directional_liquid",
+    "STAT_ARB": null,
+    "MARKET_MAKING": null,
+    "BINARY_ARB": null,
+    "TARGET_PRICE_PROB": null,
+    "RL": null
+  }
+}
