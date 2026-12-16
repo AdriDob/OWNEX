@@ -1,0 +1,66 @@
+import { ref } from 'vue'
+
+const dict = {
+  appName: 'OWNEX Workspace',
+  today: 'Hoy',
+  earn: 'Earn',
+  sources: 'Fuentes',
+  opportunities: 'Oportunidades',
+  workbank: 'WorkBank',
+  deliveries: 'Entregas',
+  income: 'Ingresos',
+  invest: 'Invest',
+  overview: 'Overview',
+  connections: 'Conexiones',
+  portfolio: 'Portfolio',
+  trades: 'Trades',
+  risk: 'Riesgo',
+  manage: 'Manage',
+  ledger: 'Ledger',
+  budget: 'Presupuesto',
+  automations: 'Automatizaciones',
+  agents: 'Agentes',
+  devin: 'Devin',
+  sessions: 'Sesiones',
+  queue: 'Cola',
+  terminal: 'Terminal',
+  system: 'Sistema',
+  services: 'Servicios',
+  connectors: 'Conectores',
+  logs: 'Logs',
+  config: 'Config',
+  notifications: 'Notificaciones',
+  unreadSuffix: 'sin leer',
+  login: 'Ingresar',
+  email: 'Email',
+  password: 'Contraseña',
+  logout: 'Salir',
+  connect: 'Conectar',
+  disconnect: 'Desconectar',
+  workspace: 'Workspace',
+  chat: 'Chat',
+  focus: 'Foco',
+  send: 'Enviar',
+  empty: 'Sin datos',
+  loading: 'Cargando…',
+  error: 'Error',
+  offline: 'Sin conexión',
+  statusOk: 'Operativo',
+  statusWarn: 'Degradado',
+  statusBad: 'Caído',
+  devinPending: 'Devin session API pendiente',
+  comingSoon: 'Próximamente',
+  loginTitle: 'OWNEX Workspace',
+  loginSubtitle: 'Centro operativo local',
+  loginButton: 'Entrar',
+  loginError: 'Credenciales inválidas',
+  items: 'ítems',
+} as const
+
+export type I18nKey = keyof typeof dict
+
+export const locale = ref<'es'>('es')
+
+export function t(key: I18nKey): string {
+  return dict[key] ?? key
+}
