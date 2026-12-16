@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -30,6 +31,7 @@ from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -39,7 +41,12 @@ INGESTION_VERSION = "income-lab-data-v1.0.0"
 MANIFEST_VERSION = "income-lab-manifest-v1.0.0"
 DEFAULT_FETCH_LIMIT = 1000
 MAX_FETCH_PAGES = 10_000
+MAX_RETRIES_429 = 3
+DEFAULT_RETRY_BACKOFF_SECONDS = 1.0
+MAX_RETRY_AFTER_SECONDS = 60.0
 HTTP_TIMEOUT_SECONDS = 30
+
+LogSink = Callable[[Mapping[str, Any]], None]
 
 INTERVAL_MS: dict[str, int] = {
     "1h": 3_600_000,
@@ -229,14 +236,93 @@ def content_hash(candles: Sequence[Candle]) -> str:
     return "sha256:" + hashlib.sha256(candles_to_jsonl(candles).encode("utf-8")).hexdigest()
 
 
+def _emit(log: LogSink | None, record: Mapping[str, Any]) -> None:
+    if log is not None:
+        log(dict(record))
+
+
+def _retry_after_seconds(exc: HTTPError) -> float | None:
+    raw = exc.headers.get("Retry-After") if exc.headers is not None else None
+    if raw is None:
+        return None
+    try:
+        parsed = float(str(raw).strip())
+    except ValueError:
+        return None
+    if parsed != parsed or parsed < 0:  # NaN or negative
+        return None
+    return min(parsed, MAX_RETRY_AFTER_SECONDS)
+
+
+def request_json(
+    url: str,
+    params: Mapping[str, Any],
+    *,
+    opener: Callable[..., Any] = urlopen,
+    sleep: Callable[[float], None] = time.sleep,
+    max_retries: int = MAX_RETRIES_429,
+    log: LogSink | None = None,
+) -> Any:
+    """GET a public JSON endpoint. Bounded retries on HTTP 429, stop on HTTP 418."""
+    ordered_params = {key: params[key] for key in sorted(params)}
+    query = urlencode(ordered_params)
+    full_url = f"{url}?{query}"
+    attempt = 0
+    while True:
+        attempt += 1
+        record: dict[str, Any] = {"url": url, "params": dict(ordered_params), "attempt": attempt}
+        try:
+            request = Request(full_url, headers={"User-Agent": "OWNEX-IncomeLab/1.0"}, method="GET")
+            with opener(request, timeout=HTTP_TIMEOUT_SECONDS) as response:  # noqa: S310 — fixed https URL constant
+                status = int(getattr(response, "status", 200))
+                payload = json.loads(response.read().decode("utf-8"))
+            record["status"] = status
+            record["rows"] = len(payload) if isinstance(payload, list) else None
+            _emit(log, record)
+            return payload
+        except HTTPError as exc:
+            status = int(exc.code)
+            retry_after = _retry_after_seconds(exc)
+            record["status"] = status
+            record["retry_after_seconds"] = retry_after
+            if status == 418:
+                record["error"] = "http_418_banned"
+                _emit(log, record)
+                raise DataLabError(f"provider banned the client (HTTP 418) for {url}; stop without retry") from exc
+            if status == 429 and attempt <= max_retries:
+                record["error"] = "http_429_rate_limited"
+                record["sleep_seconds"] = retry_after if retry_after is not None else DEFAULT_RETRY_BACKOFF_SECONDS
+                _emit(log, record)
+                sleep(retry_after if retry_after is not None else DEFAULT_RETRY_BACKOFF_SECONDS * attempt)
+                continue
+            record["error"] = f"http_{status}"
+            _emit(log, record)
+            raise DataLabError(f"provider error HTTP {status} for {url}") from exc
+        except (URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+            record["status"] = None
+            record["error"] = type(exc).__name__
+            _emit(log, record)
+            raise DataLabError(f"request failed for {url}: {type(exc).__name__}") from exc
+
+
 def _http_get_json(url: str, params: Mapping[str, Any]) -> Any:
-    query = urlencode({key: params[key] for key in sorted(params)})
-    request = Request(f"{url}?{query}", headers={"User-Agent": "OWNEX-IncomeLab/1.0"}, method="GET")
-    with urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:  # noqa: S310 — fixed https URL constant
-        return json.loads(response.read().decode("utf-8"))
+    return request_json(url, params)
 
 
 Fetcher = Callable[[str, Mapping[str, Any]], Any]
+
+
+def jsonl_log_sink(path: str | Path) -> LogSink:
+    """Return a log sink that appends one JSON object per line to ``path``."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    def sink(record: Mapping[str, Any]) -> None:
+        line = json.dumps(dict(record), sort_keys=True, separators=(",", ":"))
+        with target.open("a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+
+    return sink
 
 
 @dataclass(frozen=True)
@@ -254,6 +340,9 @@ def fetch_binance_spot_klines(
     fetcher: Fetcher | None = None,
     limit: int = DEFAULT_FETCH_LIMIT,
     max_pages: int = MAX_FETCH_PAGES,
+    max_retries: int = MAX_RETRIES_429,
+    sleep: Callable[[float], None] = time.sleep,
+    log: LogSink | None = None,
 ) -> KlinesFetch:
     """Read public klines in [start_ms, end_ms]. GET only, no credentials."""
     code = normalize_symbol(symbol)
@@ -264,7 +353,6 @@ def fetch_binance_spot_klines(
         raise DataLabError("end_ms must be greater than start_ms")
     if not (1 <= limit <= 1000):
         raise DataLabError("limit must be between 1 and 1000")
-    get_json = fetcher or _http_get_json
 
     pages: list[list[Any]] = []
     rows: list[list[Any]] = []
@@ -277,7 +365,14 @@ def fetch_binance_spot_klines(
             "endTime": end_ms,
             "limit": limit,
         }
-        page = get_json(BINANCE_SPOT_KLINES_URL, params)
+        if fetcher is None:
+            page = request_json(BINANCE_SPOT_KLINES_URL, params, sleep=sleep, max_retries=max_retries, log=log)
+        else:
+            page = fetcher(BINANCE_SPOT_KLINES_URL, params)
+            _emit(
+                log,
+                {"url": BINANCE_SPOT_KLINES_URL, "params": dict(params), "attempt": 1, "status": None, "rows": len(page) if isinstance(page, list) else None},
+            )
         if not isinstance(page, list):
             raise DataLabError(f"unexpected klines payload: {type(page).__name__}")
         pages.append(page)
@@ -311,7 +406,12 @@ def write_raw_pages(pages: Sequence[Sequence[Any]], *, symbol: str, interval: st
         if raw_path.read_bytes() != payload:
             raise DataLabError(f"raw file {raw_path} exists with different content")
         return digest
-    raw_path.write_bytes(payload)
+    tmp_path = raw_path.with_name(f".{raw_path.name}.{os.getpid()}.{time.time_ns()}.tmp")
+    try:
+        tmp_path.write_bytes(payload)
+        tmp_path.replace(raw_path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
     return digest
 
 
@@ -488,11 +588,25 @@ def write_dataset(
         storage_format="jsonl",
         ingestion_version=INGESTION_VERSION,
     )
-    folder.mkdir(parents=True, exist_ok=False)
-    (folder / "candles.jsonl").write_bytes(payload)
-    manifest_tmp = folder / "manifest.json.tmp"
-    manifest_tmp.write_text(json.dumps(manifest.to_dict(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    manifest_tmp.replace(folder / "manifest.json")
+    staging_root = root / "staging"
+    staging = staging_root / f"{dataset_id}.{os.getpid()}.{time.time_ns()}"
+    staging.mkdir(parents=True, exist_ok=False)
+    try:
+        (staging / "candles.jsonl").write_bytes(payload)
+        written = (staging / "candles.jsonl").read_bytes()
+        if "sha256:" + hashlib.sha256(written).hexdigest() != digest:
+            raise DataLabError("staged candles hash mismatch")
+        (staging / "manifest.json").write_text(json.dumps(manifest.to_dict(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            staging.rename(folder)
+        except OSError as exc:
+            raise DataLabError(f"could not publish dataset {dataset_id!r}: {exc}") from exc
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
     return manifest
 
 
@@ -507,18 +621,31 @@ def ingest_binance_spot_klines(
     now_ms: int | None = None,
     fetched_at_utc: str | None = None,
     limit: int = DEFAULT_FETCH_LIMIT,
+    max_pages: int = MAX_FETCH_PAGES,
+    max_retries: int = MAX_RETRIES_429,
+    sleep: Callable[[float], None] = time.sleep,
+    request_log: str | Path | None = None,
 ) -> DatasetManifest:
     """Fetch public closed candles, validate them and store an immutable dataset."""
+    code = normalize_symbol(symbol)
+    step = interval_ms(interval)
+    root = Path(data_dir) if data_dir is not None else default_data_dir()
+    log_path = (
+        Path(request_log) if request_log is not None else root / "logs" / BINANCE_SPOT_PROVIDER / code / interval / f"ingest-{int(time.time() * 1000)}.jsonl"
+    )
+    log = jsonl_log_sink(log_path)
     fetched = fetch_binance_spot_klines(
-        symbol=symbol,
+        symbol=code,
         interval=interval,
         start_ms=start_ms,
         end_ms=end_ms,
         fetcher=fetcher,
         limit=limit,
+        max_pages=max_pages,
+        max_retries=max_retries,
+        sleep=sleep,
+        log=log,
     )
-    code = normalize_symbol(symbol)
-    step = interval_ms(interval)
     now = int(time.time() * 1000) if now_ms is None else now_ms
     if isinstance(now, bool) or not isinstance(now, int):
         raise DataLabError("now_ms must be an integer")
@@ -546,13 +673,27 @@ def ingest_binance_spot_klines(
         raise DataQualityError(["incomplete_first_candle"])
 
     fetched_at = fetched_at_utc or datetime.now(UTC).replace(microsecond=0).isoformat()
-    raw_sha256 = write_raw_pages(fetched.pages, symbol=code, interval=interval, data_dir=data_dir)
-    return write_dataset(
+    raw_sha256 = write_raw_pages(fetched.pages, symbol=code, interval=interval, data_dir=root)
+    manifest = write_dataset(
         candles,
         symbol=code,
         interval=interval,
         fetched_at_utc=fetched_at,
         raw_sha256=raw_sha256,
         excluded_open_candles=excluded_open,
-        data_dir=data_dir,
+        data_dir=root,
     )
+    log(
+        {
+            "event": "ingest_complete",
+            "symbol": code,
+            "interval": interval,
+            "start_ms": start_ms,
+            "end_ms": end_ms,
+            "candle_count": manifest.candle_count,
+            "excluded_open_candles": manifest.excluded_open_candles,
+            "dataset_id": manifest.dataset_id,
+            "dataset_hash": manifest.dataset_hash,
+        }
+    )
+    return manifest

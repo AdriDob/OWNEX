@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 from dataclasses import replace
 from decimal import Decimal
+from email.message import Message
 from pathlib import Path
 from typing import Any
+from urllib.error import HTTPError
 
 import pytest
 
@@ -24,6 +28,7 @@ from core.quant.data_lab import (
     load_dataset,
     normalize_klines,
     normalize_symbol,
+    request_json,
     validate_candles,
     write_dataset,
     write_raw_pages,
@@ -196,7 +201,12 @@ def test_hash_is_deterministic_and_decimal_normalized() -> None:
     changed = _candles([_row(START, close="100.81"), _row(START + STEP)])
     assert content_hash(changed) != content_hash(candles)
 
-    pretty = _candles([_row(START, open_="100.5000", high="101.000", low="99.000", close="100.0000"), _row(START + STEP, open_="101.500", close="101.00", high="102.00", low="100.00")])
+    pretty = _candles(
+        [
+            _row(START, open_="100.5000", high="101.000", low="99.000", close="100.0000"),
+            _row(START + STEP, open_="101.500", close="101.00", high="102.00", low="100.00"),
+        ]
+    )
     assert content_hash(pretty) == content_hash(_candles(_rows(2)))
     assert json.loads(candles_to_jsonl(pretty).splitlines()[0])["open"] == "100.5"
 
@@ -427,3 +437,248 @@ def test_missing_dataset_and_corrupt_payload_errors(tmp_path: Path) -> None:
             end_ms=START + STEP,
             fetcher=FakeFetcher([["not-a-list"]]),
         )
+
+
+# ── F2.2 hardening: atomic publish, retries/logging (offline) ──────────────
+
+
+class _FakeResponse:
+    def __init__(self, payload: Any, status: int = 200) -> None:
+        self.status = status
+        self._body = json.dumps(payload).encode("utf-8")
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self) -> _FakeResponse:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+
+def _rate_limit_error(retry_after: str | None) -> HTTPError:
+    headers = Message()
+    if retry_after is not None:
+        headers["Retry-After"] = retry_after
+    return HTTPError(BINANCE_SPOT_KLINES_URL, 429, "Too Many Requests", headers, None)
+
+
+def test_http_429_respects_retry_after_and_succeeds() -> None:
+    responses: list[Any] = [_rate_limit_error("2.5"), _FakeResponse([[1]])]
+    calls: list[Any] = []
+    sleeps: list[float] = []
+    records: list[dict[str, Any]] = []
+
+    def opener(request: Any, timeout: int = 0) -> Any:
+        calls.append((request.full_url, timeout))
+        item = responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    payload = request_json(
+        BINANCE_SPOT_KLINES_URL,
+        {"symbol": "BTCUSDT", "interval": "1d"},
+        opener=opener,
+        sleep=sleeps.append,
+        log=records.append,
+    )
+    assert payload == [[1]]
+    assert sleeps == [2.5]
+    assert len(calls) == 2
+    assert records[0]["error"] == "http_429_rate_limited"
+    assert records[0]["retry_after_seconds"] == 2.5
+    assert records[1]["status"] == 200
+    assert records[1]["rows"] == 1
+
+
+def test_http_429_stops_after_bounded_retries() -> None:
+    sleeps: list[float] = []
+    attempts: list[int] = []
+
+    def opener(request: Any, timeout: int = 0) -> Any:
+        attempts.append(1)
+        raise _rate_limit_error("0")
+
+    with pytest.raises(DataLabError, match="HTTP 429"):
+        request_json(BINANCE_SPOT_KLINES_URL, {"symbol": "BTCUSDT"}, opener=opener, sleep=sleeps.append, max_retries=2)
+    assert len(attempts) == 3
+    assert sleeps == [0.0, 0.0]
+
+
+def test_http_418_stops_without_retry() -> None:
+    attempts: list[int] = []
+    sleeps: list[float] = []
+    records: list[dict[str, Any]] = []
+
+    def opener(request: Any, timeout: int = 0) -> Any:
+        attempts.append(1)
+        raise HTTPError(BINANCE_SPOT_KLINES_URL, 418, "I am a teapot", Message(), None)
+
+    with pytest.raises(DataLabError, match="HTTP 418"):
+        request_json(BINANCE_SPOT_KLINES_URL, {"symbol": "BTCUSDT"}, opener=opener, sleep=sleeps.append, log=records.append)
+    assert len(attempts) == 1
+    assert sleeps == []
+    assert records[-1]["error"] == "http_418_banned"
+
+
+def test_failed_publish_leaves_no_dataset_and_no_staging(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data_dir = _data_dir(tmp_path)
+    rows = _rows(2)
+
+    def fail_rename(self: Path, target: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "rename", fail_rename)
+    with pytest.raises(DataLabError, match="could not publish dataset"):
+        write_dataset(
+            _candles(rows),
+            symbol="BTCUSDT",
+            interval="1d",
+            fetched_at_utc=FETCHED_AT,
+            raw_sha256="sha256:abc",
+            data_dir=data_dir,
+        )
+    datasets_root = data_dir / "datasets"
+    assert not datasets_root.exists() or not any(datasets_root.iterdir())
+    staging_root = data_dir / "staging"
+    assert not staging_root.exists() or not any(staging_root.iterdir())
+
+
+def test_successful_publish_leaves_staging_clean_and_single_dataset(tmp_path: Path) -> None:
+    data_dir = _data_dir(tmp_path)
+    manifest = ingest_binance_spot_klines(
+        symbol="BTCUSDT",
+        interval="1d",
+        start_ms=START,
+        end_ms=START + 2 * STEP - 1,
+        data_dir=data_dir,
+        fetcher=FakeFetcher([_rows(2)]),
+        now_ms=NOW,
+        fetched_at_utc=FETCHED_AT,
+    )
+    datasets = list((data_dir / "datasets").iterdir())
+    assert [item.name for item in datasets] == [manifest.dataset_id]
+    staging_root = data_dir / "staging"
+    assert not staging_root.exists() or not any(staging_root.iterdir())
+    assert sorted(p.name for p in datasets[0].iterdir()) == ["candles.jsonl", "manifest.json"]
+
+
+def test_ingest_writes_request_log_with_params_and_outcome(tmp_path: Path) -> None:
+    data_dir = _data_dir(tmp_path)
+    log_path = tmp_path / "requests.jsonl"
+    manifest = ingest_binance_spot_klines(
+        symbol="BTCUSDT",
+        interval="1d",
+        start_ms=START,
+        end_ms=START + STEP - 1,
+        data_dir=data_dir,
+        fetcher=FakeFetcher([_rows(1)]),
+        now_ms=NOW,
+        fetched_at_utc=FETCHED_AT,
+        request_log=log_path,
+    )
+    records = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+    assert records[0]["url"] == BINANCE_SPOT_KLINES_URL
+    assert records[0]["params"]["symbol"] == "BTCUSDT"
+    assert records[0]["params"]["startTime"] == START
+    assert records[0]["params"]["endTime"] == START + STEP - 1
+    assert records[0]["rows"] == 1
+    assert records[-1]["event"] == "ingest_complete"
+    assert records[-1]["dataset_hash"] == manifest.dataset_hash
+    assert records[-1]["candle_count"] == 1
+    assert not (data_dir / "staging").exists() or not any((data_dir / "staging").iterdir())
+
+
+def test_default_request_log_location(tmp_path: Path) -> None:
+    data_dir = _data_dir(tmp_path)
+    ingest_binance_spot_klines(
+        symbol="ETHUSDT",
+        interval="4h",
+        start_ms=(START // interval_ms("4h")) * interval_ms("4h"),
+        end_ms=(START // interval_ms("4h")) * interval_ms("4h") + interval_ms("4h") - 1,
+        data_dir=data_dir,
+        fetcher=FakeFetcher([[_row((START // interval_ms("4h")) * interval_ms("4h"), step=interval_ms("4h"))]]),
+        now_ms=NOW,
+        fetched_at_utc=FETCHED_AT,
+    )
+    logs = list((data_dir / "logs" / "binance_spot_public" / "ETHUSDT" / "4h").glob("*.jsonl"))
+    assert len(logs) == 1
+    assert json.loads(logs[0].read_text(encoding="utf-8").splitlines()[-1])["event"] == "ingest_complete"
+
+
+# ── F2.2 live validation (public read-only Binance, opt-in) ────────────────
+
+LIVE_TEST_ENABLED = os.environ.get("OWNEX_INCOME_LAB_LIVE_TEST") == "1"
+LIVE_SYMBOLS = ("BTCUSDT", "ETHUSDT")
+LIVE_CANDLE_COUNT = 1500
+LIVE_PAGE_LIMIT = 1000
+
+
+def _live_data_dir() -> Path:
+    return Path(os.environ.get("OWNEX_INCOME_LAB_LIVE_DIR", "/tmp/ownex-income-lab-live"))
+
+
+def _last_closed_daily_window(count: int = LIVE_CANDLE_COUNT, now_ms: int | None = None) -> tuple[int, int]:
+    step = interval_ms("1d")
+    now = int(time.time() * 1000) if now_ms is None else now_ms
+    current_open = (now // step) * step
+    last_closed_open = current_open - step
+    start_open = last_closed_open - (count - 1) * step
+    return start_open, last_closed_open + step - 1
+
+
+@pytest.mark.skipif(not LIVE_TEST_ENABLED, reason="set OWNEX_INCOME_LAB_LIVE_TEST=1 to run public Binance read-only checks")
+@pytest.mark.parametrize("symbol", LIVE_SYMBOLS)
+def test_live_ingest_1500_daily_candles_is_reproducible(symbol: str) -> None:
+    data_dir = _live_data_dir()
+    start_ms, end_ms = _last_closed_daily_window()
+
+    first = ingest_binance_spot_klines(
+        symbol=symbol,
+        interval="1d",
+        start_ms=start_ms,
+        end_ms=end_ms,
+        data_dir=data_dir,
+        limit=LIVE_PAGE_LIMIT,
+        max_pages=4,
+    )
+    assert first.symbol == symbol
+    assert first.interval == "1d"
+    assert first.candle_count == LIVE_CANDLE_COUNT
+    assert first.coverage_start_ms == start_ms
+    assert first.coverage_end_ms == end_ms
+    assert first.excluded_open_candles == 0
+    assert first.validation_status == "PASSED"
+    assert first.raw_sha256.startswith("sha256:")
+
+    folder = dataset_path(data_dir, first.dataset_id)
+    candles_path = folder / "candles.jsonl"
+    manifest_path = folder / "manifest.json"
+    before = (candles_path.read_bytes(), candles_path.stat().st_mtime_ns, manifest_path.read_bytes(), manifest_path.stat().st_mtime_ns)
+
+    manifest, candles = load_dataset(first.dataset_id, data_dir)
+    assert manifest == first
+    assert len(candles) == LIVE_CANDLE_COUNT
+    assert len(validate_candles(candles, "1d")) == 0
+
+    second = ingest_binance_spot_klines(
+        symbol=symbol,
+        interval="1d",
+        start_ms=start_ms,
+        end_ms=end_ms,
+        data_dir=data_dir,
+        limit=LIVE_PAGE_LIMIT,
+        max_pages=4,
+    )
+    after = (candles_path.read_bytes(), candles_path.stat().st_mtime_ns, manifest_path.read_bytes(), manifest_path.stat().st_mtime_ns)
+    assert second == first
+    assert before == after
+
+    logs = sorted((data_dir / "logs" / "binance_spot_public" / symbol / "1d").glob("*.jsonl"))
+    assert logs
+    records = [json.loads(line) for line in logs[-1].read_text(encoding="utf-8").splitlines()]
+    requests = [record for record in records if record.get("attempt") == 1 and record.get("event") is None]
+    assert 2 <= len(requests) <= 4
+    assert all(record["status"] == 200 for record in requests)
