@@ -15,6 +15,8 @@ Full architecture docs already exist in `.ai/` (the project's source of truth). 
 | Debt | `.ai/TECHNICAL_DEBT.md`, `.ai/KNOWN_DEBT.md` |
 | Duplication audit | `.ai/OWNEX_DUPLICATION_CONSOLIDATION.md`, `.ai/OWNEX_GLOBAL_ARCHITECTURE_AUDIT.md` |
 | Canonical components | `docs/architecture/CANONICAL_COMPONENTS.md` |
+| Income Lab architecture | `docs/architecture/OWNEX_INCOME_LAB_SPEC.md` (proposed architecture; not implemented) |
+| Income Lab UX/UI | `docs/architecture/OWNEX_INCOME_LAB_UX_SPEC.md` (proposed frontend; not implemented) |
 | Quant research / Income Lab | `docs/architecture/OWNEX_INCOME_LAB_SPEC.md` (proposal; implementation not started) |
 | Multi-agent governance | `.agents/AGENT_REGISTRY.md`, `.agents/INTEGRATION_PROTOCOL.md` |
 
