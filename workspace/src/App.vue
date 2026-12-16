@@ -85,15 +85,78 @@ watch(chatOpen, (v) => {
   }
 })
 
-const navItems = [
-  { to: '/hoy', label: 'Hoy' },
-  { to: '/fuentes', label: 'Fuentes' },
-  { to: '/explorar', label: 'Explorar' },
-  { to: '/trabajo', label: 'Trabajo' },
-  { to: '/dinero', label: 'Dinero' },
-  { to: '/inversiones', label: 'Inversiones' },
-  { to: '/sistema', label: 'Sistema' },
+interface NavItem {
+  to: string
+  label: string
+  badge?: 'notifications' | 'remote'
+}
+
+interface NavGroup {
+  label: string
+  items: NavItem[]
+}
+
+const navGroups: NavGroup[] = [
+  { label: 'Hoy', items: [{ to: '/hoy', label: 'Hoy' }] },
+  {
+    label: 'Earn',
+    items: [
+      { to: '/fuentes', label: 'Fuentes' },
+      { to: '/oportunidades', label: 'Oportunidades' },
+      { to: '/trabajo', label: 'WorkBank' },
+      { to: '/entregas', label: 'Entregas' },
+      { to: '/ingresos', label: 'Ingresos' },
+    ],
+  },
+  {
+    label: 'Invest',
+    items: [
+      { to: '/inversiones', label: 'Overview' },
+      { to: '/inversiones/portfolio', label: 'Portfolio' },
+      { to: '/inversiones/conexiones', label: 'Conexiones' },
+    ],
+  },
+  {
+    label: 'Manage',
+    items: [
+      { to: '/manage/ledger', label: 'Ledger' },
+      { to: '/manage/presupuesto', label: 'Presupuesto' },
+      { to: '/manage/automatizaciones', label: 'Automatizaciones' },
+    ],
+  },
+  { label: 'Agentes', items: [{ to: '/agentes', label: 'Agentes' }] },
+  {
+    label: 'Sistema',
+    items: [
+      { to: '/sistema', label: 'Panel' },
+      { to: '/sistema/servicios', label: 'Servicios' },
+      { to: '/sistema/logs', label: 'Logs' },
+      { to: '/sistema/notificaciones', label: 'Notificaciones', badge: 'notifications' },
+      { to: '/sistema/remoto', label: 'Remoto', badge: 'remote' },
+    ],
+  },
 ]
+
+const collapsedGroups = ref<Set<string>>(
+  new Set(JSON.parse(localStorage.getItem('ownex-workspace-nav-collapsed') ?? '[]') as string[]),
+)
+
+function toggleGroup(label: string) {
+  if (collapsedGroups.value.has(label)) collapsedGroups.value.delete(label)
+  else collapsedGroups.value.add(label)
+  try {
+    localStorage.setItem(
+      'ownex-workspace-nav-collapsed',
+      JSON.stringify([...collapsedGroups.value]),
+    )
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+function isActive(to: string): boolean {
+  return route.path === to || route.path.startsWith(to + '/')
+}
 
 const healthBadge = computed(() => {
   if (healthError.value || !health.value) return { text: 'OFFLINE', cls: 'bg-destructive/20 text-destructive' }
@@ -189,38 +252,58 @@ onMounted(() => {
         class="flex shrink-0 flex-col gap-1 border-r border-border bg-surface p-2"
         :style="{ width: `${navWidth}px` }"
       >
-        <RouterLink
-          v-for="item in navItems"
-          :key="item.to"
-          :to="item.to"
-          class="rounded px-3 py-2 text-sm transition-colors"
-          :class="
-            route.path === item.to || route.path.startsWith(item.to + '/')
-              ? 'bg-primary/20 text-foreground'
-              : 'text-muted-foreground hover:bg-surface-hover hover:text-foreground'
-          "
-        >
-          {{ item.label }}
-          <span
-            v-if="item.to === '/sistema' && (pendingRemoteCommands > 0 || unreadNotifications > 0)"
-            class="ml-auto flex items-center gap-1"
+        <template v-for="group in navGroups" :key="group.label">
+          <button
+            v-if="group.items.length > 1"
+            class="flex items-center justify-between rounded px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
+            @click="toggleGroup(group.label)"
           >
-            <span
-              v-if="pendingRemoteCommands > 0"
-              class="rounded-full bg-warning px-1.5 text-xs text-warning-foreground"
-              title="Comandos remotos pendientes de aprobación"
+            {{ group.label }}
+            <span class="text-[10px]">{{ collapsedGroups.has(group.label) ? '▸' : '▾' }}</span>
+          </button>
+          <template v-else>
+            <RouterLink
+              :to="group.items[0].to"
+              class="rounded px-3 py-2 text-sm transition-colors"
+              :class="
+                isActive(group.items[0].to)
+                  ? 'bg-primary/20 text-foreground'
+                  : 'text-muted-foreground hover:bg-surface-hover hover:text-foreground'
+              "
             >
-              {{ pendingRemoteCommands > 99 ? '99+' : pendingRemoteCommands }}
-            </span>
-            <span
-              v-if="unreadNotifications > 0"
-              class="rounded-full bg-primary px-1.5 text-xs text-primary-foreground"
-              title="Notificaciones sin leer"
+              {{ group.items[0].label }}
+            </RouterLink>
+          </template>
+          <template v-if="group.items.length > 1 && !collapsedGroups.has(group.label)">
+            <RouterLink
+              v-for="item in group.items"
+              :key="item.to"
+              :to="item.to"
+              class="rounded py-1.5 pl-6 pr-3 text-sm transition-colors"
+              :class="
+                isActive(item.to)
+                  ? 'bg-primary/20 text-foreground'
+                  : 'text-muted-foreground hover:bg-surface-hover hover:text-foreground'
+              "
             >
-              {{ unreadNotifications > 99 ? '99+' : unreadNotifications }}
-            </span>
-          </span>
-        </RouterLink>
+              {{ item.label }}
+              <span
+                v-if="item.badge === 'remote' && pendingRemoteCommands > 0"
+                class="ml-auto rounded-full bg-warning px-1.5 text-xs text-warning-foreground"
+                title="Comandos remotos pendientes de aprobación"
+              >
+                {{ pendingRemoteCommands > 99 ? '99+' : pendingRemoteCommands }}
+              </span>
+              <span
+                v-if="item.badge === 'notifications' && unreadNotifications > 0"
+                class="ml-auto rounded-full bg-primary px-1.5 text-xs text-primary-foreground"
+                title="Notificaciones sin leer"
+              >
+                {{ unreadNotifications > 99 ? '99+' : unreadNotifications }}
+              </span>
+            </RouterLink>
+          </template>
+        </template>
       </nav>
       <div
         class="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-primary/40"

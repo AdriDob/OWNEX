@@ -28,17 +28,22 @@ const go = (path: string) => () => {
 const NAV_COMMANDS: Command[] = [
   { id: 'nav-hoy', label: 'Ir a Hoy', hint: '/hoy', run: go('/hoy') },
   { id: 'nav-fuentes', label: 'Ir a Fuentes', hint: '/fuentes', run: go('/fuentes') },
-  { id: 'nav-explorar', label: 'Ir a Explorar', hint: '/explorar', run: go('/explorar') },
-  { id: 'nav-trabajo', label: 'Ir a Trabajo', hint: '/trabajo', run: go('/trabajo') },
-  { id: 'nav-dinero', label: 'Ir a Dinero', hint: '/dinero', run: go('/dinero') },
-  { id: 'nav-dinero-gestion', label: 'Ir a Gestión financiera', hint: '/dinero/gestion', run: go('/dinero/gestion') },
-  { id: 'nav-inversiones', label: 'Ir a Inversiones', hint: '/inversiones', run: go('/inversiones') },
+  { id: 'nav-oport', label: 'Ir a Oportunidades', hint: '/oportunidades', run: go('/oportunidades') },
+  { id: 'nav-trabajo', label: 'Ir a WorkBank', hint: '/trabajo', run: go('/trabajo') },
+  { id: 'nav-entregas', label: 'Ir a Entregas', hint: '/entregas', run: go('/entregas') },
+  { id: 'nav-ingresos', label: 'Ir a Ingresos', hint: '/ingresos', run: go('/ingresos') },
+  { id: 'nav-inv', label: 'Ir a Inversiones', hint: '/inversiones', run: go('/inversiones') },
+  { id: 'nav-inv-port', label: 'Ir a Portfolio', hint: '/inversiones/portfolio', run: go('/inversiones/portfolio') },
+  { id: 'nav-inv-conn', label: 'Ir a Conexiones', hint: '/inversiones/conexiones', run: go('/inversiones/conexiones') },
+  { id: 'nav-ledger', label: 'Ir a Ledger', hint: '/manage/ledger', run: go('/manage/ledger') },
+  { id: 'nav-presup', label: 'Ir a Presupuesto', hint: '/manage/presupuesto', run: go('/manage/presupuesto') },
+  { id: 'nav-aut', label: 'Ir a Automatizaciones', hint: '/manage/automatizaciones', run: go('/manage/automatizaciones') },
+  { id: 'nav-agentes', label: 'Ir a Agentes', hint: '/agentes', run: go('/agentes') },
   { id: 'nav-sistema', label: 'Ir a Sistema', hint: '/sistema', run: go('/sistema') },
-  { id: 'nav-agentes', label: 'Ir a Agentes / Devin', hint: '/sistema/agentes', run: go('/sistema/agentes') },
-  { id: 'nav-remoto', label: 'Ir a Control remoto', hint: '/sistema/remoto', run: go('/sistema/remoto') },
-  { id: 'nav-audit', label: 'Ir a Auditoría', hint: '/sistema/auditoria', run: go('/sistema/auditoria') },
+  { id: 'nav-servicios', label: 'Ir a Servicios', hint: '/sistema/servicios', run: go('/sistema/servicios') },
+  { id: 'nav-logs', label: 'Ir a Logs', hint: '/sistema/logs', run: go('/sistema/logs') },
   { id: 'nav-notif', label: 'Ir a Notificaciones', hint: '/sistema/notificaciones', run: go('/sistema/notificaciones') },
-  { id: 'nav-config', label: 'Ir a Configuración', hint: '/sistema/configuracion', run: go('/sistema/configuracion') },
+  { id: 'nav-remoto', label: 'Ir a Control remoto', hint: '/sistema/remoto', run: go('/sistema/remoto') },
 ]
 
 const ACTION_COMMANDS: Command[] = [
@@ -77,7 +82,7 @@ const oppCommands = computed<Command[]>(() =>
       label: o.title ?? o.id ?? 'Oportunidad',
       hint: `oportunidad · ${o.source ?? ''}`,
       run: () => {
-        go('/explorar')()
+        go('/oportunidades')()
       },
     })),
 )

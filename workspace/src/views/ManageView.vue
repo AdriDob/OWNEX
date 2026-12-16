@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 
 import { api } from '@/lib/api'
 
@@ -30,7 +30,11 @@ interface ManageSummary {
   errors?: string[]
 }
 
-const tab = ref<'resumen' | 'transacciones' | 'presupuestos'>('resumen')
+type ManageTab = 'resumen' | 'transacciones' | 'presupuestos'
+
+const props = defineProps<{ fixedTab?: ManageTab }>()
+
+const tab = ref<ManageTab>(props.fixedTab ?? 'resumen')
 const summary = ref<ManageSummary | null>(null)
 const transactions = ref<Transaction[]>([])
 const budgets = ref<Budget[]>([])
@@ -67,28 +71,40 @@ async function loadTransactions() {
   }
 }
 
-function selectTab(t: typeof tab.value) {
+function selectTab(t: ManageTab) {
   tab.value = t
   if (t === 'resumen' && !summary.value) void loadSummary()
   if (t === 'transacciones' && !transactions.value.length) void loadTransactions()
   if (t === 'presupuestos' && !budgets.value.length) void loadSummary()
 }
 
-onMounted(() => void loadSummary())
+watch(
+  () => props.fixedTab,
+  (t) => {
+    if (t && t !== tab.value) selectTab(t)
+  },
+)
+
+onMounted(() => selectTab(tab.value))
 </script>
 
 <template>
   <div class="space-y-4">
     <div class="flex items-center gap-2">
-      <button
-        v-for="t in (['resumen', 'transacciones', 'presupuestos'] as const)"
-        :key="t"
-        class="rounded px-3 py-1.5 text-sm capitalize transition-colors"
-        :class="tab === t ? 'bg-primary/20 text-foreground' : 'text-muted-foreground hover:bg-surface-hover'"
-        @click="selectTab(t)"
-      >
-        {{ t === 'resumen' ? 'Resumen' : t === 'transacciones' ? 'Transacciones' : 'Presupuestos' }}
-      </button>
+      <template v-if="!fixedTab">
+        <button
+          v-for="t in (['resumen', 'transacciones', 'presupuestos'] as const)"
+          :key="t"
+          class="rounded px-3 py-1.5 text-sm capitalize transition-colors"
+          :class="tab === t ? 'bg-primary/20 text-foreground' : 'text-muted-foreground hover:bg-surface-hover'"
+          @click="selectTab(t)"
+        >
+          {{ t === 'resumen' ? 'Resumen' : t === 'transacciones' ? 'Transacciones' : 'Presupuestos' }}
+        </button>
+      </template>
+      <span v-else class="text-sm font-semibold text-muted-foreground">
+        {{ fixedTab === 'resumen' ? 'Resumen' : fixedTab === 'transacciones' ? 'Ledger' : 'Presupuesto' }}
+      </span>
       <span v-if="loading" class="ml-auto text-xs text-muted-foreground">Cargando…</span>
     </div>
 

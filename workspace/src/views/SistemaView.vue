@@ -3,9 +3,14 @@ import { RouterLink } from 'vue-router'
 
 const sections = [
   {
-    to: '/sistema/agentes',
+    to: '/agentes',
     title: 'Agentes',
     desc: 'Estado de agentes, sesiones Devin y ejecución de tareas',
+  },
+  {
+    to: '/manage/automatizaciones',
+    title: 'Automatizaciones',
+    desc: 'Jobs de autopilots: estado, rewards y control de procesos',
   },
   {
     to: '/sistema/remoto',
@@ -13,9 +18,9 @@ const sections = [
     desc: 'Dispositivos emparejados, comandos pendientes y aprobaciones',
   },
   {
-    to: '/sistema/auditoria',
-    title: 'Auditoría',
-    desc: 'Log de acciones y eventos del sistema',
+    to: '/sistema/logs',
+    title: 'Logs',
+    desc: 'Auditoría de acciones y eventos del sistema',
   },
   {
     to: '/sistema/notificaciones',
@@ -23,14 +28,9 @@ const sections = [
     desc: 'Bandeja de alertas, pagos y eventos internos',
   },
   {
-    to: '/dinero/gestion',
-    title: 'Gestión financiera',
-    desc: 'Capital, presupuestos y transacciones',
-  },
-  {
-    to: '/sistema/configuracion',
-    title: 'Configuración',
-    desc: 'Servicios, integraciones y estado del sistema',
+    to: '/sistema/servicios',
+    title: 'Servicios',
+    desc: 'Estado de servicios, integraciones y configuración',
   },
 ]
 </script>

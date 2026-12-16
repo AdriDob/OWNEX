@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 
 import { api } from '@/lib/api'
 
@@ -42,7 +42,11 @@ interface Portfolio {
   errors?: string[]
 }
 
-const tab = ref<'cuentas' | 'portfolio'>('cuentas')
+type InvestTab = 'cuentas' | 'portfolio'
+
+const props = defineProps<{ fixedTab?: InvestTab }>()
+
+const tab = ref<InvestTab>(props.fixedTab ?? 'cuentas')
 const summary = ref<InvestSummary | null>(null)
 const portfolio = ref<Portfolio | null>(null)
 const loading = ref(false)
@@ -60,11 +64,18 @@ async function loadPortfolio() {
   }
 }
 
-function selectTab(t: typeof tab.value) {
+function selectTab(t: InvestTab) {
   tab.value = t
   if (t === 'cuentas' && !summary.value) void loadSummary()
   if (t === 'portfolio' && !portfolio.value) void loadPortfolio()
 }
+
+watch(
+  () => props.fixedTab,
+  (t) => {
+    if (t && t !== tab.value) selectTab(t)
+  },
+)
 
 async function loadSummary() {
   loading.value = true
@@ -78,21 +89,26 @@ async function loadSummary() {
   }
 }
 
-onMounted(() => void loadSummary())
+onMounted(() => selectTab(tab.value))
 </script>
 
 <template>
   <div class="space-y-4">
     <div class="flex items-center gap-2">
-      <button
-        v-for="t in (['cuentas', 'portfolio'] as const)"
-        :key="t"
-        class="rounded px-3 py-1.5 text-sm capitalize transition-colors"
-        :class="tab === t ? 'bg-primary/20 text-foreground' : 'text-muted-foreground hover:bg-surface-hover'"
-        @click="selectTab(t)"
-      >
-        {{ t === 'cuentas' ? 'Cuentas' : 'Portfolio' }}
-      </button>
+      <template v-if="!fixedTab">
+        <button
+          v-for="t in (['cuentas', 'portfolio'] as const)"
+          :key="t"
+          class="rounded px-3 py-1.5 text-sm capitalize transition-colors"
+          :class="tab === t ? 'bg-primary/20 text-foreground' : 'text-muted-foreground hover:bg-surface-hover'"
+          @click="selectTab(t)"
+        >
+          {{ t === 'cuentas' ? 'Cuentas' : 'Portfolio' }}
+        </button>
+      </template>
+      <span v-else class="text-sm font-semibold text-muted-foreground">
+        {{ fixedTab === 'cuentas' ? 'Cuentas' : 'Portfolio' }}
+      </span>
       <span v-if="loading" class="ml-auto text-xs text-muted-foreground">Cargando…</span>
     </div>
 

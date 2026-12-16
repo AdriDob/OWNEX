@@ -3,7 +3,10 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import AgentsView from '@/views/AgentsView.vue'
 import AuditView from '@/views/AuditView.vue'
+import AutomatizacionesView from '@/views/AutomatizacionesView.vue'
+import ConexionesView from '@/views/ConexionesView.vue'
 import EarnView from '@/views/EarnView.vue'
+import EntregasView from '@/views/EntregasView.vue'
 import InvestView from '@/views/InvestView.vue'
 import ManageView from '@/views/ManageView.vue'
 import MissionControlView from '@/views/MissionControlView.vue'
@@ -16,53 +19,64 @@ export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     { path: '/', redirect: '/hoy' },
+
+    // HOY
     { path: '/hoy', name: 'hoy', component: MissionControlView },
+
+    // EARN
+    { path: '/fuentes', name: 'fuentes', component: EarnView, props: { fixedTab: 'sources' } },
+    { path: '/oportunidades', name: 'oportunidades', component: EarnView, props: { fixedTab: 'explore' } },
+    { path: '/trabajo', name: 'trabajo', component: EarnView, props: { fixedTab: 'workbank' } },
+    { path: '/entregas', name: 'entregas', component: EntregasView },
+    { path: '/ingresos', name: 'ingresos', component: EarnView, props: { fixedTab: 'income' } },
+
+    // INVEST
+    { path: '/inversiones', name: 'inversiones', component: InvestView, props: { fixedTab: 'cuentas' } },
     {
-      path: '/fuentes',
-      name: 'fuentes',
-      component: EarnView,
-      props: { fixedTab: 'sources' },
+      path: '/inversiones/portfolio',
+      name: 'inversiones-portfolio',
+      component: InvestView,
+      props: { fixedTab: 'portfolio' },
     },
+    { path: '/inversiones/conexiones', name: 'inversiones-conexiones', component: ConexionesView },
+
+    // MANAGE
+    { path: '/manage', redirect: '/manage/ledger' },
+    { path: '/manage/resumen', name: 'manage-resumen', component: ManageView, props: { fixedTab: 'resumen' } },
+    { path: '/manage/ledger', name: 'manage-ledger', component: ManageView, props: { fixedTab: 'transacciones' } },
     {
-      path: '/explorar',
-      name: 'explorar',
-      component: EarnView,
-      props: { fixedTab: 'explore' },
+      path: '/manage/presupuesto',
+      name: 'manage-presupuesto',
+      component: ManageView,
+      props: { fixedTab: 'presupuestos' },
     },
-    {
-      path: '/trabajo',
-      name: 'trabajo',
-      component: EarnView,
-      props: { fixedTab: 'workbank' },
-    },
-    {
-      path: '/dinero',
-      name: 'dinero',
-      component: EarnView,
-      props: { fixedTab: 'income' },
-    },
-    { path: '/dinero/gestion', name: 'dinero-gestion', component: ManageView },
-    { path: '/inversiones', name: 'inversiones', component: InvestView },
+    { path: '/manage/automatizaciones', name: 'manage-automatizaciones', component: AutomatizacionesView },
+
+    // AGENTES
+    { path: '/agentes', name: 'agentes', component: AgentsView },
+
+    // SISTEMA
     { path: '/sistema', name: 'sistema', component: SistemaView },
-    { path: '/sistema/agentes', name: 'sistema-agentes', component: AgentsView },
+    { path: '/sistema/servicios', name: 'sistema-servicios', component: SystemView },
+    { path: '/sistema/logs', name: 'sistema-logs', component: AuditView },
+    { path: '/sistema/notificaciones', name: 'sistema-notificaciones', component: NotificationsView },
     { path: '/sistema/remoto', name: 'sistema-remoto', component: RemoteView },
-    { path: '/sistema/auditoria', name: 'sistema-auditoria', component: AuditView },
-    {
-      path: '/sistema/notificaciones',
-      name: 'sistema-notificaciones',
-      component: NotificationsView,
-    },
-    { path: '/sistema/configuracion', name: 'sistema-config', component: SystemView },
+
     // Legacy redirects
     { path: '/mission-control', redirect: '/hoy' },
-    { path: '/earn', redirect: '/explorar' },
+    { path: '/earn', redirect: '/oportunidades' },
+    { path: '/explorar', redirect: '/oportunidades' },
+    { path: '/dinero', redirect: '/ingresos' },
+    { path: '/dinero/gestion', redirect: '/manage/ledger' },
     { path: '/invest', redirect: '/inversiones' },
-    { path: '/manage', redirect: '/dinero/gestion' },
-    { path: '/agents', redirect: '/sistema/agentes' },
+    { path: '/agents', redirect: '/agentes' },
+    { path: '/sistema/agentes', redirect: '/agentes' },
+    { path: '/sistema/auditoria', redirect: '/sistema/logs' },
+    { path: '/sistema/configuracion', redirect: '/sistema/servicios' },
     { path: '/remote', redirect: '/sistema/remoto' },
-    { path: '/audit', redirect: '/sistema/auditoria' },
+    { path: '/audit', redirect: '/sistema/logs' },
     { path: '/notifications', redirect: '/sistema/notificaciones' },
-    { path: '/system', redirect: '/sistema/configuracion' },
+    { path: '/system', redirect: '/sistema/servicios' },
     { path: '/:pathMatch(.*)*', redirect: '/hoy' },
   ],
 })

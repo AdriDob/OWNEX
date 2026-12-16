@@ -546,6 +546,105 @@ def earn_income() -> dict[str, Any]:
     return out
 
 
+# Delivery lifecycle states — workbank items in these states are "deliveries"
+# the user must inspect/act on, grouped by pipeline stage.
+_DELIVERY_STATES = {
+    "preparing",
+    "ready_to_apply",
+    "ready_to_deliver",
+    "needs_access",
+    "delivered",
+    "unpaid_evidence",
+    "expired",
+    "blocked",
+    "needs_revalidation",
+}
+
+_PIPELINE_ACTIVE_STATES = {"executing", "waiting_human", "submitted", "verification"}
+
+
+@router.get("/earn/deliveries")
+def earn_deliveries() -> dict[str, Any]:
+    """Delivery lifecycle view: workbank items + payment pipeline entries.
+
+    Separates stages honestly — nothing here claims an external submission
+    happened without the corresponding backend state.
+    """
+    out: dict[str, Any] = {"generated_at": datetime.now(UTC).isoformat()}
+    errors: list[str] = []
+
+    try:
+        from cores.direct_work_engine.workbank import get_workbank
+
+        bank = get_workbank()
+        items = [i for i in bank.to_dict().get("items", []) if str(i.get("status", "")) in _DELIVERY_STATES]
+        out["workbank_items"] = [
+            {
+                "id": i.get("id"),
+                "title": i.get("title"),
+                "platform": i.get("platform"),
+                "status": i.get("status"),
+                "reward": i.get("reward"),
+                "currency": i.get("currency"),
+                "deliverables": i.get("deliverables") or [],
+                "submission_url": i.get("submission_url"),
+                "url": i.get("url"),
+                "updated_at": i.get("updated_at"),
+            }
+            for i in items
+        ]
+        try:
+            ready = bank.best_ready(limit=50)
+            out["ready_to_deliver"] = [
+                {
+                    "id": i.id,
+                    "title": i.title,
+                    "platform": i.platform,
+                    "reward": i.reward,
+                    "deliverables": i.deliverables,
+                    "url": i.url,
+                }
+                for i in ready
+            ]
+        except Exception as exc:
+            _err(errors, "deliver_pending", exc)
+    except Exception as exc:
+        _err(errors, "workbank", exc)
+
+    try:
+        from cores.direct_work_engine.payment_pipeline import PaymentPipelineStore
+
+        store = PaymentPipelineStore()
+        out["pipeline"] = [
+            {
+                "item_id": p.item_id,
+                "source": p.source,
+                "state": p.state,
+                "payload": p.payload,
+                "updated_at": getattr(p, "updated_at", None),
+            }
+            for p in store.get_all()
+            if p.state in _PIPELINE_ACTIVE_STATES or p.state in {"paid", "rejected"}
+        ]
+    except Exception as exc:
+        _err(errors, "payment_pipeline", exc)
+
+    out["errors"] = errors
+    return out
+
+
+@router.get("/earn/pipeline")
+def earn_pipeline() -> dict[str, Any]:
+    """Unified payment pipeline analytics (states, sources, conversion)."""
+    try:
+        from cores.direct_work_engine.payment_pipeline import get_pipeline_analytics
+
+        return {"generated_at": datetime.now(UTC).isoformat(), **get_pipeline_analytics()}
+    except Exception as exc:
+        logger.warning("[WORKSPACE] earn pipeline failed: %s", exc)
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
 # ── Guided Earning (WorkBank execution) ─────────────────────────────
 
 
