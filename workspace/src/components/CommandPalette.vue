@@ -26,15 +26,19 @@ const go = (path: string) => () => {
 }
 
 const NAV_COMMANDS: Command[] = [
-  { id: 'nav-mc', label: 'Ir a Mission Control', hint: '/mission-control', run: go('/mission-control') },
-  { id: 'nav-earn', label: 'Ir a Earn', hint: '/earn', run: go('/earn') },
-  { id: 'nav-invest', label: 'Ir a Invest', hint: '/invest', run: go('/invest') },
-  { id: 'nav-manage', label: 'Ir a Manage', hint: '/manage', run: go('/manage') },
-  { id: 'nav-agents', label: 'Ir a Agents / Devin', hint: '/agents', run: go('/agents') },
-  { id: 'nav-remote', label: 'Ir a Remoto', hint: '/remote', run: go('/remote') },
-  { id: 'nav-audit', label: 'Ir a Auditoría', hint: '/audit', run: go('/audit') },
-  { id: 'nav-notif', label: 'Ir a Notificaciones', hint: '/notifications', run: go('/notifications') },
-  { id: 'nav-system', label: 'Ir a Sistema', hint: '/system', run: go('/system') },
+  { id: 'nav-hoy', label: 'Ir a Hoy', hint: '/hoy', run: go('/hoy') },
+  { id: 'nav-fuentes', label: 'Ir a Fuentes', hint: '/fuentes', run: go('/fuentes') },
+  { id: 'nav-explorar', label: 'Ir a Explorar', hint: '/explorar', run: go('/explorar') },
+  { id: 'nav-trabajo', label: 'Ir a Trabajo', hint: '/trabajo', run: go('/trabajo') },
+  { id: 'nav-dinero', label: 'Ir a Dinero', hint: '/dinero', run: go('/dinero') },
+  { id: 'nav-dinero-gestion', label: 'Ir a Gestión financiera', hint: '/dinero/gestion', run: go('/dinero/gestion') },
+  { id: 'nav-inversiones', label: 'Ir a Inversiones', hint: '/inversiones', run: go('/inversiones') },
+  { id: 'nav-sistema', label: 'Ir a Sistema', hint: '/sistema', run: go('/sistema') },
+  { id: 'nav-agentes', label: 'Ir a Agentes / Devin', hint: '/sistema/agentes', run: go('/sistema/agentes') },
+  { id: 'nav-remoto', label: 'Ir a Control remoto', hint: '/sistema/remoto', run: go('/sistema/remoto') },
+  { id: 'nav-audit', label: 'Ir a Auditoría', hint: '/sistema/auditoria', run: go('/sistema/auditoria') },
+  { id: 'nav-notif', label: 'Ir a Notificaciones', hint: '/sistema/notificaciones', run: go('/sistema/notificaciones') },
+  { id: 'nav-config', label: 'Ir a Configuración', hint: '/sistema/configuracion', run: go('/sistema/configuracion') },
 ]
 
 const ACTION_COMMANDS: Command[] = [
@@ -73,7 +77,7 @@ const oppCommands = computed<Command[]>(() =>
       label: o.title ?? o.id ?? 'Oportunidad',
       hint: `oportunidad · ${o.source ?? ''}`,
       run: () => {
-        go('/earn')()
+        go('/explorar')()
       },
     })),
 )

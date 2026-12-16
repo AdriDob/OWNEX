@@ -86,15 +86,13 @@ watch(chatOpen, (v) => {
 })
 
 const navItems = [
-  { to: '/mission-control', label: 'Mission Control' },
-  { to: '/earn', label: 'Earn' },
-  { to: '/invest', label: 'Invest' },
-  { to: '/manage', label: 'Manage' },
-  { to: '/agents', label: 'Agents' },
-  { to: '/remote', label: 'Remoto' },
-  { to: '/audit', label: 'Auditoría' },
-  { to: '/notifications', label: 'Notificaciones' },
-  { to: '/system', label: 'Sistema' },
+  { to: '/hoy', label: 'Hoy' },
+  { to: '/fuentes', label: 'Fuentes' },
+  { to: '/explorar', label: 'Explorar' },
+  { to: '/trabajo', label: 'Trabajo' },
+  { to: '/dinero', label: 'Dinero' },
+  { to: '/inversiones', label: 'Inversiones' },
+  { to: '/sistema', label: 'Sistema' },
 ]
 
 const healthBadge = computed(() => {
@@ -197,24 +195,30 @@ onMounted(() => {
           :to="item.to"
           class="rounded px-3 py-2 text-sm transition-colors"
           :class="
-            route.path === item.to
+            route.path === item.to || route.path.startsWith(item.to + '/')
               ? 'bg-primary/20 text-foreground'
               : 'text-muted-foreground hover:bg-surface-hover hover:text-foreground'
           "
         >
           {{ item.label }}
           <span
-            v-if="item.to === '/remote' && pendingRemoteCommands > 0"
-            class="ml-auto rounded-full bg-warning px-1.5 text-xs text-warning-foreground"
-            title="Comandos remotos pendientes de aprobación"
+            v-if="item.to === '/sistema' && (pendingRemoteCommands > 0 || unreadNotifications > 0)"
+            class="ml-auto flex items-center gap-1"
           >
-            {{ pendingRemoteCommands > 99 ? '99+' : pendingRemoteCommands }}
-          </span>
-          <span
-            v-if="item.to === '/notifications' && unreadNotifications > 0"
-            class="ml-auto rounded-full bg-primary px-1.5 text-xs text-primary-foreground"
-          >
-            {{ unreadNotifications > 99 ? '99+' : unreadNotifications }}
+            <span
+              v-if="pendingRemoteCommands > 0"
+              class="rounded-full bg-warning px-1.5 text-xs text-warning-foreground"
+              title="Comandos remotos pendientes de aprobación"
+            >
+              {{ pendingRemoteCommands > 99 ? '99+' : pendingRemoteCommands }}
+            </span>
+            <span
+              v-if="unreadNotifications > 0"
+              class="rounded-full bg-primary px-1.5 text-xs text-primary-foreground"
+              title="Notificaciones sin leer"
+            >
+              {{ unreadNotifications > 99 ? '99+' : unreadNotifications }}
+            </span>
           </span>
         </RouterLink>
       </nav>

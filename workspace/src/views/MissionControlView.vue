@@ -124,7 +124,7 @@ onMounted(() => {
   <div class="space-y-6">
     <div class="flex items-center justify-between">
       <div>
-        <h2 class="text-lg font-semibold">Mission Control</h2>
+        <h2 class="text-lg font-semibold">Hoy</h2>
         <p class="text-xs text-muted-foreground">
           ¿OWNEX funciona? ¿Qué está pasando? Actualizado: {{ lastUpdate ?? '—' }}
         </p>

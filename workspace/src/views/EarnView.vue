@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
 import GuidePanel from '@/components/GuidePanel.vue'
 import { api } from '@/lib/api'
@@ -91,7 +91,11 @@ interface IncomeLedger {
   errors?: string[]
 }
 
-const tab = ref<'explore' | 'workbank' | 'sources' | 'income'>('explore')
+type EarnTab = 'explore' | 'workbank' | 'sources' | 'income'
+
+const props = defineProps<{ fixedTab?: EarnTab }>()
+
+const tab = ref<EarnTab>(props.fixedTab ?? 'explore')
 const sources = ref<EarnSource[]>([])
 const workbank = ref<Workbank | null>(null)
 const opportunities = ref<Opportunity[]>([])
@@ -300,28 +304,50 @@ const filteredOpportunities = computed(() =>
     : opportunities.value,
 )
 
-function selectTab(t: typeof tab.value) {
+function selectTab(t: EarnTab) {
   tab.value = t
   if (t === 'explore') void loadExplore()
   if (t === 'workbank') void loadWorkbank()
   if (t === 'income') void loadIncome()
 }
 
-onMounted(() => void loadExplore())
+function loadForTab(t: EarnTab) {
+  if (t === 'explore') void loadExplore()
+  if (t === 'workbank') void loadWorkbank()
+  if (t === 'sources') void loadExplore() // sources tab reuses explore's source list
+  if (t === 'income') void loadIncome()
+}
+
+watch(
+  () => props.fixedTab,
+  (t) => {
+    if (t && t !== tab.value) {
+      tab.value = t
+      loadForTab(t)
+    }
+  },
+)
+
+onMounted(() => loadForTab(tab.value))
 </script>
 
 <template>
   <div class="space-y-4">
     <div class="flex items-center gap-2">
-      <button
-        v-for="t in (['explore', 'workbank', 'sources', 'income'] as const)"
-        :key="t"
-        class="rounded px-3 py-1.5 text-sm capitalize transition-colors"
-        :class="tab === t ? 'bg-primary/20 text-foreground' : 'text-muted-foreground hover:bg-surface-hover'"
-        @click="selectTab(t)"
-      >
-        {{ t === 'explore' ? 'Explorar' : t === 'workbank' ? 'WorkBank' : t === 'sources' ? 'Fuentes' : 'Ingresos' }}
-      </button>
+      <template v-if="!fixedTab">
+        <button
+          v-for="t in (['explore', 'workbank', 'sources', 'income'] as const)"
+          :key="t"
+          class="rounded px-3 py-1.5 text-sm capitalize transition-colors"
+          :class="tab === t ? 'bg-primary/20 text-foreground' : 'text-muted-foreground hover:bg-surface-hover'"
+          @click="selectTab(t)"
+        >
+          {{ t === 'explore' ? 'Explorar' : t === 'workbank' ? 'WorkBank' : t === 'sources' ? 'Fuentes' : 'Ingresos' }}
+        </button>
+      </template>
+      <span v-else class="text-sm font-semibold capitalize text-muted-foreground">
+        {{ fixedTab === 'explore' ? 'Explorar' : fixedTab === 'workbank' ? 'Trabajo' : fixedTab === 'sources' ? 'Fuentes' : 'Dinero' }}
+      </span>
       <span v-if="loading" class="ml-auto text-xs text-muted-foreground">Cargando…</span>
     </div>
 

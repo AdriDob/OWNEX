@@ -39,6 +39,7 @@ class ProviderRouter:
             FreebuffProvider(),  # GitHub autonomous coding agent
         ]
         self._health_cache: dict[str, bool] = {}
+        self.last_stream_provider: str | None = None
 
     @property
     def providers(self) -> list[BaseProvider]:
@@ -99,19 +100,23 @@ class ProviderRouter:
 
     async def route_stream(self, task_type: str = TASK_CHAT, messages: list[dict[str, str]] | None = None, **kwargs: Any):
         messages = messages or []
+        self.last_stream_provider = None
 
         # OmniRoute first (free models, same as IDE/MERLIN)
         if (provider := self.get_provider("omniroute")) and await provider.check() and hasattr(provider, "chat_stream"):
+            self.last_stream_provider = provider.name
             async for token in self._iter_chat_stream(provider, messages, **kwargs):
                 yield token
             return
 
         if task_type == TASK_REASON and (provider := self.get_provider("fcc")) and await provider.check() and hasattr(provider, "chat_stream"):
+            self.last_stream_provider = provider.name
             async for token in self._iter_chat_stream(provider, messages, **kwargs):
                 yield token
             return
 
         if (provider := self.get_provider("ollama")) and hasattr(provider, "chat_stream"):
+            self.last_stream_provider = provider.name
             async for token in self._iter_chat_stream(provider, messages, **kwargs):
                 yield token
 

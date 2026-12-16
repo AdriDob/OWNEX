@@ -753,6 +753,7 @@ class AgentChatRequest(BaseModel):
     message: str
     history: list[AgentChatMessage] = []
     task_type: str = "chat"
+    context: str | None = None
 
 
 @router.post("/agents/chat")
@@ -768,6 +769,8 @@ async def agents_chat(body: AgentChatRequest) -> dict[str, Any]:
 
         router_prov = get_provider_router()
         history = [{"role": m.role, "content": m.content} for m in body.history]
+        if body.context and body.context.strip():
+            history = [{"role": "system", "content": body.context}] + history
         messages = history + [{"role": "user", "content": body.message}]
         result = await router_prov.route(task_type=body.task_type, messages=messages)
         return {
@@ -799,9 +802,13 @@ async def agents_chat_stream(body: AgentChatRequest) -> StreamingResponse:
 
             router_prov = get_provider_router()
             history = [{"role": m.role, "content": m.content} for m in body.history]
+            if body.context and body.context.strip():
+                history = [{"role": "system", "content": body.context}] + history
             messages = history + [{"role": "user", "content": body.message}]
             async for token in router_prov.route_stream(task_type=body.task_type, messages=messages):
                 yield f"data: {token}\n\n"
+            if router_prov.last_stream_provider:
+                yield f"data: [PROVIDER] {router_prov.last_stream_provider}\n\n"
         except Exception as exc:
             logger.warning("[WORKSPACE] agents chat stream failed: %s", exc)
             yield f"data: [ERROR] {exc}\n\n"
