@@ -4,6 +4,7 @@
 > **Fecha:** 2026-12-16
 > **Repositorio evaluado:** [Carm1ne6/quant-strategies](https://github.com/Carm1ne6/quant-strategies)
 > **Revisión fijada:** `main` en `0338f66b88e6244a773ae98d2e17332cb0e8c92e` (2026-12-11).
+> **Fuentes adicionales (bloque 2026-12-16):** [RitOnchain/awesome-claude-trading](https://github.com/RitOnchain/awesome-claude-trading) y [51bodila/quant-trading-math](https://github.com/51bodila/quant-trading-math); revisiones y licencias en §8.
 > **Contrato OWNEX:** `core/quant/contracts.py` en la rama `feat/ownex-income-lab-f1`.
 
 ## 1. Resultado ejecutivo
@@ -116,6 +117,59 @@ Una estrategia de la primera cohorte no pasa a experimento solo por aparecer en 
 - Universo externo: https://github.com/Carm1ne6/quant-strategies/blob/0338f66b88e6244a773ae98d2e17332cb0e8c92e/strategies/_lib/universes.py
 - Las reglas, datos y desviaciones de cada estrategia se describen en su `strategies/<name>/SKILL.md` dentro de la revisión fijada.
 
+## 8. Ampliación 2026-12-16: dos repositorios externos adicionales
+
+Revisión de solo lectura de dos repositorios de GitHub. No se copió código ni se añadieron dependencias. Las revisiones quedaron fijadas por commit y licencia verificada en el propio archivo `LICENSE`.
+
+| Repositorio | Revisión fijada | Licencia verificada | Qué aporta en realidad |
+|---|---|---|---|
+| [RitOnchain/awesome-claude-trading](https://github.com/RitOnchain/awesome-claude-trading) | `4c1ddb2f9cc33f467e179cd5efd3461968863919` (2026-12-09) | Doble: MIT para código (`code/`, `.claude/`) y CC BY 4.0 para contenido escrito (Markdown, tablas, prompts) | 44 fichas de estrategia en inglés (más traducciones `zh-CN/`, `ja/`), 13 backtests Python ejecutables en `code/strategies/`, guía `backtesting/` (pitfalls, métricas, checklist) y `code/qtlib.py` |
+| [51bodila/quant-trading-math](https://github.com/51bodila/quant-trading-math) | `19e52378e8ac499bd833d51c35bb6efbadf4315c` (2026-12-10) | MIT (`LICENSE`, copyright 2026 51bodila) | 10 niveles de matemática cuantitativa: `qtmath/level01_probability.py` … `level10_research_ml.py`, `data/formulas.csv`/`.json` (50 fórmulas), `tests/` y un cliente MCP opcional |
+
+### 8.1 `awesome-claude-trading` — evidencia estructural
+
+- Fichas de estrategia: 44 archivos Markdown en `strategies/` (sin contar `README.md`), repartidas en commodities, crypto, currencies, equities, market-microstructure, multi-asset y options-volatility. Coincide con la afirmación del README.
+- Backtests ejecutables: 13 scripts en `code/strategies/` (coincide con el README). El helper `code/qtlib.py` toma barras de Yahoo Finance, ejecuta con pesos objetivo y cobra costos sobre rotación (default 10 bps, 20 bps en el backtest cripto), y ofrece `rebalance_monthly`, `rank_long_only`, `rank_long_short` y un hold-out del 30 % en el reporte.
+- Fichas cripto: solo 3 (`crypto/crypto-trend-following.md`, `crypto/crypto-cross-sectional-factors.md`, `crypto/funding-rate-basis.md`). El resto del catálogo es acciones, ETF, FX, commodities y opciones.
+- El backtest cripto (`code/strategies/crypto_trend.py`) usa OHLC diario de Yahoo (`BTC-USD`, `ETH-USD`), media móvil de 50 días, volatilidad objetivo 40 % anual y costos de 20 bps. **No** usa klines de Binance ni velas UTC, y no cubre funding, slippage ni min-notional.
+
+| Entrada de `awesome-claude-trading` | Clasificación OWNEX | Evaluación / decisión |
+|---|---|---|
+| `crypto-trend-following` (50 días + volatilidad objetivo) | `TREND` | **Fuente de hipótesis, no candidata nueva.** Es una variante de filtro de tendencia más corta que el TSMOM de 12 meses ya propuesto. Solo comparar si se declara como variante distinta; el 40 % de volatilidad objetivo es sizing de la fuente y no debe heredarse como riesgo OWNEX. |
+| `crypto-cross-sectional-factors` (size y momentum 1–4 semanas) | Sin familia exacta (cross-sectional) | **Diferir.** Requiere universo cross-sectional, datos de market cap y sesgo de supervivencia declarado por la propia ficha; en Spot no hay lado short. |
+| `funding-rate-basis` (spot long + perp short) | Sin familia exacta (carry) | **Fuera de alcance actual.** Necesita perpetuales, funding ladder y dos patas; incompatible con el piloto Binance Spot long/flat. Anotar como referencia futura. |
+| `multi-asset/time-series-momentum` (ficha TSMOM) | `TREND` | **Duplicado conceptual** del `aqr-tsmom` ya evaluado en §3. Usar como segunda fuente de reglas/fallos conocidos para el mismo `StrategySpec` (`tsmom-binance-spot-long-flat`), no como estrategia adicional. |
+| Resto de fichas (acciones, ETF, FX, commodities, opciones, microestructura) | Sin mapeo al piloto Spot | **No aplica** al primer cohorte; el mercado y los datos no coinciden con Binance Spot. |
+| `backtesting/pitfalls.md`, `backtesting/metrics.md`, `backtesting/checklist.md` | Material de método | **Uso interno de investigación.** Sirven como checklist de revisión del Evaluation Gate; no son código ni evidencia de resultados. |
+
+### 8.2 `quant-trading-math` — evidencia estructural y utilidad para el Gate
+
+Cifras verificadas en la revisión fijada `19e52378`:
+
+- `data/formulas.csv` y `data/formulas.json`: 50 fórmulas.
+- `qtmath/level01`…`level10`: 166 definiciones `def`, de las cuales 150 son públicas (sin guion bajo) y 16 privadas. El README declara 152 funciones Python: la cifra de la descripción externa (148) y el badge (152) no coinciden con el conteo de `level*.py`, así que **no se toma ninguna de las dos como verdad**; el inventario real es el conteo de código.
+- Tests: `pytest --collect-only` recolecta **226 tests** en `tests/` (coincide con el README). No se ejecutaron.
+- Dependencias declaradas: numpy y scipy. No están en `requirements` de OWNEX y no se agregaron.
+- Incluye `qtmath/mcp_server.py` (servidor MCP) y `qtmath/check.py` (CLI `qtmath-check`). **Ninguno se va a usar**: el Gate es código propio y no se conecta a MCP.
+
+Funciones con relación directa a los controles actuales del Evaluation Gate:
+
+| Función (archivo) | Uso en el Gate OWNEX |
+|---|---|
+| `deflated_sharpe_ratio`, `probabilistic_sharpe_ratio`, `expected_max_sharpe` (`level10_research_ml.py`) | Corresponden a `min_dsr=0.95` y al control de múltiples pruebas (`n_trials`) del perfil `directional_liquid`. Candidatas a verificación independiente de la implementación propia. |
+| `walk_forward_splits` (`level10_research_ml.py`) | Comparar con `min_walk_forward_windows=3` y `min_positive_walk_forward_ratio=0.6`. |
+| `sharpe_t_stat`, `sharpe_t_stat_autocorr`, `sharpe_p_value`, `periods_for_t_stat` (`level02_statistics.py`) | Significancia del Sharpe, incluida autocorrelación; hoy no hay control de autocorrelación en el Gate. Posible mejora futura documentada. |
+| `prob_at_least_one_false_win`, `bonferroni_alpha`, `expected_false_wins`, `tests_for_false_win_prob` (`level02_statistics.py`) | Cuantificar falsos positivos por múltiples pruebas; complementa `n_trials`. |
+| `max_drawdown` (`level08_portfolio_risk.py`) | Verificación cruzada de `max_drawdown_pct=8`. |
+| `parametric_var`, `kelly_continuous` (`level08_portfolio_risk.py`) | Referencia de riesgo y sizing. **No** reemplazan `CapitalPolicy` ni autorizan tamaño de posición. |
+
+**Decisión:** ningún código externo se incorpora todavía. Antes de reutilizar una fórmula habría que reimplementarla o aislarla con tests propios, comparar sus convenciones (anualización 252 vs 365, `rf`, convención de periodos) con el perfil `directional_liquid`, y medir el efecto con fixtures deterministas. Cualquier cambio de umbrales del Gate sigue una decisión humana aparte.
+
+## 9. Fuentes adicionales revisadas (bloque 2026-12-16)
+
+- https://github.com/RitOnchain/awesome-claude-trading (revisión `4c1ddb2f9cc33f467e179cd5efd3461968863919`); `LICENSE`, `README.md`, `strategies/crypto/*`, `code/qtlib.py`, `code/strategies/*`.
+- https://github.com/51bodila/quant-trading-math (revisión `19e52378e8ac499bd833d51c35bb6efbadf4315c`); `LICENSE`, `README.md`, `qtmath/level*.py`, `tests/`, `data/formulas.csv`.
+
 ---
 
-**Decisión:** incorporar TSMOM y Turtle como primeras hipótesis de investigación tras diseñar variantes compatibles con Spot; usar Century Trend como comparador. No importar todavía las demás entradas como estrategias ejecutables. Esta decisión no cambia permisos, capital autorizado, riesgo global ni el alcance de F1/F4.
+**Decisión:** incorporar TSMOM y Turtle como primeras hipótesis de investigación tras diseñar variantes compatibles con Spot; usar Century Trend como comparador. No importar todavía las demás entradas como estrategias ejecutables. Esta decisión no cambia permisos, capital autorizado, riesgo global ni el alcance de F1/F4. El bloque 2026-12-16 agrega fuentes de consulta y verificación (catálogo de estrategias y fórmulas estadísticas), sin nuevas dependencias, sin código importado y sin cambios al Gate.
