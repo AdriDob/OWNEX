@@ -9,12 +9,15 @@ import EarnView from '@/views/EarnView.vue'
 import EntregasView from '@/views/EntregasView.vue'
 import IngresosView from '@/views/IngresosView.vue'
 import InvestView from '@/views/InvestView.vue'
+import LabView from '@/views/LabView.vue'
+import RiesgoView from '@/views/RiesgoView.vue'
 import ManageView from '@/views/ManageView.vue'
 import MissionControlView from '@/views/MissionControlView.vue'
 import NotificationsView from '@/views/NotificationsView.vue'
 import RemoteView from '@/views/RemoteView.vue'
 import SistemaView from '@/views/SistemaView.vue'
 import SystemView from '@/views/SystemView.vue'
+import TradesView from '@/views/TradesView.vue'
 
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -40,6 +43,9 @@ export const router = createRouter({
       props: { fixedTab: 'portfolio' },
     },
     { path: '/inversiones/conexiones', name: 'inversiones-conexiones', component: ConexionesView },
+    { path: '/inversiones/trades', name: 'inversiones-trades', component: TradesView },
+    { path: '/inversiones/riesgo', name: 'inversiones-riesgo', component: RiesgoView },
+    { path: '/inversiones/lab', name: 'inversiones-lab', component: LabView },
 
     // MANAGE
     { path: '/manage', redirect: '/manage/ledger' },

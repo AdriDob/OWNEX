@@ -46,8 +46,15 @@ type InvestTab = 'cuentas' | 'portfolio'
 
 const props = defineProps<{ fixedTab?: InvestTab }>()
 
+interface Patrimony {
+  totals_by_currency?: Record<string, number>
+  available_capital?: Record<string, number>
+  usd_equivalent?: { total_usd?: number }
+}
+
 const tab = ref<InvestTab>(props.fixedTab ?? 'cuentas')
 const summary = ref<InvestSummary | null>(null)
+const patrimony = ref<Patrimony | null>(null)
 const portfolio = ref<Portfolio | null>(null)
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -81,7 +88,12 @@ async function loadSummary() {
   loading.value = true
   error.value = null
   try {
-    summary.value = await api.get<InvestSummary>('/api/workspace/invest/summary')
+    const [s, p] = await Promise.all([
+      api.get<InvestSummary>('/api/workspace/invest/summary'),
+      api.get<Patrimony>('/api/workspace/invest/patrimony').catch(() => null),
+    ])
+    summary.value = s
+    patrimony.value = p
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Error cargando Invest'
   } finally {
@@ -103,11 +115,11 @@ onMounted(() => selectTab(tab.value))
           :class="tab === t ? 'bg-primary/20 text-foreground' : 'text-muted-foreground hover:bg-surface-hover'"
           @click="selectTab(t)"
         >
-          {{ t === 'cuentas' ? 'Cuentas' : 'Portfolio' }}
+          {{ t === 'cuentas' ? 'Overview' : 'Portfolio' }}
         </button>
       </template>
       <span v-else class="text-sm font-semibold text-muted-foreground">
-        {{ fixedTab === 'cuentas' ? 'Cuentas' : 'Portfolio' }}
+        {{ fixedTab === 'cuentas' ? 'Overview' : 'Portfolio' }}
       </span>
       <span v-if="loading" class="ml-auto text-xs text-muted-foreground">Cargando…</span>
     </div>
@@ -117,6 +129,25 @@ onMounted(() => selectTab(tab.value))
     <template v-if="tab === 'cuentas'">
       <p v-if="!loading && !summary" class="text-sm text-muted-foreground">Sin datos de invest disponibles.</p>
       <template v-else-if="summary">
+      <div v-if="patrimony" class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span class="rounded border border-border bg-surface px-2 py-1">
+          Patrimonio:
+          <span class="text-foreground font-medium">
+            <template v-if="patrimony.usd_equivalent?.total_usd">
+              ${patrimony.usd_equivalent.total_usd }} USD
+            </template>
+            <template v-else>
+              <template v-for="(v, c) in patrimony.totals_by_currency" :key="c">{{ v }} {{ c }} </template>
+            </template>
+          </span>
+        </span>
+        <span class="rounded border border-border bg-surface px-2 py-1">
+          Disponible:
+          <span class="text-foreground font-medium">
+            <template v-for="(v, c) in patrimony.available_capital" :key="c">{{ v }} {{ c }} </template>
+          </span>
+        </span>
+      </div>
       <div v-if="summary.accounts?.length" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <div
           v-for="(acc, i) in summary.accounts"

@@ -114,6 +114,9 @@ const navGroups: NavGroup[] = [
       { to: '/inversiones', label: 'Overview' },
       { to: '/inversiones/portfolio', label: 'Portfolio' },
       { to: '/inversiones/conexiones', label: 'Conexiones' },
+      { to: '/inversiones/trades', label: 'Trades' },
+      { to: '/inversiones/riesgo', label: 'Riesgo' },
+      { to: '/inversiones/lab', label: 'Income Lab' },
     ],
   },
   {

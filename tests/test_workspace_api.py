@@ -108,6 +108,27 @@ class TestInvestFacade:
         for card in data["accounts"]:
             assert "name" in card and "provenance" in card
 
+    def test_trades_shape(self) -> None:
+        r = client.get("/api/workspace/invest/trades")
+        assert r.status_code == 200
+        data = r.json()
+        assert "status" in data and "metrics" in data and "errors" in data
+        assert "events" in data and "provenance" in data
+
+    def test_risk_shape(self) -> None:
+        r = client.get("/api/workspace/invest/risk")
+        assert r.status_code == 200
+        data = r.json()
+        assert "exposure" in data and "config" in data and "errors" in data
+
+    def test_lab_shape(self) -> None:
+        r = client.get("/api/workspace/invest/lab")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["loop_implemented"] is False
+        assert "capabilities" in data and "strategies" in data
+        assert "adapters_registered" in data["capabilities"]
+
 
 class TestAgentsFacade:
     def test_overview_shape(self) -> None:

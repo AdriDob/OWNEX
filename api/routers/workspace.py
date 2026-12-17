@@ -499,6 +499,129 @@ def invest_connections() -> dict[str, Any]:
     return payload
 
 
+# ── Invest: trades / risk / lab ───────────────────────────────────────
+
+
+@router.get("/invest/trades")
+def invest_trades(limit: int = Query(20, ge=1, le=200)) -> dict[str, Any]:
+    """Trade stats, per-strategy attribution, PnL curve and recent events.
+
+    Read-only view over InvestmentManager — simulated/paper results are
+    labeled via ``provenance`` and must never be presented as collected
+    income.
+    """
+    out: dict[str, Any] = {"generated_at": datetime.now(UTC).isoformat()}
+    errors: list[str] = []
+    try:
+        from core.investment.manager import get_investment_manager
+
+        manager = get_investment_manager()
+        out["status"] = manager.get_status()
+        out["metrics"] = manager.get_metrics()
+        try:
+            out["attribution"] = manager.get_strategy_attribution()
+        except Exception as exc:
+            _err(errors, "attribution", exc)
+        try:
+            out["pnl_chart"] = manager.get_pnl_chart()
+        except Exception as exc:
+            _err(errors, "pnl_chart", exc)
+        out["events"] = manager.get_events(limit)
+        try:
+            out["provenance"] = manager.metrics.data_provenance()
+        except Exception as exc:
+            _err(errors, "provenance", exc)
+    except Exception as exc:
+        _err(errors, "investment_manager", exc)
+    out["errors"] = errors
+    return out
+
+
+@router.get("/invest/risk")
+def invest_risk() -> dict[str, Any]:
+    """Exposure, allocation config and global pause state (read-only)."""
+    out: dict[str, Any] = {"generated_at": datetime.now(UTC).isoformat()}
+    errors: list[str] = []
+    try:
+        from core.investment.manager import get_investment_manager
+
+        manager = get_investment_manager()
+        try:
+            out["exposure"] = manager.get_exposure()
+        except Exception as exc:
+            _err(errors, "exposure", exc)
+        try:
+            out["allocation"] = manager.get_allocation()
+        except Exception as exc:
+            _err(errors, "allocation", exc)
+        try:
+            out["config"] = manager.get_config()
+        except Exception as exc:
+            _err(errors, "config", exc)
+        try:
+            status = manager.get_status()
+            out["paused"] = status.get("paused")
+            out["active_strategies"] = status.get("active_strategies", [])
+            out["paused_strategies"] = status.get("paused_strategies", [])
+        except Exception as exc:
+            _err(errors, "status", exc)
+    except Exception as exc:
+        _err(errors, "investment_manager", exc)
+    out["errors"] = errors
+    return out
+
+
+@router.get("/invest/lab")
+def invest_lab() -> dict[str, Any]:
+    """Income Lab state — honest capability report.
+
+    The full research→evaluate→simulate→compare loop is specified in
+    ``docs/architecture/OWNEX_INCOME_LAB_SPEC.md`` and still in WIP
+    (``work/ownex-income-lab-*``). This endpoint reports what is REAL
+    today: the strategy catalog, registered adapters and the deterministic
+    MA-crossover backtest at ``POST /api/investment/backtest``.
+    """
+    out: dict[str, Any] = {
+        "generated_at": datetime.now(UTC).isoformat(),
+        "phase": "spec_wip",
+        "spec": "docs/architecture/OWNEX_INCOME_LAB_SPEC.md",
+        "loop_implemented": False,
+        "capabilities": {
+            "strategy_catalog": True,
+            "ma_crossover_backtest": "POST /api/investment/backtest",
+            "adapters_registered": [],
+        },
+    }
+    errors: list[str] = []
+    try:
+        from api.routers.investment import get_registry
+
+        registry = get_registry()
+        out["capabilities"]["adapters_registered"] = registry.list_adapters()
+    except Exception as exc:
+        _err(errors, "adapters", exc)
+    try:
+        from core.investment.manager import get_investment_manager
+
+        strategies = get_investment_manager().list_strategies()
+        out["strategies_total"] = len(strategies)
+        out["strategies"] = [
+            {
+                "id": s.get("id"),
+                "name": s.get("name"),
+                "strategy_type": s.get("strategy_type"),
+                "risk_level": s.get("risk_level"),
+                "active": s.get("active"),
+                "paused": s.get("paused"),
+            }
+            for s in strategies
+        ]
+    except Exception as exc:
+        _err(errors, "strategies", exc)
+    out["errors"] = errors
+    return out
+
+
 @router.get("/earn/income")
 def earn_income() -> dict[str, Any]:
     """Income ledger v1: reward sums by WorkBank status + revenue pipeline.
