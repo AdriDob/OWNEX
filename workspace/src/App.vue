@@ -24,6 +24,17 @@ const pendingRemoteCommands = ref(0)
 const chatOpen = ref(localStorage.getItem('ownex-workspace-chat-open') === '1')
 const navWidth = ref(Number(localStorage.getItem('ownex-workspace-nav-width')) || 160)
 const chatWidth = ref(Number(localStorage.getItem('ownex-workspace-chat-width')) || 320)
+const isMobile = ref(
+  typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches,
+)
+const navOpen = ref(false)
+
+function onGlobalKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && isMobile.value) {
+    navOpen.value = false
+    chatOpen.value = false
+  }
+}
 
 function clamp(v: number, min: number, max: number) {
   return Math.min(max, Math.max(min, v))
@@ -216,7 +227,18 @@ onMounted(() => {
     void refreshNotifications()
     void refreshRemote()
   }, 30000)
-  return () => clearInterval(timer)
+  const mq = window.matchMedia('(max-width: 767px)')
+  const onMq = (e: MediaQueryListEvent) => {
+    isMobile.value = e.matches
+    if (!e.matches) navOpen.value = false
+  }
+  mq.addEventListener('change', onMq)
+  window.addEventListener('keydown', onGlobalKeydown)
+  return () => {
+    clearInterval(timer)
+    mq.removeEventListener('change', onMq)
+    window.removeEventListener('keydown', onGlobalKeydown)
+  }
 })
 </script>
 
@@ -224,6 +246,15 @@ onMounted(() => {
   <div class="flex h-full flex-col">
     <header class="flex items-center justify-between border-b border-border bg-surface px-4 py-2">
       <div class="flex items-center gap-3">
+        <button
+          v-if="isMobile"
+          class="rounded px-2 py-1 text-sm text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+          aria-label="Abrir navegación"
+          :aria-expanded="navOpen"
+          @click="navOpen = !navOpen"
+        >
+          ☰
+        </button>
         <span class="text-sm font-bold tracking-widest text-primary">OWNEX</span>
         <span class="text-xs text-muted-foreground">Workspace</span>
       </div>
@@ -237,6 +268,7 @@ onMounted(() => {
         <button
           class="rounded px-2 py-0.5 text-xs text-muted-foreground hover:bg-surface-hover"
           :title="theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
+          :aria-label="theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
           @click="toggleTheme"
         >
           {{ theme === 'dark' ? '☀' : '☾' }}
@@ -244,6 +276,8 @@ onMounted(() => {
         <button
           class="rounded px-2 py-0.5 text-xs transition-colors"
           :class="chatOpen ? 'bg-primary/20 text-foreground' : 'text-muted-foreground hover:bg-surface-hover'"
+          aria-label="Abrir chat de OWNEX AI"
+          :aria-pressed="chatOpen"
           @click="chatOpen = !chatOpen"
         >
           Chat
@@ -251,6 +285,7 @@ onMounted(() => {
         <button
           v-if="auth.isAuthenticated"
           class="text-xs text-muted-foreground hover:text-foreground"
+          aria-label="Cerrar sesión"
           @click="auth.logout()"
         >
           Salir
@@ -259,9 +294,22 @@ onMounted(() => {
     </header>
 
     <div class="flex flex-1 overflow-hidden">
+      <div
+        v-if="isMobile && navOpen"
+        class="fixed inset-0 z-30 bg-black/60"
+        aria-hidden="true"
+        @click="navOpen = false"
+      />
       <nav
         class="flex shrink-0 flex-col gap-1 border-r border-border bg-surface p-2"
-        :style="{ width: `${navWidth}px` }"
+        :class="
+          isMobile
+            ? navOpen
+              ? 'fixed inset-y-0 left-0 z-40 w-64 shadow-2xl'
+              : 'hidden'
+            : ''
+        "
+        :style="isMobile ? undefined : { width: `${navWidth}px` }"
       >
         <template v-for="group in navGroups" :key="group.label">
           <button
@@ -281,6 +329,7 @@ onMounted(() => {
                   ? 'bg-primary/20 text-foreground'
                   : 'text-muted-foreground hover:bg-surface-hover hover:text-foreground'
               "
+              @click="navOpen = false"
             >
               {{ group.items[0].label }}
             </RouterLink>
@@ -296,6 +345,7 @@ onMounted(() => {
                   ? 'bg-primary/20 text-foreground'
                   : 'text-muted-foreground hover:bg-surface-hover hover:text-foreground'
               "
+              @click="navOpen = false"
             >
               {{ item.label }}
               <span
@@ -317,24 +367,33 @@ onMounted(() => {
         </template>
       </nav>
       <div
+        v-if="!isMobile"
         class="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-primary/40"
         title="Arrastrar para redimensionar"
         @mousedown="startDrag('nav', $event)"
       />
 
-      <main class="flex-1 overflow-y-auto p-4">
+      <main class="flex-1 overflow-y-auto p-3 sm:p-4">
         <RouterView />
       </main>
 
       <template v-if="chatOpen">
         <div
+          v-if="isMobile"
+          class="fixed inset-0 z-30 bg-black/60"
+          aria-hidden="true"
+          @click="chatOpen = false"
+        />
+        <div
+          v-if="!isMobile"
           class="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-primary/40"
           title="Arrastrar para redimensionar"
           @mousedown="startDrag('chat', $event)"
         />
         <aside
           class="flex shrink-0 flex-col border-l border-border bg-surface p-3"
-          :style="{ width: `${chatWidth}px` }"
+          :class="isMobile ? 'fixed inset-y-0 right-0 z-40 w-[85vw] max-w-sm shadow-2xl' : ''"
+          :style="isMobile ? undefined : { width: `${chatWidth}px` }"
         >
           <ChatPanel />
         </aside>

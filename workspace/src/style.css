@@ -42,3 +42,8 @@ body {
   @apply bg-background text-foreground antialiased;
   font-family: "Inter", "Segoe UI", system-ui, sans-serif;
 }
+
+:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
