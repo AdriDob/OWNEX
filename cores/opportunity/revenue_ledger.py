@@ -344,6 +344,12 @@ class _LazyRevenueLedger:
         else:
             setattr(self._get(), name, value)
 
+    def __delattr__(self, name: str) -> None:
+        if name == "_instance":
+            object.__delattr__(self, name)
+        else:
+            delattr(self._get(), name)
+
 
 revenue_ledger = _LazyRevenueLedger()
 
