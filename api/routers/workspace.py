@@ -1414,9 +1414,8 @@ def _pid_is_ours(pid: int) -> bool:
     return "devin" in cmdline or "makefun" in cmdline or "autopilot" in cmdline
 
 
-@router.get("/jobs")
-def list_jobs() -> dict[str, Any]:
-    """Running/pending autopilot jobs across lanes, with live pid status."""
+def _collect_jobs() -> list[dict[str, Any]]:
+    """Scan autopilot job.json files across lanes with live pid status."""
     jobs: list[dict[str, Any]] = []
     for root in _JOB_ROOTS:
         if not root.is_dir():
@@ -1438,7 +1437,202 @@ def list_jobs() -> dict[str, Any]:
                 "updated_at": d.get("updated_at") or d.get("finished_at"),
             })
     jobs.sort(key=lambda j: (not j["alive"], str(j.get("updated_at") or "")), reverse=True)
+    return jobs
+
+
+@router.get("/jobs")
+def list_jobs() -> dict[str, Any]:
+    """Running/pending autopilot jobs across lanes, with live pid status."""
+    jobs = _collect_jobs()
     return {"jobs": jobs, "running": sum(1 for j in jobs if j["alive"])}
+
+
+@router.get("/agents/sessions")
+def agents_sessions() -> dict[str, Any]:
+    """Agent sessions: autopilot lanes + Devin + COPILOT + remote bridge.
+
+    Each entry reports what is verifiably running right now — a lane with
+    no alive pid is reported as idle, never as "working".
+    """
+    out: dict[str, Any] = {"generated_at": datetime.now(UTC).isoformat()}
+    errors: list[str] = []
+    sessions: list[dict[str, Any]] = []
+
+    jobs = _collect_jobs()
+    lanes: dict[str, list[dict[str, Any]]] = {}
+    for j in jobs:
+        lanes.setdefault(j["lane"], []).append(j)
+    for lane, lane_jobs in sorted(lanes.items()):
+        alive = [j for j in lane_jobs if j["alive"]]
+        latest = lane_jobs[0]
+        sessions.append({
+            "kind": "autopilot",
+            "name": lane,
+            "status": "running" if alive else "idle",
+            "objective": latest.get("title"),
+            "running_jobs": len(alive),
+            "total_jobs": len(lane_jobs),
+            "last_activity": latest.get("updated_at"),
+            "latest_status": latest.get("status"),
+            "reward": latest.get("reward"),
+        })
+
+    try:
+        from cores.ai.devin_tool import get_devin_tool
+
+        tool = get_devin_tool()
+        available = tool.check_devin_available()
+        tasks = tool.get_recent_tasks(500)
+        running = [t for t in tasks if t.status == "running"]
+        sessions.append({
+            "kind": "devin",
+            "name": "Devin CLI",
+            "status": "available" if available else "unavailable",
+            "objective": f"{len(running)} tarea(s) en ejecución" if running else "sin tareas activas",
+            "running_jobs": len(running),
+            "total_jobs": len(tasks),
+            "version": tool.get_devin_version() if available else None,
+        })
+    except Exception as exc:
+        _err(errors, "devin", exc)
+
+    try:
+        from cores.remote_control.bridge import get_remote_bridge
+
+        bridge = get_remote_bridge()
+        sessions.append({
+            "kind": "remote_bridge",
+            "name": "Remote Bridge (Omega→Alpha)",
+            "status": "active" if bridge.session_count else "idle",
+            "objective": f"{bridge.session_count} sesión(es) remota(s)",
+            "running_jobs": bridge.session_count,
+        })
+    except Exception as exc:
+        _err(errors, "remote_bridge", exc)
+
+    try:
+        from core.copilot.providers.router import get_provider_router
+
+        prov = get_provider_router()
+        sessions.append({
+            "kind": "copilot",
+            "name": "COPILOT ProviderRouter",
+            "status": "ready",
+            "objective": f"router: {type(prov).__name__}",
+        })
+    except Exception as exc:
+        _err(errors, "copilot", exc)
+
+    out["sessions"] = sessions
+    out["errors"] = errors
+    return out
+
+
+@router.get("/agents/queue")
+def agents_queue(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
+    """Execution queue state — grouped counts + most recent items.
+
+    Read-only. The human-approval release lives at
+    ``POST /api/execution-queue/{id}/approve`` and is intentionally not
+    proxied here.
+    """
+    try:
+        from core.execution_queue.models import ExecutionQueueStore
+
+        store = ExecutionQueueStore()
+        items = list(store._items.items())
+        counts: dict[str, int] = {}
+        for _, it in items:
+            counts[it["state"]] = counts.get(it["state"], 0) + 1
+        recent = [
+            {
+                "id": item_id,
+                "state": it["state"],
+                "source": (it.get("payload") or {}).get("source"),
+                "last_transition": (it.get("history") or [None])[-1],
+                "history_len": len(it.get("history") or []),
+            }
+            for item_id, it in items[:limit]
+        ]
+        return {
+            "generated_at": datetime.now(UTC).isoformat(),
+            "total": len(items),
+            "counts": counts,
+            "items": recent,
+        }
+    except Exception as exc:
+        logger.warning("[WORKSPACE] agents queue failed: %s", exc)
+        raise HTTPException(status_code=503, detail=f"execution queue no disponible: {exc}") from exc
+
+
+_ACTIVITY_LOGS = (
+    ("scheduler", Path.home() / ".ownex" / "runtime" / "scheduler_runs.jsonl"),
+    ("payout_radar", Path.home() / ".ownex" / "payouts" / "radar.log"),
+)
+
+
+def _tail_lines(path: Path, n: int) -> list[str]:
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return []
+    lines = data.decode(errors="replace").splitlines()
+    return lines[-n:]
+
+
+@router.get("/agents/activity")
+def agents_activity(lines: int = Query(20, ge=1, le=100)) -> dict[str, Any]:
+    """Read-only execution monitor: scheduler runs + payout radar + newest
+    autopilot build log. No shell, no command execution — tails only."""
+    out: dict[str, Any] = {"generated_at": datetime.now(UTC).isoformat()}
+    feeds: list[dict[str, Any]] = []
+
+    for name, path in _ACTIVITY_LOGS:
+        raw = _tail_lines(path, lines)
+        if not raw:
+            continue
+        parsed: list[dict[str, Any]] = []
+        for line in raw:
+            e: dict[str, Any] = {"text": line[:500]}
+            if name == "scheduler":
+                try:
+                    d = json.loads(line)
+                    e.update({
+                        "job_id": d.get("job_id"),
+                        "status": d.get("status"),
+                        "ts": d.get("started_at"),
+                    })
+                    e["text"] = (
+                        f"{d.get('job_id')} → {d.get('status')}"
+                        + (f" ({d.get('error')})" if d.get("error") else "")
+                    )
+                except Exception:
+                    pass
+            parsed.append(e)
+        feeds.append({"source": name, "path": str(path), "entries": parsed})
+
+    # Newest build.log across autopilot lanes (bounded tail).
+    best: tuple[float, Path] | None = None
+    for root in _JOB_ROOTS:
+        if not root.is_dir():
+            continue
+        for lf in root.glob("*/build.log"):
+            try:
+                mt = lf.stat().st_mtime
+            except OSError:
+                continue
+            if best is None or mt > best[0]:
+                best = (mt, lf)
+    if best is not None:
+        raw = _tail_lines(best[1], min(lines, 40))
+        feeds.append({
+            "source": f"build_log:{best[1].parent.parent.parent.name}/{best[1].parent.name}",
+            "path": str(best[1]),
+            "entries": [{"text": ln[:500]} for ln in raw],
+        })
+
+    out["feeds"] = feeds
+    return out
 
 
 class JobStopBody(BaseModel):

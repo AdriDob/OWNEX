@@ -130,6 +130,30 @@ class TestInvestFacade:
         assert "adapters_registered" in data["capabilities"]
 
 
+class TestAgentsViewsFacade:
+    def test_sessions_shape(self) -> None:
+        r = client.get("/api/workspace/agents/sessions")
+        assert r.status_code == 200
+        data = r.json()
+        assert "sessions" in data and "errors" in data
+        for s in data["sessions"]:
+            assert "kind" in s and "name" in s and "status" in s
+
+    def test_queue_shape(self) -> None:
+        r = client.get("/api/workspace/agents/queue")
+        assert r.status_code == 200
+        data = r.json()
+        assert "counts" in data and "items" in data and "total" in data
+
+    def test_activity_shape(self) -> None:
+        r = client.get("/api/workspace/agents/activity", params={"lines": 5})
+        assert r.status_code == 200
+        data = r.json()
+        assert "feeds" in data
+        for f in data["feeds"]:
+            assert "source" in f and "entries" in f
+
+
 class TestAgentsFacade:
     def test_overview_shape(self) -> None:
         r = client.get("/api/workspace/agents/overview")

@@ -127,7 +127,15 @@ const navGroups: NavGroup[] = [
       { to: '/manage/automatizaciones', label: 'Automatizaciones' },
     ],
   },
-  { label: 'Agentes', items: [{ to: '/agentes', label: 'Agentes' }] },
+  {
+    label: 'Agentes',
+    items: [
+      { to: '/agentes/sesiones', label: 'Sesiones' },
+      { to: '/agentes/cola', label: 'Cola' },
+      { to: '/agentes/terminal', label: 'Terminal' },
+      { to: '/agentes/devin', label: 'Devin' },
+    ],
+  },
   {
     label: 'Sistema',
     items: [

@@ -5,6 +5,7 @@ These functions are invoked by the scheduler as cron/interval jobs.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from datetime import UTC, datetime
 from typing import Any
@@ -30,7 +31,16 @@ async def prioritize_targets(
         scored.append((score, opp))
 
     scored.sort(key=lambda x: x[0], reverse=True)
-    return [dict(s[1]) if hasattr(s[1], "items") else s[1] for s in scored]
+    out: list[dict[str, Any]] = []
+    for s in scored:
+        o = s[1]
+        if hasattr(o, "items"):
+            out.append(dict(o))
+        elif dataclasses.is_dataclass(o):
+            out.append(dataclasses.asdict(o))
+        else:
+            out.append({"raw": str(o)})
+    return out
 
 
 async def sync_cycle_scores(cycle: str = "forge", dry_run: bool = False) -> dict[str, Any]:

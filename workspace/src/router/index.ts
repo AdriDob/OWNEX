@@ -4,6 +4,7 @@ import { useAuthStore } from '@/stores/auth'
 import AgentsView from '@/views/AgentsView.vue'
 import AuditView from '@/views/AuditView.vue'
 import AutomatizacionesView from '@/views/AutomatizacionesView.vue'
+import ColaView from '@/views/ColaView.vue'
 import ConexionesView from '@/views/ConexionesView.vue'
 import EarnView from '@/views/EarnView.vue'
 import EntregasView from '@/views/EntregasView.vue'
@@ -15,8 +16,10 @@ import ManageView from '@/views/ManageView.vue'
 import MissionControlView from '@/views/MissionControlView.vue'
 import NotificationsView from '@/views/NotificationsView.vue'
 import RemoteView from '@/views/RemoteView.vue'
+import SesionesView from '@/views/SesionesView.vue'
 import SistemaView from '@/views/SistemaView.vue'
 import SystemView from '@/views/SystemView.vue'
+import TerminalView from '@/views/TerminalView.vue'
 import TradesView from '@/views/TradesView.vue'
 
 export const router = createRouter({
@@ -60,7 +63,11 @@ export const router = createRouter({
     { path: '/manage/automatizaciones', name: 'manage-automatizaciones', component: AutomatizacionesView },
 
     // AGENTES
-    { path: '/agentes', name: 'agentes', component: AgentsView },
+    { path: '/agentes', redirect: '/agentes/sesiones' },
+    { path: '/agentes/sesiones', name: 'agentes-sesiones', component: SesionesView },
+    { path: '/agentes/cola', name: 'agentes-cola', component: ColaView },
+    { path: '/agentes/terminal', name: 'agentes-terminal', component: TerminalView },
+    { path: '/agentes/devin', name: 'agentes-devin', component: AgentsView },
 
     // SISTEMA
     { path: '/sistema', name: 'sistema', component: SistemaView },
