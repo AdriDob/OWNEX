@@ -228,6 +228,44 @@ Ninguna de estas decisiones modifica el código, los umbrales ni el estado `READ
 - https://github.com/RitOnchain/awesome-claude-trading (revisión `4c1ddb2f9cc33f467e179cd5efd3461968863919`); `LICENSE`, `README.md`, `strategies/**/*.md`, `code/qtlib.py`, `code/strategies/*`, `backtesting/*`, `risk/*`.
 - https://github.com/51bodila/quant-trading-math (revisión `19e52378e8ac499bd833d51c35bb6efbadf4315c`); `LICENSE`, `README.md`, `qtmath/level*.py`, `tests/` (226 tests recolectados, no ejecutados), `data/formulas.csv`.
 
+## 10. Backlog de investigación 2026-12-17: arbitraje entre venues y prediction markets
+
+Fuente: seis publicaciones de X (red social) compartidas por el usuario. **Grado de verificación bajo:** los posts originales no se recuperaron completos; el material llega por páginas públicas y espejos. Las cifras de rentabilidad son afirmaciones de los autores, no resultados independientes. Este bloque es solo un registro de investigación: no agrega dependencias, no incorpora código, no cambia contratos ni umbrales y no habilita trading.
+
+| # | Autor / tema | Qué propone | Estado de verificación | Relevancia para OWNEX |
+|---|---|---|---|---|
+| 1 | CryptoMavka — bots en Polymarket (mercados BTC de 5 y 15 min) | Miles de operaciones pequeñas comprando resultados de probabilidad muy baja; afirma > USD 512.000 | Sin verificar; faltan pérdidas, comisiones y capital real | `TARGET_PRICE_PROB`: microoperaciones y análisis de wallets |
+| 2 | Goaty — prediction markets | Estrategias en Polymarket (liquidaciones especiales); una revisión independiente encontró afirmaciones exageradas | Post exacto no recuperado | Sin evaluación hasta identificar el mecanismo |
+| 3 | 0xvacola — motor NEX y baja latencia | Matching NEX, latencias y diferencias entre feeds; pruebas con 6 fuentes desde AWS Irlanda y > 1 M de ticks | Parcial | Infraestructura de datos y frescura de precios, no estrategia |
+| 4 | xMayeth — arbitraje Polymarket + Totalis | Comprar YES en una plataforma y NO en otra si la suma cuesta < USD 1; ejemplo: YES 24,5¢ + NO 64,8¢ = 89,3¢ (10,7¢ nominal). Bot de consulta y alertas | Parcial; el propio post advierte reglas de resolución y horarios distintos | `BINARY_ARB`: primer candidato de arbitraje entre venues |
+| 5 | Recogard — repositorios y agentes | Agentes con estrategias, simuladores con datos históricos, análisis de wallets, bots de arbitraje/MM, dashboards | Post no recuperado; herramientas sin auditar | Dataset, backtesting y análisis de wallets |
+| 6 | 0xTria — `arb.sh` y Perp DEX | Monitor de perpetuos y MCP para funding, spreads, costos de apertura/cierre y backtests de pares; afirma 62 exchanges y 46 Perp DEX; ≈ USD 760 semanales | Afirmaciones del autor, no validadas | `STAT_ARB` fuera de Spot: funding y spreads entre Perp DEX |
+
+### 10.1 Tres líneas de investigación propuestas (backlog, no habilitadas)
+
+1. **Cross-Venue Arbitrage Lab** (prioridad 1, candidato xMayeth):
+   - Detectar precios incompatibles entre plataformas de predicción y calcular beneficio neto tras comisiones, spread y liquidez.
+   - Modelar por separado las reglas de resolución, el oráculo y los horarios de cierre de cada mercado. Una suma < USD 1 no es arbitraje libre de riesgo.
+   - Primera etapa: detección y simulación sin órdenes reales.
+   - Bloqueos: perfil de Gate `BINARY_ARB` no existe (`families.BINARY_ARB = null`); datos históricos de ambas plataformas no disponibles en el Data Lab actual; sin modelo de resolución ni de costos aprobado.
+
+2. **Perpetual Funding Arbitrage Lab** (prioridad 1, candidato 0xTria):
+   - Comparar funding, spread, profundidad, comisiones y slippage entre venues; construir un monitor de solo lectura.
+   - Primera etapa: monitor y backtest de pares con costos reales.
+   - Bloqueos: el Data Lab actual solo ingiere Spot 1d; faltan datos de derivados (funding, open interest, L2); requiere modelo de dos patas y de inventario; familia `STAT_ARB` sin perfil de Gate.
+
+3. **Prediction Market Intelligence** (prioridad 2, candidatos Recogard y CryptoMavka):
+   - Analizar wallets, datasets históricos y patrones repetitivos; medir si las ganancias publicadas sobreviven a comisiones.
+   - Primera etapa: investigación documental y datasets de solo lectura.
+   - Bloqueos: ningún agente con permiso de ejecución sin auditoría de permisos y controles; sin fuente de datos aprobada.
+
+### 10.2 Pendiente antes de avanzar
+
+- Recuperar el texto original de los posts de Goaty, Recogard y CryptoMavka; sin eso no se evalúan mecanismos.
+- Verificar por cuenta propia las cifras publicadas (comisiones, pérdidas, capital usado, drawdown).
+- Decidir si el Income Lab admite derivados y mercados de predicción en el alcance; hoy el alcance aprobado es Binance Spot long/flat.
+- Cualquier perfil de Gate para `BINARY_ARB` o `STAT_ARB` es una decisión humana aparte.
+
 ---
 
-**Decisión:** incorporar TSMOM y Turtle como primeras hipótesis de investigación tras diseñar variantes compatibles con Spot; usar Century Trend como comparador. No importar todavía las demás entradas como estrategias ejecutables. Esta decisión no cambia permisos, capital autorizado, riesgo global ni el alcance de F1/F4. El bloque 2026-12-16 agrega fuentes de consulta y verificación (catálogo de estrategias y fórmulas estadísticas), sin nuevas dependencias, sin código importado y sin cambios al Gate.
+**Decisión:** incorporar TSMOM y Turtle como primeras hipótesis de investigación tras diseñar variantes compatibles con Spot; usar Century Trend como comparador. No importar todavía las demás entradas como estrategias ejecutables. Esta decisión no cambia permisos, capital autorizado, riesgo global ni el alcance de F1/F4. El bloque 2026-12-16 agrega fuentes de consulta y verificación (catálogo de estrategias y fórmulas estadísticas), sin nuevas dependencias, sin código importado y sin cambios al Gate. El bloque 2026-12-17 suma tres líneas al backlog de investigación (§10), no autorizadas y no implementadas.
