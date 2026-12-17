@@ -17,7 +17,7 @@ Full architecture docs already exist in `.ai/` (the project's source of truth). 
 | Canonical components | `docs/architecture/CANONICAL_COMPONENTS.md` |
 | Income Lab architecture | `docs/architecture/OWNEX_INCOME_LAB_SPEC.md` (proposed architecture; F1 gate + F4 runtime core implemented partial, rest not implemented) |
 | Income Lab UX/UI | `docs/architecture/OWNEX_INCOME_LAB_UX_SPEC.md` (proposed frontend; not implemented) |
-| Quant research / Income Lab | `docs/architecture/OWNEX_INCOME_LAB_SPEC.md`; F1 gate: `core/quant/contracts.py`, `core/quant/evaluation.py`, `config/income_lab_gates.json`; F4 core: `core/quant/capital.py`, `core/quant/runtime.py` (F2/F3/F5-F7 not started) |
+| Quant research / Income Lab | `docs/architecture/OWNEX_INCOME_LAB_SPEC.md`; F1 gate: `core/quant/contracts.py`, `core/quant/evaluation.py`, `config/income_lab_gates.json`; F4 core: `core/quant/capital.py`, `core/quant/runtime.py`; F2.1 Data Lab: `core/quant/data_lab.py` (Parquet/DuckDB, F3, F5-F7 not started) |
 | Multi-agent governance | `.agents/AGENT_REGISTRY.md`, `.agents/INTEGRATION_PROTOCOL.md` |
 
 ## Runtime shape (verified)
