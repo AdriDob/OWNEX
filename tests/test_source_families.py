@@ -82,7 +82,10 @@ class TestSourceFamilies:
         assert summary["family_counts"]["devops_cloud_tasks"] == 6
         assert summary["family_counts"]["data_engineering_tasks"] == 6
         assert summary["family_counts"]["browser_automation_gigs"] == 4
-        assert summary["family_counts"]["agent_native_markets"] == 6
+        # 2026-11-27: +Taskmarket (sources_expansion/agent_markets_extra —
+        # adapter-backed listing of taskmarket.dev, kept alongside the base
+        # catalog's "Daydreams TaskMarket" entry).
+        assert summary["family_counts"]["agent_native_markets"] == 7
         by_family = summary["sources_by_family"]
         assert "Algora" in by_family["funded_oss_grants"]
         assert "Test IO" in by_family["qa_testing_services"]
