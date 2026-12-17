@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 
 import GuidePanel from '@/components/GuidePanel.vue'
 import { api } from '@/lib/api'
@@ -288,7 +289,12 @@ const readyOnly = ref(false)
 const wbSearch = ref('')
 const wbStatusFilter = ref<string | null>(null)
 const wbSort = ref<'reward' | 'status' | 'newest'>('reward')
-const wbView = ref<'cards' | 'table'>('cards')
+const route = useRoute()
+const router = useRouter()
+const wbView = ref<'cards' | 'table'>(route.query.view === 'table' ? 'table' : 'cards')
+watch(wbView, (v) => {
+  if (route.query.view !== v) void router.replace({ query: { ...route.query, view: v } })
+})
 
 // States where no further prepare/deliver action applies (mirrors
 // workbank.TERMINAL_ITEM_STATES — keep in sync).
