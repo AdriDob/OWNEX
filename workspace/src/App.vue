@@ -130,7 +130,7 @@ const navGroups: NavGroup[] = [
     items: [
       { to: '/sistema', label: 'Panel' },
       { to: '/sistema/servicios', label: 'Servicios' },
-      { to: '/sistema/logs', label: 'Logs' },
+      { to: '/sistema/logs', label: 'Auditoría' },
       { to: '/sistema/notificaciones', label: 'Notificaciones', badge: 'notifications' },
       { to: '/sistema/remoto', label: 'Remoto', badge: 'remote' },
     ],

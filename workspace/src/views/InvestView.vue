@@ -205,9 +205,15 @@ onMounted(() => selectTab(tab.value))
         </div>
       </div>
 
-      <p v-if="portfolio.exposure" class="text-xs text-muted-foreground">
-        Exposure: <code>{{ JSON.stringify(portfolio.exposure) }}</code>
-      </p>
+      <div v-if="portfolio.exposure" class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span
+          v-for="(v, k) in portfolio.exposure"
+          :key="k"
+          class="rounded border border-border bg-surface px-2 py-0.5"
+        >
+          {{ k }}: <span class="text-foreground">{{ typeof v === 'boolean' ? (v ? 'sí' : 'no') : v }}</span>
+        </span>
+      </div>
       <p class="text-xs text-muted-foreground">
         Snapshot del InvestmentManager — estado interno del motor de estrategias.
       </p>

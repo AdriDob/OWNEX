@@ -125,7 +125,7 @@ onMounted(() => void load())
         </div>
         <div class="mt-1 text-xs text-muted-foreground">
           {{ overview?.devin?.recent_count ?? 0 }} tareas en memoria
-          <span v-if="overview?.devin?.task_counts">
+          <span v-if="overview?.devin?.task_counts && Object.keys(overview.devin.task_counts).length">
             ({{ Object.entries(overview.devin.task_counts).map(([k, v]) => `${k}:${v}`).join(' · ') }})
           </span>
         </div>

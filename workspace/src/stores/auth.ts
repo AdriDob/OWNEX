@@ -38,14 +38,9 @@ export const useAuthStore = defineStore('auth', () => {
   const isAuthenticated = computed(() => token.value !== null)
 
   async function autoLogin(): Promise<boolean> {
-    // Session cookie may already authenticate us — probe first.
-    try {
-      await api.get('/api/auth/session', undefined)
-      ready.value = true
-      return true
-    } catch {
-      /* fall through to device login */
-    }
+    // NOTE: /api/auth/session returns HTTP 200 with data:null when there is
+    // no session, so it cannot be used as an auth probe — always establish a
+    // device session directly (local single-user workspace).
     try {
       const res = await api.post<LoginResponse>(
         '/api/auth/login',
