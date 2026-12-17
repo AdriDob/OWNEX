@@ -542,6 +542,69 @@ def earn_income() -> dict[str, Any]:
     except Exception as exc:
         _err(errors, "revenue_pipeline", exc)
 
+    # ── Verified income ledger: PayoutRecord (confirmed = cobrado) ──
+    try:
+        from database.models_economic import PayoutRecord
+
+        db = SessionLocal()
+        try:
+            payouts = (
+                db.query(PayoutRecord)
+                .order_by(desc(PayoutRecord.created_at))
+                .limit(200)
+                .all()
+            )
+            out["payouts"] = [
+                {
+                    "id": p.id,
+                    "platform": p.platform,
+                    "program": p.program,
+                    "amount": p.amount,
+                    "currency": p.currency,
+                    "status": p.status,
+                    "paid_at": p.paid_at.isoformat() if p.paid_at else None,
+                    "created_at": p.created_at.isoformat() if p.created_at else None,
+                    "external_id": p.external_id,
+                }
+                for p in payouts
+            ]
+            confirmed_by_currency: dict[str, float] = {}
+            for p in payouts:
+                if p.status == "confirmed":
+                    confirmed_by_currency[p.currency or "USD"] = round(
+                        confirmed_by_currency.get(p.currency or "USD", 0.0) + (p.amount or 0.0), 2
+                    )
+            thresholds = [1, 100, 500, 1000]
+            out["milestones"] = {
+                cur: [
+                    {
+                        "usd": t,
+                        "reached": total >= t,
+                        "progress_pct": round(min(100.0, total / t * 100.0), 1) if t else 0.0,
+                    }
+                    for t in thresholds
+                ]
+                for cur, total in confirmed_by_currency.items()
+            }
+            out["collected_by_currency"] = confirmed_by_currency
+            out["milestones_note"] = (
+                "Calculados exclusivamente sobre PayoutRecord con status=confirmed "
+                "(ingresos cobrados y verificados). Nunca incluyen recompensas "
+                "anunciadas, pendientes o aprobadas."
+            )
+        finally:
+            db.close()
+    except Exception as exc:
+        _err(errors, "payouts", exc)
+
+    # ── Rewards in review: SubmissionRecord (pending, not income) ──
+    try:
+        from cores.revenue.pipeline import RevenuePipeline
+
+        out["submissions"] = RevenuePipeline().list_submissions(limit=100)
+    except Exception as exc:
+        _err(errors, "submissions", exc)
+
     out["errors"] = errors
     return out
 

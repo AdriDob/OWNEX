@@ -285,6 +285,10 @@ async function loadIncome() {
 }
 
 const readyOnly = ref(false)
+const wbSearch = ref('')
+const wbStatusFilter = ref<string | null>(null)
+const wbSort = ref<'reward' | 'status' | 'newest'>('reward')
+const wbView = ref<'cards' | 'table'>('cards')
 
 // States where no further prepare/deliver action applies (mirrors
 // workbank.TERMINAL_ITEM_STATES — keep in sync).
@@ -292,17 +296,61 @@ const TERMINAL_STATUSES = new Set(['delivered', 'unpaid_evidence', 'expired', 'b
 const isTerminal = (status?: string) => TERMINAL_STATUSES.has(status ?? '')
 
 const visibleWorkbankItems = computed(() => {
-  const items = workbank.value?.items ?? []
-  return readyOnly.value
-    ? items.filter((i) => i.ready_to_deliver && !isTerminal(i.status))
-    : items
+  let items = workbank.value?.items ?? []
+  if (readyOnly.value) items = items.filter((i) => i.ready_to_deliver && !isTerminal(i.status))
+  if (wbStatusFilter.value) items = items.filter((i) => i.status === wbStatusFilter.value)
+  const q = wbSearch.value.trim().toLowerCase()
+  if (q) {
+    items = items.filter((i) =>
+      [i.title, i.id, i.platform, i.category, i.status]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q)),
+    )
+  }
+  const sorted = [...items]
+  if (wbSort.value === 'reward') {
+    sorted.sort((a, b) => (b.reward ?? -1) - (a.reward ?? -1))
+  } else if (wbSort.value === 'newest') {
+    sorted.sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
+  } else {
+    sorted.sort((a, b) => String(a.status ?? '').localeCompare(String(b.status ?? '')))
+  }
+  return sorted
 })
 
-const filteredOpportunities = computed(() =>
-  sourceFilter.value
+const oppSearch = ref('')
+const oppStatusFilter = ref<string | null>(null)
+const oppSort = ref<'reward' | 'newest' | 'title'>('reward')
+
+const filteredOpportunities = computed(() => {
+  let list = sourceFilter.value
     ? opportunities.value.filter((o) => o.source === sourceFilter.value)
-    : opportunities.value,
+    : opportunities.value
+  if (oppStatusFilter.value) list = list.filter((o) => o.status === oppStatusFilter.value)
+  const q = oppSearch.value.trim().toLowerCase()
+  if (q) {
+    list = list.filter((o) =>
+      [o.title, o.id, o.source, o.platform, o.category, o.status]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q)),
+    )
+  }
+  const sorted = [...list]
+  if (oppSort.value === 'reward') {
+    sorted.sort((a, b) => (b.reward ?? -1) - (a.reward ?? -1))
+  } else if (oppSort.value === 'newest') {
+    sorted.sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
+  } else {
+    sorted.sort((a, b) => String(a.title ?? '').localeCompare(String(b.title ?? '')))
+  }
+  return sorted
+})
+
+const oppStatuses = computed(() =>
+  [...new Set(opportunities.value.map((o) => o.status).filter(Boolean))].sort() as string[],
 )
+
+const wbStatuses = computed(() => Object.keys(workbank.value?.counts_by_status ?? {}).sort())
 
 function selectTab(t: EarnTab) {
   tab.value = t
@@ -354,6 +402,29 @@ onMounted(() => loadForTab(tab.value))
     <p v-if="error" class="rounded bg-destructive/10 p-3 text-sm text-destructive">{{ error }}</p>
 
     <div v-if="tab === 'explore' && !loading">
+      <div class="mb-3 flex flex-wrap items-center gap-2">
+        <input
+          v-model="oppSearch"
+          type="search"
+          placeholder="Buscar título, fuente, plataforma…"
+          class="w-56 rounded border border-border bg-background px-2 py-1 text-sm"
+        />
+        <select
+          v-model="oppStatusFilter"
+          class="rounded border border-border bg-background px-2 py-1 text-sm"
+        >
+          <option :value="null">Todos los estados</option>
+          <option v-for="s in oppStatuses" :key="s" :value="s">{{ s }}</option>
+        </select>
+        <select v-model="oppSort" class="rounded border border-border bg-background px-2 py-1 text-sm">
+          <option value="reward">Mayor recompensa</option>
+          <option value="newest">Más recientes</option>
+          <option value="title">Título</option>
+        </select>
+        <span class="ml-auto text-xs text-muted-foreground">
+          {{ filteredOpportunities.length }} de {{ opportunities.length }}
+        </span>
+      </div>
       <div v-if="Object.keys(perSource).length > 1" class="mb-3 flex flex-wrap gap-1">
         <button
           class="rounded px-2 py-0.5 text-xs transition-colors"
@@ -545,7 +616,90 @@ onMounted(() => loadForTab(tab.value))
       </div>
       <p v-else-if="nextAction?.reason" class="text-xs text-muted-foreground">{{ nextAction.reason }}</p>
 
-      <ul v-if="visibleWorkbankItems.length" class="space-y-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <input
+          v-model="wbSearch"
+          type="search"
+          placeholder="Buscar trabajo…"
+          class="w-52 rounded border border-border bg-background px-2 py-1 text-sm"
+        />
+        <select
+          v-model="wbStatusFilter"
+          class="rounded border border-border bg-background px-2 py-1 text-sm"
+        >
+          <option :value="null">Todos los estados</option>
+          <option v-for="s in wbStatuses" :key="s" :value="s">{{ s }}</option>
+        </select>
+        <select v-model="wbSort" class="rounded border border-border bg-background px-2 py-1 text-sm">
+          <option value="reward">Mayor recompensa</option>
+          <option value="status">Estado</option>
+          <option value="newest">Más recientes</option>
+        </select>
+        <div class="ml-auto flex rounded border border-border text-xs">
+          <button
+            class="px-2 py-1 transition-colors"
+            :class="wbView === 'cards' ? 'bg-primary/20 text-foreground' : 'text-muted-foreground'"
+            @click="wbView = 'cards'"
+          >
+            Tarjetas
+          </button>
+          <button
+            class="px-2 py-1 transition-colors"
+            :class="wbView === 'table' ? 'bg-primary/20 text-foreground' : 'text-muted-foreground'"
+            @click="wbView = 'table'"
+          >
+            Tabla
+          </button>
+        </div>
+        <span class="text-xs text-muted-foreground">
+          {{ visibleWorkbankItems.length }} de {{ workbank.items?.length ?? 0 }}
+        </span>
+      </div>
+
+      <table v-if="wbView === 'table'" class="w-full text-sm">
+        <thead>
+          <tr class="border-b border-border text-left text-xs text-muted-foreground">
+            <th class="py-2 pr-3">Trabajo</th>
+            <th class="py-2 pr-3">Estado</th>
+            <th class="py-2 pr-3">Plataforma</th>
+            <th class="py-2 pr-3">Categoría</th>
+            <th class="py-2 text-right">Recompensa</th>
+            <th class="py-2" />
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="(item, i) in visibleWorkbankItems"
+            :key="item.id ?? i"
+            class="border-b border-border/50"
+          >
+            <td class="max-w-[280px] truncate py-2 pr-3">{{ item.title ?? item.id ?? '—' }}</td>
+            <td class="py-2 pr-3">
+              <span
+                class="rounded px-1.5 py-0.5 text-xs"
+                :class="isTerminal(item.status) ? 'bg-surface-hover text-muted-foreground' : 'bg-primary/15 text-primary'"
+              >
+                {{ item.status }}
+              </span>
+            </td>
+            <td class="py-2 pr-3 text-muted-foreground">{{ item.platform ?? '—' }}</td>
+            <td class="py-2 pr-3 text-muted-foreground">{{ item.category ?? '—' }}</td>
+            <td class="py-2 text-right font-medium text-success">
+              {{ item.reward != null ? `${item.reward} ${item.currency ?? ''}` : '—' }}
+            </td>
+            <td class="py-2 text-right">
+              <button
+                class="rounded bg-surface-hover px-2 py-0.5 text-xs hover:bg-surface"
+                @click="wbView = 'cards'; expandedOpp = item.id ?? `wb-${i}`"
+              >
+                Detalle
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <ul v-else-if="visibleWorkbankItems.length" class="space-y-2">
         <li
           v-for="(item, i) in visibleWorkbankItems"
           :key="item.id ?? i"

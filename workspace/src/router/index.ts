@@ -7,6 +7,7 @@ import AutomatizacionesView from '@/views/AutomatizacionesView.vue'
 import ConexionesView from '@/views/ConexionesView.vue'
 import EarnView from '@/views/EarnView.vue'
 import EntregasView from '@/views/EntregasView.vue'
+import IngresosView from '@/views/IngresosView.vue'
 import InvestView from '@/views/InvestView.vue'
 import ManageView from '@/views/ManageView.vue'
 import MissionControlView from '@/views/MissionControlView.vue'
@@ -28,7 +29,7 @@ export const router = createRouter({
     { path: '/oportunidades', name: 'oportunidades', component: EarnView, props: { fixedTab: 'explore' } },
     { path: '/trabajo', name: 'trabajo', component: EarnView, props: { fixedTab: 'workbank' } },
     { path: '/entregas', name: 'entregas', component: EntregasView },
-    { path: '/ingresos', name: 'ingresos', component: EarnView, props: { fixedTab: 'income' } },
+    { path: '/ingresos', name: 'ingresos', component: IngresosView },
 
     // INVEST
     { path: '/inversiones', name: 'inversiones', component: InvestView, props: { fixedTab: 'cuentas' } },
