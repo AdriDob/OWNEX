@@ -165,10 +165,68 @@ Funciones con relación directa a los controles actuales del Evaluation Gate:
 
 **Decisión:** ningún código externo se incorpora todavía. Antes de reutilizar una fórmula habría que reimplementarla o aislarla con tests propios, comparar sus convenciones (anualización 252 vs 365, `rf`, convención de periodos) con el perfil `directional_liquid`, y medir el efecto con fixtures deterministas. Cualquier cambio de umbrales del Gate sigue una decisión humana aparte.
 
+### 8.3 Cobertura de familias `StrategyFamily` en `awesome-claude-trading`
+
+Conteo de tarjetas revisado en la revisión `4c1ddb2f`: 44 fichas en total (sin contar `README.md` por carpeta).
+
+| Familia OWNEX | Tarjetas relacionadas en el repo | Estado para el piloto Binance Spot long/flat |
+|---|---|---|
+| `TREND` | `crypto/crypto-trend-following`, `multi-asset/time-series-momentum`, `multi-asset/dual-momentum`, `multi-asset/trend-filter-asset-allocation`, `currencies/currency-momentum`, `commodities/commodity-momentum`, `equities/industry-momentum` | Única familia con fichas cripto utilizables |
+| `MEAN_REVERSION` | `equities/short-term-reversal` (acciones), `equities/pairs-trading` (convergencia de pares) | Requiere venta en descubierto y universo de acciones |
+| `STAT_ARB` | `equities/pairs-trading`, `equities/pca-statistical-arbitrage` | Requiere cortos y datos de acciones; `STAT_ARB` no tiene perfil de Gate aprobado |
+| `MARKET_MAKING` | `market-microstructure/market-making` | Requiere libro L2, tarifas maker y colas de inventario; familia sin perfil de Gate |
+| `BINARY_ARB` | Sin tarjeta específica de arbitraje de conjunto completo (`YES + NO < 1`). `prediction-market-mispricing` menciona arbitraje entre venues como forma de arbitraje | No cubierto |
+| `TARGET_PRICE_PROB` | `market-microstructure/prediction-market-mispricing` (probabilidad propia vs precio en Polymarket/Kalshi) | Familia sin perfil de Gate; requiere datos de mercados de predicción |
+| `RL` | No hay tarjetas de aprendizaje por refuerzo (`grep` de "reinforcement" sin coincidencias en `strategies/`) | No cubierto |
+| `FREQAI` | No hay tarjetas; FreqAI es framework propio de OWNEX | No aplica al repo |
+
+### 8.4 Candidatas con la ficha completa exigida
+
+Campos: identificador, repo y commit de origen, familia, compatibilidad con `StrategySpec`, datos/temporalidad, costos, evidencia de backtest, riesgos de leakage/overfitting/selección, complejidad de integración, tests adicionales y decisión.
+
+| Campo | `crypto-trend-following` | `multi-asset/time-series-momentum` | `crypto-cross-sectional-factors` | `funding-rate-basis` | `equities/pairs-trading` | `market-making` | `prediction-market-mispricing` |
+|---|---|---|---|---|---|---|---|
+| Origen | `awesome-claude-trading` @ `4c1ddb2f` — `code/strategies/crypto_trend.py` | mismo repo @ `4c1ddb2f` — `strategies/multi-asset/time-series-momentum.md` | mismo repo @ `4c1ddb2f` — `strategies/crypto/crypto-cross-sectional-factors.md` | mismo repo @ `4c1ddb2f` — `strategies/crypto/funding-rate-basis.md` | mismo repo @ `4c1ddb2f` — `code/strategies/pairs_trading.py` | mismo repo @ `4c1ddb2f` — `strategies/market-microstructure/market-making.md` | mismo repo @ `4c1ddb2f` — `strategies/market-microstructure/prediction-market-mispricing.md` |
+| Familia | `TREND` | `TREND` | Sin familia exacta (cross-sectional) | Sin familia exacta (carry) | `STAT_ARB` | `MARKET_MAKING` | `TARGET_PRICE_PROB` |
+| Compatibilidad `StrategySpec` | Alta como variante declarada de `tsmom-binance-spot-long-flat`: mismo `market_scope` Spot long/flat; requiere `strategy_id` y `version` propios y quitar el sizing de volatilidad objetivo | Baja: es la misma idea del TSMOM ya propuesto (`aqr-tsmom`); sirve como segunda fuente de reglas, no como spec nuevo | Baja: falta `market_scope` multi-activo con ranking relativo y datos de capitalización | Nula en Spot long/flat: exige perpetuales y dos patas | Media: exige cortos, que el piloto no permite | Baja: exige cotizaciones propias, inventario y datos L2 | Media: exige datos de Polymarket/Kalshi y calibración de probabilidades |
+| Datos y temporalidad | OHLC diario; el script usa Yahoo (`BTC-USD`, `ETH-USD`); OWNEX usaría datasets Data Lab Binance Spot 1d UTC | OHLC mensual/diario, universo multi-activo (el repo usa ETF) | OHLC semanal/mensual + capitalización y universo vivo | Funding de perpetuales + spot (dos patas) | Precios diarios de dos acciones/ETF | Libro L2, trades, estado de inventario | Precios de contratos binarios y eventos |
+| Costos y slippage | Script: 10 bps por rotación (20 bps en el backtest cripto); OWNEX aplicaría su modelo provisional documentado (15 bps por lado) | Sin costos en la ficha | No modelados en la ficha | No modelados | Script con costos por rotación (`code/qtlib.py`) | Tarifas maker/taker y adverse selection no cuantificadas | Fees y spread mencionados, sin cifra |
+| Evidencia de backtest | Script ejecutable con hold-out del 30 % en `code/qtlib.py`; es evidencia del autor, no independiente | Ninguna en el repo | Ninguna | Ninguna | Script ejecutable; evidencia del autor | Ninguna | Ninguna |
+| Riesgos de leakage / overfitting / selección | `MA(50)` y vol objetivo 40 % sin OOS externo; riesgo de usar el close de señal como precio de fill si se adapta mal; universo de 2 activos | Duplicado del TSMOM ya evaluado; sesgo de selección de parámetros | Sesgo de supervivencia declarado por la ficha; rotación de universo | Dependencia de funding y de dos patas simultáneas | Selección de pares ex post; rupturas estructurales | Adverse selection; colas de inventario | Calibración de probabilidad y sesgo de favorito-longshot |
+| Complejidad de integración | Baja: variante del motor TSMOM | Nula (ya existe la spec) | Alta | Alta | Alta | Alta | Alta |
+| Tests adicionales que necesitaría | Timing open `d+1`, exposición ≤ 1, costos, no lookahead, comparación contra TSMOM de 365d | Ninguno nuevo | Universo con supervivencia, ranking sin lookahead | Dos patas, funding, inventario | Cortos y préstamo, costos de borrow | Datos L2, latencia, fills parciales | Calibración de probabilidades, fees, liquidez |
+| Decisión | **Investigar primero** solo como variante declarada y con OOS propio | **Reserva** como referencia de reglas y fallos conocidos | **Reserva** | **Descartar** para Spot long/flat | **Reserva** hasta que exista perfil `STAT_ARB` | **Reserva** | **Reserva** |
+
+### 8.5 Métodos de `quant-trading-math`: supuestos, límites y posible ubicación en OWNEX
+
+| Método (`archivo`) | Supuestos | Limitaciones | Ubicación posible en OWNEX |
+|---|---|---|---|
+| `sharpe_ratio`, `annualize_sharpe` (`level08`) | Retornos i.i.d., `rf` constante | Escala por raíz del número de periodos; la convención 252 vs 365 cambia el valor | Contraste de `sharpe_ratio` del Gate |
+| `sharpe_t_stat`, `sharpe_t_stat_autocorr`, `sharpe_p_value`, `periods_for_t_stat` (`level02`) | Aproximación normal/asintótica; la variante con autocorrelación corrige el error estándar | No prueba causalidad ni reemplaza OOS | Mejora futura del Gate (hoy sin control de autocorrelación) |
+| `probabilistic_sharpe_ratio`, `deflated_sharpe_ratio`, `expected_max_sharpe` (`level10`) | Aproximación normal para el máximo esperado de `n_trials` pruebas | Depende de que `n_trials` sea honesto; sensible a colas y a la longitud de la muestra | Control `min_dsr` (G7) |
+| `prob_at_least_one_false_win`, `bonferroni_alpha`, `expected_false_wins`, `tests_for_false_win_prob` (`level02`) | Pruebas independientes o corrección de Bonferroni | Conservador con pruebas correlacionadas | Complemento de `n_trials` en el Gate |
+| `walk_forward_splits` (`level10`) | Ventanas contiguas y ordenadas | No purga ni aplica embargo por sí sola | Comparar con `min_walk_forward_windows` (G5) |
+| `lag_signal`, `strategy_returns` (`level10`) | Serie ordenada por tiempo | No detecta leakage por uso de datos futuros en features | Checklist de la revisión adversarial |
+| `survivorship_bias` (`level10`) | Estima el impacto de excluir activos delisted | Solo cuantifica; no corrige el dataset | Investigación de universe snapshot |
+| `max_drawdown` (`level08`) | Curva de equity compuesta | No mide duración bajo agua | Verificación cruzada de G4 |
+| `parametric_var`, `parametric_es` (`level08`) | Distribución normal de retornos | Subestima colas gruesas | Métrica de riesgo referencial; el perfil usa drawdown |
+| `kelly_bet_fraction`, `kelly_continuous` (`level08`) | Edge y volatilidad estimados con precisión | Sobreapuesta si el edge está sobreestimado | Referencia de riesgo. **No** define tamaño: manda `CapitalPolicy` |
+| `fit_gaussian_hmm`, `hmm_filter`, `stationary_distribution`, `expected_duration` (`level10`) | Proceso de Markov oculto gaussiano | Requiere scipy/numpy; riesgo de sobreajuste de estados | Investigación de régimen, no Gate |
+
+Referencias de método de `awesome-claude-trading` (solo lectura, sin código importado): `backtesting/pitfalls.md`, `backtesting/metrics.md`, `backtesting/checklist.md`, `risk/kelly.md` (recomienda medio Kelly o menos), `risk/position-sizing.md`, `risk/drawdowns-and-crashes.md`.
+
+**Selección priorizada para la próxima etapa (pequeña y justificada):**
+
+1. `crypto-trend-following` como **variante declarada** de TSMOM (filtro 50 días) en `StrategySpec` propio, con OOS separado y comparación contra el TSMOM de 365 días. Bloqueos: costos aprobados, split train/OOS definido, decisión humana de universo.
+2. Métodos `sharpe_t_stat_autocorr`, `prob_at_least_one_false_win` y `deflated_sharpe_ratio` como **verificación independiente** del Gate en pruebas con fixtures deterministas. Bloqueos: reimplementación propia con tests, decisión humana antes de tocar umbrales.
+3. `equities/pairs-trading` queda en reserva solo como referencia hasta que exista perfil `STAT_ARB` y capacidad de cortos; no entra al piloto.
+
+Ninguna de estas decisiones modifica el código, los umbrales ni el estado `READY` de ninguna estrategia.
+
 ## 9. Fuentes adicionales revisadas (bloque 2026-12-16)
 
-- https://github.com/RitOnchain/awesome-claude-trading (revisión `4c1ddb2f9cc33f467e179cd5efd3461968863919`); `LICENSE`, `README.md`, `strategies/crypto/*`, `code/qtlib.py`, `code/strategies/*`.
-- https://github.com/51bodila/quant-trading-math (revisión `19e52378e8ac499bd833d51c35bb6efbadf4315c`); `LICENSE`, `README.md`, `qtmath/level*.py`, `tests/`, `data/formulas.csv`.
+- https://github.com/RitOnchain/awesome-claude-trading (revisión `4c1ddb2f9cc33f467e179cd5efd3461968863919`); `LICENSE`, `README.md`, `strategies/**/*.md`, `code/qtlib.py`, `code/strategies/*`, `backtesting/*`, `risk/*`.
+- https://github.com/51bodila/quant-trading-math (revisión `19e52378e8ac499bd833d51c35bb6efbadf4315c`); `LICENSE`, `README.md`, `qtmath/level*.py`, `tests/` (226 tests recolectados, no ejecutados), `data/formulas.csv`.
 
 ---
 
