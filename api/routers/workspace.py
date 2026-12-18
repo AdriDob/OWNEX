@@ -42,6 +42,23 @@ def _err(errors: list[str], label: str, exc: Exception) -> None:
     errors.append(f"{label}: {exc}")
 
 
+def _finite_json(value: Any) -> Any:
+    """Recursively replace non-finite floats (inf/nan) with None.
+
+    Capital engines return ``float('inf')`` for unbounded runway, which
+    strict JSON serializers reject.
+    """
+    import math
+
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _finite_json(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_finite_json(v) for v in value]
+    return value
+
+
 def _notification_dict(n: Notification) -> dict[str, Any]:
     ts = n.created_at
     return {
@@ -1277,6 +1294,193 @@ def manage_budgets() -> dict[str, Any]:
 
     store = get_finance_store()
     return {"budgets": [b.to_dict() for b in store.get_all_budgets()]}
+
+
+class ManageBudgetCreate(BaseModel):
+    category: str
+    allocated: str
+    period: str = "monthly"
+
+
+@router.post("/manage/budgets")
+def manage_budget_create(body: ManageBudgetCreate) -> dict[str, Any]:
+    """Create or update a monthly budget for an expense category."""
+    from decimal import Decimal, InvalidOperation
+
+    from cores.finance.models import ExpenseCategory
+    from cores.finance.store import get_finance_store
+
+    try:
+        category = ExpenseCategory(body.category)
+    except ValueError as exc:
+        valid = ", ".join(c.value for c in ExpenseCategory)
+        raise HTTPException(status_code=422, detail=f"Unknown category '{body.category}'. Valid: {valid}") from exc
+    try:
+        allocated = Decimal(body.allocated)
+    except (InvalidOperation, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="allocated must be a decimal string") from exc
+    if allocated < 0:
+        raise HTTPException(status_code=422, detail="allocated must be >= 0")
+    if body.period not in {"weekly", "monthly", "yearly"}:
+        raise HTTPException(status_code=422, detail="period must be weekly, monthly or yearly")
+
+    store = get_finance_store()
+    budget = store.set_budget(category, allocated, body.period)
+    return {"budget": budget.to_dict()}
+
+
+@router.get("/manage/ledger")
+def manage_ledger(limit: int = Query(100, ge=1, le=500)) -> dict[str, Any]:
+    """Canonical ledger entries (cores/ledger) for the Manage ledger view."""
+    from cores.ledger import get_history
+
+    entries = get_history(limit=limit)
+    return {"entries": entries, "total": len(entries)}
+
+
+@router.get("/manage/capital")
+def manage_capital() -> dict[str, Any]:
+    """Capital engines: runway, risk, allocation, forecast and diversification."""
+    out: dict[str, Any] = {"generated_at": datetime.now(UTC).isoformat()}
+    errors: list[str] = []
+
+    capital_usd = 0.0
+    cash_usd = 0.0
+    try:
+        from api.routers.financial_truth import capital_snapshot
+
+        snap = capital_snapshot()
+        capital_usd = float(snap.get("patrimonio_total") or 0.0)
+        cash_usd = float((snap.get("liquidez") or {}).get("disponible") or 0.0)
+        out["snapshot"] = {
+            "patrimonio_total": capital_usd,
+            "liquidez": snap.get("liquidez", {}),
+            "canonical_pending_usd": snap.get("canonical_pending_usd", 0.0),
+            "data_trust": snap.get("data_trust", {}),
+            "objetivo_libertad": snap.get("objetivo_libertad", {}),
+        }
+    except Exception as exc:
+        _err(errors, "capital_snapshot", exc)
+
+    runway_months: float | None = None
+    try:
+        from cores.capital.runway import get_runway_engine
+
+        runway = get_runway_engine().calculate_runway()
+        runway_months = runway.get("runway_months")
+        out["runway"] = _finite_json(runway)
+    except Exception as exc:
+        _err(errors, "capital_runway", exc)
+
+    try:
+        from cores.capital.risk import get_risk_engine
+
+        risk = get_risk_engine().assess_risk(capital_usd=capital_usd)
+        out["risk"] = _finite_json(risk)
+    except Exception as exc:
+        _err(errors, "capital_risk", exc)
+
+    try:
+        from cores.capital.allocation import get_allocation_engine
+
+        allocation = get_allocation_engine().recommend_allocation(
+            available_capital=cash_usd,
+            runway_months=runway_months if runway_months is not None else float("inf"),
+        )
+        out["allocation"] = _finite_json(allocation)
+    except Exception as exc:
+        _err(errors, "capital_allocation", exc)
+
+    try:
+        from cores.capital.forecasting import get_forecasting_engine
+
+        forecast = get_forecasting_engine().forecast(horizon_months=12)
+        out["forecast"] = _finite_json(forecast)
+    except Exception as exc:
+        _err(errors, "capital_forecast", exc)
+
+    try:
+        from cores.capital.diversification import get_diversification_engine
+
+        diversification = get_diversification_engine().analyze()
+        out["diversification"] = _finite_json(diversification)
+    except Exception as exc:
+        _err(errors, "capital_diversification", exc)
+
+    out["errors"] = errors
+    return out
+
+
+@router.get("/manage/financial-hub")
+def manage_financial_hub() -> dict[str, Any]:
+    """KYC, payout documents, tax notes and verification status."""
+    out: dict[str, Any] = {"generated_at": datetime.now(UTC).isoformat()}
+    errors: list[str] = []
+
+    try:
+        from core.financial_hub import KYCManager, VerificationTracker
+
+        kyc = KYCManager()
+        records = kyc.get_all()
+        if not records:
+            kyc.initialize_defaults()
+            records = kyc.get_all()
+        out["kyc"] = {"summary": kyc.get_summary(), "records": records}
+
+        verification = VerificationTracker()
+        out["verification"] = {
+            "progress": verification.get_overall_progress(),
+            "pending": verification.get_pending_verifications(),
+        }
+    except Exception as exc:
+        _err(errors, "financial_hub_kyc", exc)
+
+    try:
+        from core.financial_hub import DocumentsChecklist
+
+        docs = DocumentsChecklist()
+        items = docs.list_all()
+        if not items:
+            docs.initialize_defaults()
+            items = docs.list_all()
+        out["documents"] = {"summary": docs.get_summary(), "items": items}
+    except Exception as exc:
+        _err(errors, "financial_hub_documents", exc)
+
+    try:
+        from core.financial_hub import TaxNotes
+
+        tax = TaxNotes()
+        notes = tax.list_all()
+        if not notes:
+            tax.initialize_defaults()
+            notes = tax.list_all()
+        out["tax"] = {"notes": notes}
+    except Exception as exc:
+        _err(errors, "financial_hub_tax", exc)
+
+    out["errors"] = errors
+    return out
+
+
+@router.post("/manage/financial-hub/documents/{doc_id}/complete")
+def manage_document_complete(doc_id: int) -> dict[str, Any]:
+    from core.financial_hub import DocumentsChecklist
+
+    doc = DocumentsChecklist().mark_completed(doc_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail=f"Document #{doc_id} not found")
+    return {"document": doc}
+
+
+@router.post("/manage/financial-hub/documents/{doc_id}/incomplete")
+def manage_document_incomplete(doc_id: int) -> dict[str, Any]:
+    from core.financial_hub import DocumentsChecklist
+
+    doc = DocumentsChecklist().mark_incomplete(doc_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail=f"Document #{doc_id} not found")
+    return {"document": doc}
 
 
 # ── Notifications inbox ──────────────────────────────────────────────

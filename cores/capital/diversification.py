@@ -104,95 +104,95 @@ class DiversificationEngine:
         except Exception:
             return []
 
-        def _generate_recommendations(
-            self,
-            total_income: float,
-            by_source: dict[str, dict],
-            top_source_pct: float,
-            top_3_pct: float,
-            hhi: float,
-        ) -> list[DiversificationRecommendation]:
-            """Generate diversification recommendations."""
-            recs: list[DiversificationRecommendation] = []
+    def _generate_recommendations(
+        self,
+        total_income: float,
+        by_source: dict[str, dict],
+        top_source_pct: float,
+        top_3_pct: float,
+        hhi: float,
+    ) -> list[DiversificationRecommendation]:
+        """Generate diversification recommendations."""
+        recs: list[DiversificationRecommendation] = []
 
-            # High concentration
-            if top_source_pct > 60:
-                recs.append(
-                    DiversificationRecommendation(
-                        action=f"Reducir dependencia de {max(by_source.items(), key=lambda x: x[1]['amount'])[0] if by_source else 'fuente principal'}",
-                        priority="high",
-                        rationale=f"Top fuente representa {top_source_pct:.1f}% de ingresos — riesgo de concentración crítico",
-                        estimated_impact=total_income * 0.2,
-                        effort="high",
-                        timeline="6-12 months",
-                    )
+        # High concentration
+        if top_source_pct > 60:
+            recs.append(
+                DiversificationRecommendation(
+                    action=f"Reducir dependencia de {max(by_source.items(), key=lambda x: x[1]['amount'])[0] if by_source else 'fuente principal'}",
+                    priority="high",
+                    rationale=f"Top fuente representa {top_source_pct:.1f}% de ingresos — riesgo de concentración crítico",
+                    estimated_impact=total_income * 0.2,
+                    effort="high",
+                    timeline="6-12 months",
                 )
+            )
 
-            if top_source_pct > 30:
-                recs.append(
-                    DiversificationRecommendation(
-                        action="Desarrollar 2da y 3ra fuente de ingreso",
-                        priority="high",
-                        rationale=f"Top fuente = {top_source_pct:.1f}% — riesgo de concentración alto",
-                        estimated_impact=total_income * 0.15,
-                        effort="high",
-                        timeline="6-12 months",
-                    )
+        if top_source_pct > 30:
+            recs.append(
+                DiversificationRecommendation(
+                    action="Desarrollar 2da y 3ra fuente de ingreso",
+                    priority="high",
+                    rationale=f"Top fuente = {top_source_pct:.1f}% — riesgo de concentración alto",
+                    estimated_impact=total_income * 0.15,
+                    effort="high",
+                    timeline="6-12 months",
                 )
+            )
 
-            if top_3_pct > 80:
-                recs.append(
-                    DiversificationRecommendation(
-                        action="Expandir a nuevas plataformas/categorías",
-                        priority="medium",
-                        rationale=f"Top 3 = {top_3_pct:.1f}% — vulnerabilidad sistémica",
-                        estimated_impact=total_income * 0.1,
-                        effort="medium",
-                        timeline="3-6 months",
-                    )
+        if top_3_pct > 80:
+            recs.append(
+                DiversificationRecommendation(
+                    action="Expandir a nuevas plataformas/categorías",
+                    priority="medium",
+                    rationale=f"Top 3 = {top_3_pct:.1f}% — vulnerabilidad sistémica",
+                    estimated_impact=total_income * 0.1,
+                    effort="medium",
+                    timeline="3-6 months",
                 )
+            )
 
-            if hhi > 0.25:
-                recs.append(
-                    DiversificationRecommendation(
-                        action="Redistribuir ingresos hacia fuentes menores",
-                        priority="medium",
-                        rationale=f"HHI={hhi:.3f} — concentración alta (umbral 0.25)",
-                        estimated_impact=total_income * 0.1,
-                        effort="medium",
-                        timeline="3-9 months",
-                    )
+        if hhi > 0.25:
+            recs.append(
+                DiversificationRecommendation(
+                    action="Redistribuir ingresos hacia fuentes menores",
+                    priority="medium",
+                    rationale=f"HHI={hhi:.3f} — concentración alta (umbral 0.25)",
+                    estimated_impact=total_income * 0.1,
+                    effort="medium",
+                    timeline="3-9 months",
                 )
+            )
 
-            # Platform-specific recommendations
-            if by_source:
-                for name, data in by_source.items():
-                    if data["pct"] > 40:
-                        recs.append(
-                            DiversificationRecommendation(
-                                action=f"Reducir dependencia de {name}",
-                                priority="high",
-                                rationale=f"{name} = {data['pct']:.1f}% de ingresos",
-                                estimated_impact=total_income * 0.1,
-                                effort="high",
-                                timeline="6-12 months",
-                            )
+        # Platform-specific recommendations
+        if by_source:
+            for name, data in by_source.items():
+                if data["pct"] > 40:
+                    recs.append(
+                        DiversificationRecommendation(
+                            action=f"Reducir dependencia de {name}",
+                            priority="high",
+                            rationale=f"{name} = {data['pct']:.1f}% de ingresos",
+                            estimated_impact=total_income * 0.1,
+                            effort="high",
+                            timeline="6-12 months",
                         )
-
-            # Low total income
-            if total_income < 1000:
-                recs.append(
-                    DiversificationRecommendation(
-                        action="Acelerar First-Day Guide + Work Bank",
-                        priority="high",
-                        rationale=f"Ingresos totales bajos (${total_income:.0f}) — priorizar cash flow inmediato",
-                        estimated_impact=5000,
-                        effort="high",
-                        timeline="1-3 months",
                     )
-                )
 
-            return recs
+        # Low total income
+        if total_income < 1000:
+            recs.append(
+                DiversificationRecommendation(
+                    action="Acelerar First-Day Guide + Work Bank",
+                    priority="high",
+                    rationale=f"Ingresos totales bajos (${total_income:.0f}) — priorizar cash flow inmediato",
+                    estimated_impact=5000,
+                    effort="high",
+                    timeline="1-3 months",
+                )
+            )
+
+        return recs
 
 
 _diversification_engine: DiversificationEngine | None = None

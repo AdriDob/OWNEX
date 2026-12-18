@@ -38,7 +38,30 @@ interface RequestOptions {
   skipAuth?: boolean
 }
 
+// Re-authentication hook registered by the auth store. A 401 from an expired or
+// alien token triggers one silent re-login and one retry of the same request.
+let reauthHandler: (() => Promise<boolean>) | null = null
+let reauthInFlight: Promise<boolean> | null = null
+
+export function setReauthHandler(handler: (() => Promise<boolean>) | null) {
+  reauthHandler = handler
+}
+
+async function reauthOnce(): Promise<boolean> {
+  if (!reauthHandler) return false
+  if (!reauthInFlight) {
+    reauthInFlight = reauthHandler().finally(() => {
+      reauthInFlight = null
+    })
+  }
+  return reauthInFlight
+}
+
 export async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  return send<T>(path, opts, true)
+}
+
+async function send<T>(path: string, opts: RequestOptions, allowRetry: boolean): Promise<T> {
   const { method = 'GET', body, params, skipAuth } = opts
 
   let url = path
@@ -66,6 +89,11 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   if (res.status === 401 && !skipAuth) {
     setToken(null)
     window.dispatchEvent(new CustomEvent('auth:unauthorized'))
+    // Expired/stale token: re-login once and replay the request with the new
+    // token. If re-auth fails the session is really gone.
+    if (allowRetry && (await reauthOnce())) {
+      return send<T>(path, opts, false)
+    }
     throw new ApiError(401, 'Sesión expirada')
   }
   if (!res.ok) {

@@ -142,6 +142,8 @@ Base = declarative_base()
 # Register model modules so SQLAlchemy metadata includes all tables
 # before init_db()/create_all() runs. These are imported at the bottom
 # to avoid circular imports (each module imports Base/SessionLocal above).
+# Register financial hub models (KYC records, payout documents, withdrawal routes)
+import core.financial_hub.models  # noqa: F401
 import cores.knowledge.store  # noqa: F401
 
 # Register assets models

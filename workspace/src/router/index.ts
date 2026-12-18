@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
+import { getToken } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import AgentsView from '@/views/AgentsView.vue'
 import AuditView from '@/views/AuditView.vue'
@@ -53,7 +54,9 @@ export const router = createRouter({
     // MANAGE
     { path: '/manage', redirect: '/manage/ledger' },
     { path: '/manage/resumen', name: 'manage-resumen', component: ManageView, props: { fixedTab: 'resumen' } },
+    { path: '/manage/capital', name: 'manage-capital', component: ManageView, props: { fixedTab: 'capital' } },
     { path: '/manage/ledger', name: 'manage-ledger', component: ManageView, props: { fixedTab: 'transacciones' } },
+    { path: '/manage/financiero', name: 'manage-financiero', component: ManageView, props: { fixedTab: 'financiero' } },
     {
       path: '/manage/presupuesto',
       name: 'manage-presupuesto',
@@ -97,5 +100,6 @@ export const router = createRouter({
 
 router.beforeEach(async () => {
   const auth = useAuthStore()
-  if (!auth.ready) await auth.autoLogin()
+  // Also re-login when the stored token was dropped (e.g. after a 401).
+  if (!auth.ready || !getToken()) await auth.autoLogin()
 })

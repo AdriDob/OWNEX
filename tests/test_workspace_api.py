@@ -219,6 +219,69 @@ class TestManageFacade:
         assert r.status_code == 200
         assert "budgets" in r.json()
 
+    def test_ledger_shape(self) -> None:
+        r = client.get("/api/workspace/manage/ledger", params={"limit": 5})
+        assert r.status_code == 200
+        data = r.json()
+        assert "entries" in data and "total" in data
+        assert len(data["entries"]) <= 5
+        for entry in data["entries"]:
+            assert {"id", "event", "amount", "currency", "timestamp"} <= set(entry)
+
+    def test_capital_shape(self) -> None:
+        r = client.get("/api/workspace/manage/capital")
+        assert r.status_code == 200
+        data = r.json()
+        assert {"generated_at", "snapshot", "errors"} <= set(data)
+        for key in ("runway", "risk", "allocation", "forecast", "diversification"):
+            assert key in data
+        # inf/nan must never leak into the JSON payload
+        assert "Infinity" not in r.text and "NaN" not in r.text
+
+    def test_financial_hub_shape(self) -> None:
+        r = client.get("/api/workspace/manage/financial-hub")
+        assert r.status_code == 200
+        data = r.json()
+        assert {"generated_at", "errors", "kyc", "documents", "tax", "verification"} <= set(data)
+
+    def test_financial_hub_document_404(self) -> None:
+        r = client.post("/api/workspace/manage/financial-hub/documents/99999999/complete")
+        assert r.status_code == 404
+
+    def test_budget_rejects_unknown_category(self) -> None:
+        r = client.post("/api/workspace/manage/budgets", json={"category": "bogus", "allocated": "10"})
+        assert r.status_code == 422
+
+    def test_budget_rejects_invalid_amount(self) -> None:
+        r = client.post("/api/workspace/manage/budgets", json={"category": "food", "allocated": "abc"})
+        assert r.status_code == 422
+        r = client.post("/api/workspace/manage/budgets", json={"category": "food", "allocated": "-1"})
+        assert r.status_code == 422
+
+    def test_budget_rejects_invalid_period(self) -> None:
+        r = client.post(
+            "/api/workspace/manage/budgets",
+            json={"category": "food", "allocated": "10", "period": "daily"},
+        )
+        assert r.status_code == 422
+
+    def test_budget_create_and_list(self, tmp_path, monkeypatch) -> None:
+        from cores.finance import store as finance_store
+
+        monkeypatch.setattr(finance_store, "_store", finance_store.FinanceStore(tmp_path / "finance"))
+
+        r = client.post(
+            "/api/workspace/manage/budgets",
+            json={"category": "food", "allocated": "250.50", "period": "monthly"},
+        )
+        assert r.status_code == 200
+        budget = r.json()["budget"]
+        assert budget["category"] == "food"
+        assert float(budget["allocated"]) == 250.50
+
+        listing = client.get("/api/workspace/manage/budgets").json()["budgets"]
+        assert any(b["category"] == "food" for b in listing)
+
 
 class TestNotificationsFacade:
     @pytest.fixture()

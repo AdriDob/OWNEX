@@ -133,8 +133,11 @@ const navGroups: NavGroup[] = [
   {
     label: 'Manage',
     items: [
+      { to: '/manage/resumen', label: 'Resumen' },
+      { to: '/manage/capital', label: 'Capital' },
       { to: '/manage/ledger', label: 'Ledger' },
       { to: '/manage/presupuesto', label: 'Presupuesto' },
+      { to: '/manage/financiero', label: 'Financiero' },
       { to: '/manage/automatizaciones', label: 'Automatizaciones' },
     ],
   },
@@ -218,7 +221,9 @@ async function refreshHealth() {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
+  // Wait for the device session before the first API calls (avoids initial 401s).
+  if (!auth.token) await auth.autoLogin()
   void refreshHealth()
   void refreshNotifications()
   void refreshRemote()

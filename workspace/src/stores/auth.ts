@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
-import { api, getToken, setToken } from '@/lib/api'
+import { api, getToken, setReauthHandler, setToken } from '@/lib/api'
 
 const DEVICE_KEY = 'ownex-workspace-device-id'
 
@@ -37,7 +37,9 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAuthenticated = computed(() => token.value !== null)
 
-  async function autoLogin(): Promise<boolean> {
+  let loginInFlight: Promise<boolean> | null = null
+
+  async function doLogin(): Promise<boolean> {
     // NOTE: /api/auth/session returns HTTP 200 with data:null when there is
     // no session, so it cannot be used as an auth probe — always establish a
     // device session directly (local single-user workspace).
@@ -61,11 +63,24 @@ export const useAuthStore = defineStore('auth', () => {
     return false
   }
 
+  // Single-flight: concurrent callers (router guard, App onMounted, 401 retry)
+  // share one login request instead of firing several.
+  async function autoLogin(): Promise<boolean> {
+    if (loginInFlight) return await loginInFlight
+    loginInFlight = doLogin().finally(() => {
+      loginInFlight = null
+    })
+    return await loginInFlight
+  }
+
   function logout() {
     token.value = null
     setToken(null)
     void api.post('/api/auth/logout', undefined, true).catch(() => undefined)
   }
+
+  // Any 401 from a stale token triggers a silent device re-login (once).
+  setReauthHandler(async () => await autoLogin())
 
   return { token, ready, error, isAuthenticated, autoLogin, logout }
 })
