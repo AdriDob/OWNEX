@@ -350,3 +350,47 @@ class TestNotificationsFacade:
         r = client.post("/api/workspace/notifications/read-all")
         assert r.status_code == 200
         assert "updated" in r.json()
+
+class TestWorkspaceEvents:
+    def test_events_endpoint_streams_live_events(self) -> None:
+        """The /events route returns a StreamingResponse (text/event-stream)
+        that replays EventBus history then streams live published events."""
+        import anyio
+        from starlette.requests import Request
+
+        from api.routers.workspace import workspace_events
+        from cores.events.event_bus import get_event_bus
+
+        scope = {
+            "type": "http",
+            "method": "GET",
+            "path": "/api/workspace/events",
+            "headers": [],
+            "query_string": b"",
+            "server": ("testserver", 80),
+            "scheme": "http",
+            "client": ("testclient", 50000),
+        }
+
+        async def empty_receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        request = Request(scope, receive=empty_receive)
+
+        async def probe() -> list[str]:
+            # Calling the endpoint subscribes to the bus; publishing after
+            # that lands in the live queue (history replay drains first).
+            resp = await workspace_events(request)
+            assert resp.media_type == "text/event-stream"
+            get_event_bus().publish("test:sse_probe", marker="sse-probe-live")
+            frames: list[str] = []
+            async for chunk in resp.body_iterator:
+                frames.append(chunk)
+                if "sse-probe-live" in chunk or len(frames) >= 40:
+                    break
+            await resp.body_iterator.aclose()
+            return frames
+
+        frames = anyio.run(probe)
+        assert any("sse-probe-live" in f for f in frames), "live event missing from SSE stream"
+        assert all(f.startswith("data: ") or f.startswith(": ") for f in frames)

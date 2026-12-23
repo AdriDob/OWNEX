@@ -8,19 +8,22 @@ not modified. All endpoints require a session.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import desc
 
 from api.middleware.session_auth import require_session
+from cores.events.event_bus import get_event_bus
 from cores.notifications.inbox import InboxCategory
 from database.db import SessionLocal
 from database.models import Notification
@@ -1897,3 +1900,76 @@ def stop_job(body: JobStopBody) -> dict[str, Any]:
         return {"stopped": True, "pid": pid}
     except OSError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+# ── Realtime events (SSE) ─────────────────────────────────────────────
+
+_SSE_HISTORY_LIMIT = 30
+_SSE_QUEUE_MAX = 200
+_SSE_HEARTBEAT_SECONDS = 15.0
+
+
+@router.get("/events")
+async def workspace_events(request: Request) -> StreamingResponse:
+    """SSE stream of canonical EventBus events for live monitoring.
+
+    Subscribes to the ``*`` wildcard so every published event reaches the
+    Workspace. Events published from worker threads are marshalled onto the
+    request loop via ``call_soon_threadsafe``. The stream replays the last
+    ``_SSE_HISTORY_LIMIT`` persisted/in-memory events, then tails live ones
+    with a heartbeat comment every ``_SSE_HEARTBEAT_SECONDS``.
+    """
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=_SSE_QUEUE_MAX)
+
+    def _enqueue(event: dict[str, Any]) -> None:
+        try:
+            queue.put_nowait(event)
+        except asyncio.QueueFull:
+            with contextlib.suppress(asyncio.QueueEmpty):
+                queue.get_nowait()
+            queue.put_nowait(event)
+
+    def _on_event(**kwargs: Any) -> None:
+        event = {
+            "type": kwargs.get("event_type"),
+            "priority": kwargs.get("priority", "medium"),
+            "timestamp": time.time(),
+            "payload": {
+                k: v for k, v in kwargs.items() if k not in {"event_type", "priority"}
+            },
+        }
+        try:
+            json.dumps(event, default=str)
+        except (TypeError, ValueError):
+            return
+        loop.call_soon_threadsafe(_enqueue, event)
+
+    bus = get_event_bus()
+    unsubscribe = bus.subscribe("*", _on_event)
+
+    async def _stream():
+        try:
+            for past in bus.get_history(limit=_SSE_HISTORY_LIMIT):
+                yield f"data: {json.dumps(past, default=str)}\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    event = await asyncio.wait_for(
+                        queue.get(), timeout=_SSE_HEARTBEAT_SECONDS
+                    )
+                    yield f"data: {json.dumps(event, default=str)}\n\n"
+                except TimeoutError:
+                    yield ": ping\n\n"
+        finally:
+            unsubscribe()
+
+    return StreamingResponse(
+        _stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )

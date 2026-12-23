@@ -62,9 +62,13 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         # Fallback: httpOnly session cookie (set on login). The cookie path is
         # only honored when no Authorization header is present, keeping the
-        # Bearer flow fully backwards compatible.
+        # Bearer flow fully backwards compatible. Last resort: ?token= query
+        # param — same contract as WebSocket auth, required by EventSource/SSE
+        # clients that cannot set headers.
         if not token:
             token = request.cookies.get(SESSION_COOKIE, "").strip()
+        if not token:
+            token = request.query_params.get("token", "").strip()
 
         if not token:
             return JSONResponse(

@@ -17,12 +17,15 @@ from cores.auth.session_validator import get_session_validator
 
 
 def extract_session_token(request: Request) -> str:
-    """Bearer header first, then the httpOnly session cookie (same order as
-    AuthMiddleware)."""
+    """Bearer header first, then the httpOnly session cookie, then the
+    ``?token=`` query param (same contract as WebSocket auth — needed by
+    EventSource/SSE clients that cannot set headers)."""
     auth_header = request.headers.get("Authorization", "")
     token = auth_header.removeprefix("Bearer ").strip()
     if not token:
         token = request.cookies.get(SESSION_COOKIE, "").strip()
+    if not token:
+        token = request.query_params.get("token", "").strip()
     return token
 
 

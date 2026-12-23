@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { api } from '@/lib/api'
+import { useEventsStore } from '@/stores/events'
 import type { NextAction } from '@/lib/workspace-types'
+
+const eventsStore = useEventsStore()
 
 interface Health {
   api?: string
@@ -283,6 +286,19 @@ onMounted(() => {
   const timer = setInterval(load, 60000)
   return () => clearInterval(timer)
 })
+
+// Live refresh: any EventBus event bumps the counter; reload is throttled
+// to avoid hammering the API on event bursts.
+let lastEventLoad = 0
+watch(
+  () => eventsStore.events.length,
+  () => {
+    const now = Date.now()
+    if (now - lastEventLoad < 5000) return
+    lastEventLoad = now
+    void load()
+  },
+)
 </script>
 
 <template>

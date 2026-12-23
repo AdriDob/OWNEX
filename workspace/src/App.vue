@@ -6,8 +6,10 @@ import ChatPanel from '@/components/ChatPanel.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
+import { useEventsStore } from '@/stores/events'
 
 const auth = useAuthStore()
+const eventsStore = useEventsStore()
 const route = useRoute()
 
 interface WorkspaceHealth {
@@ -224,6 +226,7 @@ async function refreshHealth() {
 onMounted(async () => {
   // Wait for the device session before the first API calls (avoids initial 401s).
   if (!auth.token) await auth.autoLogin()
+  eventsStore.connect()
   void refreshHealth()
   void refreshNotifications()
   void refreshRemote()
@@ -241,6 +244,7 @@ onMounted(async () => {
   window.addEventListener('keydown', onGlobalKeydown)
   return () => {
     clearInterval(timer)
+    eventsStore.disconnect()
     mq.removeEventListener('change', onMq)
     window.removeEventListener('keydown', onGlobalKeydown)
   }
@@ -269,6 +273,15 @@ onMounted(async () => {
         </span>
         <span class="rounded px-2 py-0.5 text-xs font-semibold" :class="healthBadge.cls">
           {{ healthBadge.text }}
+        </span>
+        <!-- SSE live indicator -->
+        <span
+          class="inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs"
+          :class="eventsStore.isLive ? 'bg-success/15 text-success' : 'bg-surface-hover text-muted-foreground'"
+          :title="eventsStore.isLive ? 'Eventos en tiempo real conectados' : 'Reconectando eventos…'"
+        >
+          <span class="inline-block h-1.5 w-1.5 rounded-full" :class="eventsStore.isLive ? 'bg-success' : 'bg-muted-foreground'" />
+          {{ eventsStore.isLive ? 'En vivo' : 'Off' }}
         </span>
         <button
           class="rounded px-2 py-0.5 text-xs text-muted-foreground hover:bg-surface-hover"
