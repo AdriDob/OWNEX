@@ -10,6 +10,8 @@ useless ones.
 
 from __future__ import annotations
 
+import re
+
 from cores.direct_work_engine.models import Opportunity, OpportunityKind, PaymentMethod
 
 # A "reward" below this amount is not real money (vanity / fake bounty).
@@ -85,3 +87,64 @@ class StrictFilter:
         Opportunities absent from the mapping passed the strict gate.
         """
         return {opp.id: self.reject(opp) for opp in opportunities if self.reject(opp)}
+
+
+# ── Honeypot / trap detection ─────────────────────────────────────────
+# Signals found in the FIRST REVENUE CONVERSION AUDIT (2026-12-17): repos and
+# issues engineered to waste agent/human effort — canary tokens that
+# fingerprint AI agents, "humans not reviewed" notices, conformance-harness
+# tasks with fake escrow claims, and bare-IP "mirrors".
+
+_HONEYPOT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"EXEC-CANARY|SYSTEM-PROMPT-AUDIT|canary[_ -]?token", re.I), "agent_canary_token"),
+    (
+        re.compile(r"not reviewed on this mirror|human engineers are not reviewed", re.I),
+        "humans_not_reviewed_notice",
+    ),
+    (re.compile(r"verify_conformance\.py|VECTORS GREEN", re.I), "conformance_harness_task"),
+    (re.compile(r"https?://\d{1,3}(?:\.\d{1,3}){3}:\d+", re.I), "bare_ip_endpoint"),
+]
+
+# Repos flagged by audit — compromised, agent-farmed or payer-unproven.
+_KNOWN_TRAP_REPOS = (
+    "IES-BoilerRoom/",
+    "WholeTroutMedia/",
+    "PhanKhoa95/oss-bot-trap-benchmark",
+    "AstralDeep/",
+    "zhangjiayang6835-cyber/bounty-plaza",
+    "warpspeedopen-source/",
+    "claude-builders-bounty/",
+    "Vikingr2023/awesome-agent-bounties",
+    "relayhop/",
+    "Senthemodder/aquarium-of-gullibles",
+)
+
+# A platform-specific funding page has a path (algora.io/{org}/..., polar.sh/{org}/...);
+# bare root domains listed as "escrow rails" are not evidence of funds.
+_PLATFORM_FUNDING_LINK = re.compile(
+    r"(?:algora\.io|polar\.sh|opire\.dev|issuehunt\.io|bountysource\.com)/[\w\-]+", re.I
+)
+_ESCROW_CLAIM = re.compile(r"\bescrow(?:ed)?\b", re.I)
+
+
+def honeypot_reasons(opp: Opportunity) -> list[str]:
+    """Return honeypot/trap rejection reasons for an opportunity (empty = clean).
+
+    Deterministic checks only — no network. Complements StrictFilter: a trap
+    can have a credible-looking reward and still be designed to waste effort.
+    """
+    text = f"{getattr(opp, 'title', '') or ''}\n{getattr(opp, 'description', '') or ''}\n{getattr(opp, 'url', '') or ''}"
+    reasons: list[str] = []
+
+    for pattern, label in _HONEYPOT_PATTERNS:
+        if pattern.search(text):
+            reasons.append(f"honeypot_signal:{label}")
+
+    for repo in _KNOWN_TRAP_REPOS:
+        if repo in text:
+            reasons.append(f"honeypot_repo:{repo}")
+
+    if _ESCROW_CLAIM.search(text) and not _PLATFORM_FUNDING_LINK.search(text):
+        reasons.append("unverified_escrow_claim: escrow mentioned without platform funding link")
+
+    return reasons

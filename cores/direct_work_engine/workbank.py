@@ -20,7 +20,7 @@ from pathlib import Path
 
 from cores.agents.bus import get_agent_bus
 from cores.agents.types import AgentEvent, EventType
-from cores.direct_work_engine.filters import StrictFilter
+from cores.direct_work_engine.filters import StrictFilter, honeypot_reasons
 from cores.direct_work_engine.models import (
     EmploymentType,
     ExperienceLevel,
@@ -259,6 +259,10 @@ class WorkBank:
             reasons = strict_filter.reject(opp)
             if reasons:
                 rejected[opp.id] = reasons
+                continue
+            hp = honeypot_reasons(opp)
+            if hp:
+                rejected[opp.id] = hp
                 continue
             score = scorer.score(opp)
             if score.total >= _MIN_BARRIER_SCORE:
