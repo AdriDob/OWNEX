@@ -203,13 +203,31 @@ def earn_sources(limit: int = Query(500, ge=1, le=2000)) -> dict[str, Any]:
     return {"sources": sources, "total": len(sources), "errors": errors}
 
 
+def _wb_split_quarantine(
+    items: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split workbank items into (active, quarantined).
+
+    Quarantined items are preserved in the store but must not surface as
+    actionable opportunities — audits flag honeypots, dead repos and
+    unverified rewards via ``item["quarantine"]``.
+    """
+    active = [i for i in items if not i.get("quarantine")]
+    quarantined = [i for i in items if i.get("quarantine")]
+    return active, quarantined
+
+
 @router.get("/earn/workbank")
-def earn_workbank(limit: int = Query(200, ge=1, le=1000)) -> dict[str, Any]:
+def earn_workbank(
+    limit: int = Query(200, ge=1, le=1000),
+    include_quarantined: bool = Query(False),
+) -> dict[str, Any]:
     """WorkBank snapshot: persistence status + item counts by state."""
     from cores.direct_work_engine.workbank import get_workbank
 
     data = get_workbank().to_dict()
-    items = data.get("items", [])
+    all_items = data.get("items", [])
+    items, quarantined = _wb_split_quarantine(all_items)
     counts: dict[str, int] = {}
     for item in items:
         state = str(item.get("status", "unknown"))
@@ -226,6 +244,10 @@ def earn_workbank(limit: int = Query(200, ge=1, le=1000)) -> dict[str, Any]:
         for i in items
         if i.get("status") == "unpaid_evidence"
     ]
+    by_class: dict[str, int] = {}
+    for i in quarantined:
+        qclass = str((i.get("quarantine") or {}).get("class") or "unknown")
+        by_class[qclass] = by_class.get(qclass, 0) + 1
     return {
         "store_path": data.get("store_path"),
         "persistence_error": data.get("persistence_error"),
@@ -235,6 +257,22 @@ def earn_workbank(limit: int = Query(200, ge=1, le=1000)) -> dict[str, Any]:
         "progress": data.get("targets"),
         "items": items[:limit],
         "items_truncated": len(items) > limit,
+        "quarantined": {
+            "count": len(quarantined),
+            "by_class": by_class,
+            "items": quarantined
+            if include_quarantined
+            else [
+                {
+                    "id": i.get("id"),
+                    "title": i.get("title"),
+                    "platform": i.get("platform"),
+                    "url": i.get("url"),
+                    "quarantine": i.get("quarantine"),
+                }
+                for i in quarantined[:50]
+            ],
+        },
     }
 
 
@@ -250,6 +288,8 @@ def earn_opportunities(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
 
         count = 0
         for item in get_workbank().to_dict().get("items", [])[:limit]:
+            if item.get("quarantine"):
+                continue
             feed.append(
                 {
                     "source": "workbank",
@@ -652,7 +692,7 @@ def earn_income() -> dict[str, Any]:
     try:
         from cores.direct_work_engine.workbank import get_workbank
 
-        items = get_workbank().to_dict().get("items", [])
+        items = [i for i in get_workbank().to_dict().get("items", []) if not i.get("quarantine")]
         by_status: dict[str, dict[str, Any]] = {}
         currencies: dict[str, float] = {}
         for item in items:
@@ -780,7 +820,7 @@ def earn_deliveries() -> dict[str, Any]:
         from cores.direct_work_engine.workbank import get_workbank
 
         bank = get_workbank()
-        items = [i for i in bank.to_dict().get("items", []) if str(i.get("status", "")) in _DELIVERY_STATES]
+        items = [i for i in bank.to_dict().get("items", []) if str(i.get("status", "")) in _DELIVERY_STATES and not i.get("quarantine")]
         out["workbank_items"] = [
             {
                 "id": i.get("id"),
@@ -808,6 +848,7 @@ def earn_deliveries() -> dict[str, Any]:
                     "url": i.url,
                 }
                 for i in ready
+                if not i.quarantine
             ]
         except Exception as exc:
             _err(errors, "deliver_pending", exc)

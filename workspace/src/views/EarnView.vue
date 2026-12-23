@@ -45,6 +45,16 @@ interface Workbank {
       url?: string
     }>
   }
+  quarantined?: {
+    count?: number
+    by_class?: Record<string, number>
+    items?: Array<{
+      id?: string
+      title?: string
+      url?: string
+      quarantine?: { class?: string; reason?: string }
+    }>
+  }
   progress?: Record<string, unknown>
   items?: Array<{
     id?: string
@@ -543,6 +553,28 @@ onMounted(() => loadForTab(tab.value))
             </span>
           </li>
         </ul>
+      </div>
+      <div
+        v-if="(workbank.quarantined?.count ?? 0) > 0"
+        class="rounded-lg border border-border bg-surface/50 p-3"
+      >
+        <div class="text-sm font-semibold text-muted-foreground">
+          {{ workbank.quarantined?.count }} registros en cuarentena
+        </div>
+        <p class="mt-0.5 text-xs text-muted-foreground">
+          Excluidos de las vistas accionables por la auditoría de conversión
+          (honeypots, repos muertos, recompensas no verificadas). Se conservan
+          en el store con su evidencia.
+        </p>
+        <div class="mt-1 flex flex-wrap gap-1">
+          <span
+            v-for="(n, c) in workbank.quarantined?.by_class ?? {}"
+            :key="c"
+            class="rounded bg-destructive/10 px-2 py-0.5 text-xs text-destructive"
+          >
+            {{ c }}: {{ n }}
+          </span>
+        </div>
       </div>
       <div class="flex flex-wrap items-center gap-1">
         <span

@@ -255,3 +255,27 @@ def _opp_dict(opp: Opportunity) -> dict:
     from dataclasses import asdict
 
     return asdict(opp)
+
+
+class TestWorkItemQuarantine:
+    def test_quarantine_survives_save_and_load(self, tmp_path) -> None:
+        from cores.direct_work_engine.workbank import WorkItem
+
+        path = tmp_path / "workbank.json"
+        item = WorkItem(
+            id="wb-q1",
+            title="Trap bounty",
+            platform="github",
+            category="dev_bounty",
+            reward=100.0,
+            barrier_score=50.0,
+            employment_type="bounty",
+            quarantine={"class": "HONEYPOT_CONFIRMED", "reason": "test", "audited_at": "2026-12-17"},
+        )
+        path.write_text(json.dumps({"items": [item.to_dict()]}))
+
+        reloaded = WorkBank(path)
+        loaded = reloaded.get_item("wb-q1")
+        assert loaded is not None
+        assert loaded.quarantine is not None
+        assert loaded.quarantine["class"] == "HONEYPOT_CONFIRMED"

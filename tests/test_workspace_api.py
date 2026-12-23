@@ -57,6 +57,16 @@ class TestEarnFacade:
         assert "counts_by_status" in data
         assert "items" in data
         assert "total" in data
+        assert "quarantined" in data
+        # quarantined items must not appear as actionable items
+        qids = {q["id"] for q in data["quarantined"]["items"]}
+        assert not any(i.get("id") in qids for i in data["items"])
+        # include_quarantined returns full records
+        r2 = client.get("/api/workspace/earn/workbank", params={"include_quarantined": "true"})
+        assert r2.status_code == 200
+        full = r2.json()["quarantined"]["items"]
+        if full:
+            assert all("quarantine" in i and "reason" in i["quarantine"] for i in full)
 
     def test_opportunities_shape(self) -> None:
         r = client.get("/api/workspace/earn/opportunities", params={"limit": 10})

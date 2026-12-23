@@ -175,6 +175,11 @@ class WorkItem:
     url: str = ""
     payout_method: str = ""
     payout_method_rationale: str = ""
+    # Logical quarantine: {"class": ..., "reason": ..., "audited_at": ..., "evidence": [...]}
+    # Set by audit when an item cannot be treated as a funded opportunity
+    # (honeypot, dead repo, unverified reward). Preserves the record; readers
+    # must exclude quarantined items from actionable views.
+    quarantine: dict | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -554,6 +559,7 @@ class WorkBank:
                     "url",
                     "payout_method",
                     "payout_method_rationale",
+                    "quarantine",
                 }
                 for raw in data.get("items", []):
                     filtered = {k: v for k, v in raw.items() if k in valid_fields}
