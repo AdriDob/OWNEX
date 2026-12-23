@@ -444,6 +444,48 @@ def set_platform_credential(platform: str, field: str, value: str) -> dict[str, 
     return {"success": True, "platform": platform, "field": field}
 
 
+def clear_platform_credentials(platform: str) -> dict[str, Any]:
+    """Blank out every credential field of a platform (keeps ``*_url``).
+
+    Variables are emptied rather than deleted so the env file structure
+    stays stable; empty values are filtered out by
+    :func:`get_platform_credentials`.
+    """
+    platform = platform.strip().lower()
+    prefix = PLATFORM_MAP.get(platform)
+    if prefix is None:
+        return {"success": False, "error": f"Unknown platform: {platform}"}
+
+    env_path = Path("~/.config/ownex/opportunity.env").expanduser()
+    if not env_path.exists():
+        return {"success": True, "platform": platform, "cleared": []}
+
+    var_prefix = f"{prefix.upper()}_"
+    cleared: list[str] = []
+    new_lines: list[str] = []
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if stripped.startswith(var_prefix) and "=" in stripped:
+            name = stripped.split("=", 1)[0]
+            if not name.endswith("_URL"):
+                new_lines.append(f"{name}=")
+                cleared.append(name.lower())
+                continue
+        new_lines.append(line)
+
+    if cleared:
+        env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+        with contextlib.suppress(OSError):
+            env_path.chmod(0o600)
+        for name in cleared:
+            _log_credential_access("clear", platform, name)
+
+    global _credentials
+    _credentials = None
+
+    return {"success": True, "platform": platform, "cleared": sorted(cleared)}
+
+
 # ========== Credential Rotation System ==========
 
 _ROTATION_CONFIG_PATH = Path("~/.config/ownex/credential_rotation.json").expanduser()

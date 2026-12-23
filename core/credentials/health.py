@@ -59,7 +59,11 @@ async def check_secrets_health() -> dict[str, Any]:
             if valid:
                 populated_platforms += 1
 
-        return {
+        missing_platforms = [
+            name for name, h in platform_health.items() if not h["valid"]
+        ]
+
+        result = {
             "success": True,
             "total_fields": total_fields,
             "populated_fields": populated,
@@ -67,8 +71,25 @@ async def check_secrets_health() -> dict[str, Any]:
             "populated_platforms": populated_platforms,
             "coverage_pct": round((populated_platforms / len(PLATFORMS)) * 100, 1) if PLATFORMS else 0,
             "platforms": platform_health,
+            "missing_platforms": missing_platforms,
             "timestamp": datetime.now(UTC).isoformat(),
         }
+
+        # Surface missing credentials as a system event so the Workspace
+        # monitor (SSE) and priority engine see them without polling.
+        if missing_platforms:
+            try:
+                from cores.events.event_bus import get_event_bus
+
+                get_event_bus().publish(
+                    "system:credentials_missing",
+                    missing=missing_platforms,
+                    coverage_pct=result["coverage_pct"],
+                )
+            except Exception as exc:
+                logger.debug("credentials_missing event skipped: %s", exc)
+
+        return result
 
     except Exception as e:
         logger.error(f"Secret health check failed: {e}")

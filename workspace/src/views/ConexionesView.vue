@@ -70,6 +70,8 @@ const credSaving = ref<Record<string, boolean>>({})
 const credError = ref<Record<string, string | null>>({})
 const credSaved = ref<Record<string, boolean>>({})
 const expanded = ref<Record<string, boolean>>({})
+const verifyResult = ref<Record<string, string | null>>({})
+const verifying = ref<Record<string, boolean>>({})
 
 function fieldsFor(p: PlatformConnection): string[] {
   return p.missing_fields.length ? p.missing_fields : p.required_fields
@@ -110,6 +112,41 @@ async function saveCredentials(p: PlatformConnection) {
     }
   } finally {
     credSaving.value = { ...credSaving.value, [p.platform]: false }
+  }
+}
+
+async function verifyCredentials(p: PlatformConnection) {
+  verifying.value = { ...verifying.value, [p.platform]: true }
+  verifyResult.value = { ...verifyResult.value, [p.platform]: null }
+  try {
+    const res = await api.post<{ status?: string; detail?: string }>(
+      `/api/workspace/earn/connections/${p.platform}/verify`,
+    )
+    verifyResult.value = {
+      ...verifyResult.value,
+      [p.platform]: `${res.status ?? '?'} — ${res.detail ?? ''}`,
+    }
+  } catch (e) {
+    verifyResult.value = {
+      ...verifyResult.value,
+      [p.platform]: e instanceof Error ? e.message : 'Error verificando',
+    }
+  } finally {
+    verifying.value = { ...verifying.value, [p.platform]: false }
+  }
+}
+
+async function disconnectCredentials(p: PlatformConnection) {
+  if (!window.confirm(`¿Eliminar las credenciales guardadas de ${p.label}?`)) return
+  try {
+    await api.post(`/api/workspace/earn/connections/${p.platform}/disconnect`)
+    verifyResult.value = { ...verifyResult.value, [p.platform]: 'credenciales eliminadas' }
+    await load()
+  } catch (e) {
+    credError.value = {
+      ...credError.value,
+      [p.platform]: e instanceof Error ? e.message : 'Error desconectando',
+    }
   }
 }
 
@@ -256,12 +293,32 @@ onMounted(() => void load())
               Faltan: {{ p.missing_fields.join(', ') }}
             </div>
 
-            <button
-              class="mt-2 rounded bg-surface-hover px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
-              @click="toggleForm(p.platform)"
-            >
-              {{ expanded[p.platform] ? 'Cerrar' : p.status === 'connected' ? 'Actualizar clave' : 'Conectar' }}
-            </button>
+            <div class="mt-2 flex flex-wrap items-center gap-2">
+              <button
+                class="rounded bg-surface-hover px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
+                @click="toggleForm(p.platform)"
+              >
+                {{ expanded[p.platform] ? 'Cerrar' : p.status === 'connected' ? 'Actualizar clave' : 'Conectar' }}
+              </button>
+              <button
+                v-if="p.status !== 'missing'"
+                class="rounded bg-surface-hover px-2 py-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
+                :disabled="verifying[p.platform]"
+                @click="verifyCredentials(p)"
+              >
+                {{ verifying[p.platform] ? 'Verificando…' : 'Verificar' }}
+              </button>
+              <button
+                v-if="p.status !== 'missing'"
+                class="rounded bg-surface-hover px-2 py-1 text-xs text-destructive/80 hover:text-destructive"
+                @click="disconnectCredentials(p)"
+              >
+                Desconectar
+              </button>
+              <span v-if="verifyResult[p.platform]" class="text-[11px] text-muted-foreground">
+                {{ verifyResult[p.platform] }}
+              </span>
+            </div>
 
             <div v-if="expanded[p.platform]" class="mt-2 space-y-2 border-t border-border/50 pt-2">
               <div v-for="field in fieldsFor(p)" :key="field">

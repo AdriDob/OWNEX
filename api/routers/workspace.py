@@ -2083,3 +2083,74 @@ def earn_connection_set(platform: str, body: PlatformCredentialsBody) -> dict[st
 
     logger.info("[WORKSPACE] credentials set for %s: %s", platform, sorted(saved))
     return {"platform": platform, "saved": sorted(saved)}
+
+
+@router.post("/earn/connections/{platform}/disconnect")
+def earn_connection_disconnect(platform: str) -> dict[str, Any]:
+    """Blank out all stored credentials for a platform (keeps ``*_url``)."""
+    from core.credentials.vault import clear_platform_credentials
+
+    platform = platform.strip().lower()
+    if platform not in _PLATFORM_CATALOG:
+        raise HTTPException(status_code=404, detail=f"Unknown platform: {platform}")
+    result = clear_platform_credentials(platform)
+    if not result.get("success"):
+        raise HTTPException(status_code=400, detail=result.get("error", "clear failed"))
+    logger.info("[WORKSPACE] credentials cleared for %s: %s", platform, result.get("cleared"))
+    return {"platform": platform, "cleared": result.get("cleared", [])}
+
+
+# Best-effort live validators. Only platforms with a cheap, safe public
+# check are verified; everything else reports "unverified" honestly.
+async def _verify_github(token: str) -> dict[str, Any]:
+    import httpx
+
+    async with httpx.AsyncClient(timeout=10) as client:
+        resp = await client.get(
+            "https://api.github.com/user",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+        )
+    if resp.status_code == 200:
+        login = resp.json().get("login")
+        return {"status": "valid", "detail": f"token válido (cuenta: {login})"}
+    if resp.status_code in (401, 403):
+        return {"status": "invalid", "detail": f"GitHub rechazó el token (HTTP {resp.status_code})"}
+    return {"status": "unverified", "detail": f"GitHub respondió HTTP {resp.status_code}"}
+
+
+_VERIFIERS = {"github": _verify_github}
+
+
+@router.post("/earn/connections/{platform}/verify")
+async def earn_connection_verify(platform: str) -> dict[str, Any]:
+    """Best-effort validation of stored credentials against the platform.
+
+    Only ``github`` has a live check today; other platforms return
+    ``unverified`` — a saved key is not proof it works.
+    """
+    from core.credentials.vault import REQUIRED_CREDENTIAL_FIELDS, get_platform_credentials
+
+    platform = platform.strip().lower()
+    if platform not in _PLATFORM_CATALOG:
+        raise HTTPException(status_code=404, detail=f"Unknown platform: {platform}")
+
+    creds = get_platform_credentials(platform)
+    required = REQUIRED_CREDENTIAL_FIELDS.get(platform) or []
+    if not any(creds.get(f) for f in required):
+        return {"platform": platform, "status": "missing", "detail": "sin credenciales guardadas"}
+
+    verifier = _VERIFIERS.get(platform)
+    if verifier is None:
+        field = (REQUIRED_CREDENTIAL_FIELDS.get(platform) or ["api_key"])[0]
+        return {
+            "platform": platform,
+            "status": "unverified",
+            "detail": f"credencial '{field}' guardada; sin validador en vivo para esta plataforma",
+        }
+
+    token = creds.get("token") or creds.get("api_key", "")
+    if not token:
+        return {"platform": platform, "status": "missing", "detail": "campo de credencial vacío"}
+    result = await verifier(token)
+    result["platform"] = platform
+    return result

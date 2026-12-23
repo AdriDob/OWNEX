@@ -33,6 +33,7 @@ EVENT_PRIORITY_MAP: dict[str, str] = {
     "system:error": "critical",
     "system:degraded": "critical",
     "system:alert": "critical",
+    "system:credentials_missing": "high",
     "recovery:started": "critical",
     "recovery:failed": "critical",
     "anomaly_detected": "critical",
