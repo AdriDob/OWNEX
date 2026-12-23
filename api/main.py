@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 
 from api.middleware.auth_middleware import AuthMiddleware
 from api.middleware.csrf_middleware import CSRFMiddleware
@@ -438,26 +438,30 @@ def configure_cors(app: FastAPI) -> None:
 configure_cors(app)
 
 
-_DIST_DIR = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+# OWNEX Workspace (`workspace/`) is the one official UI, served under /workspace/.
+# The legacy `frontend/dist` build is kept intact as a backup and is no longer served.
 _WS_DIST_DIR = Path(__file__).resolve().parent.parent / "workspace" / "dist"
+_WS_BASE = "/workspace/"
+# 307 while validating the switch; promote to 308 (permanent) once verified.
+_WS_REDIRECT_STATUS = 307
 
 
 @app.get("/", include_in_schema=False)
 async def root(request: Request):
     """Root endpoint.
 
-    Browsers (Accept: text/html) get the built frontend so the dashboard is
-    reachable remotely (e.g. over Tailscale). API clients keep getting the
-    unambiguous JSON owner directive.
+    Browsers (Accept: text/html) are redirected to the official OWNEX
+    Workspace SPA. API clients keep getting the unambiguous JSON owner
+    directive.
     """
     accept = request.headers.get("accept", "")
-    index = _DIST_DIR / "index.html"
+    index = _WS_DIST_DIR / "index.html"
     if "text/html" in accept and index.exists():
-        return FileResponse(index, media_type="text/html")
+        return RedirectResponse(_WS_BASE, status_code=_WS_REDIRECT_STATUS)
     return {
         "service": "OWNEX API",
         "version": _APP_VERSION,
-        "ui": "not-served-here (desktop bundle / vite dev)",
+        "ui": "OWNEX Workspace at /workspace/ (vite dev on :5173)",
         "docs": "/api/docs",
         "health": "/api/health",
     }
@@ -816,19 +820,20 @@ async def _delayed_exit():
 
 @app.get("/{full_path:path}", include_in_schema=False)
 async def spa_fallback(full_path: str):
-    """Serve the built Vue SPA for non-API paths (remote browser access).
+    """Serve the built OWNEX Workspace SPA for non-API paths.
 
-    Registered after every API route so API endpoints always win;
-    everything else resolves to a file in frontend/dist or falls back to
-    index.html for client-side routing.
+    Registered after every API route so API endpoints always win.
+    `/workspace/*` resolves to a file in workspace/dist or falls back to
+    its index.html for client-side routing. Any other non-API path is
+    redirected to /workspace/: the legacy frontend build stays on disk as
+    a backup but is never served.
     """
     if full_path.startswith(("api/", "direct-work/", "mobile/", "wear-os/")):
         raise HTTPException(status_code=404)
     if ".." in full_path:
         raise HTTPException(status_code=404)
     if full_path == "workspace" or full_path.startswith("workspace/"):
-        rel = full_path.removeprefix("workspace/").removeprefix("workspace")
-        rel = rel.lstrip("/")
+        rel = full_path.removeprefix("workspace/").removeprefix("workspace").lstrip("/")
         candidate = (_WS_DIST_DIR / rel).resolve() if rel else _WS_DIST_DIR
         if rel and candidate.is_file() and str(candidate).startswith(str(_WS_DIST_DIR.resolve())):
             return FileResponse(candidate)
@@ -836,13 +841,7 @@ async def spa_fallback(full_path: str):
         if index.exists():
             return FileResponse(index, media_type="text/html")
         raise HTTPException(status_code=404)
-    candidate = (_DIST_DIR / full_path).resolve()
-    if candidate.is_file() and str(candidate).startswith(str(_DIST_DIR.resolve())):
-        return FileResponse(candidate)
-    index = _DIST_DIR / "index.html"
-    if index.exists():
-        return FileResponse(index, media_type="text/html")
-    raise HTTPException(status_code=404)
+    return RedirectResponse(_WS_BASE, status_code=_WS_REDIRECT_STATUS)
 
 
 def main():

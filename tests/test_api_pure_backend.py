@@ -1,14 +1,8 @@
-"""Port 8000 = API ONLY (owner directive, 2026-08-25).
+"""Port 8000 = API + official OWNEX Workspace SPA (owner directive, 2026-12-17).
 
-Historical incident: a long-lived ``run.py`` process from pre-1.0 code
-still served the Vue dist on 127.0.0.1:8000. The packaged Tauri window
-loaded the UI from that origin, producing font 404s-as-HTML,
-ws://127.0.0.1:8000/api/ws failures and boot-storm 429s ("Error in api /
-Rate limit exceeded").
-
-Contract: the backend never serves frontend assets. The UI ships inside
-the Tauri bundle (frontendDist) or runs via Vite dev server — never via
-FastAPI.
+The legacy ``frontend/dist`` Vue build stays on disk as a backup and is never
+served. Browsers hitting any non-API path are redirected to the official
+Workspace SPA under ``/workspace/``; API clients keep receiving JSON.
 """
 
 from __future__ import annotations
@@ -18,8 +12,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 
-def test_app_has_no_html_serving_routes() -> None:
-    """Runtime truth: no Mount, no catch-all; '/' is an explicit JSON route."""
+def test_app_serves_workspace_spa_not_legacy() -> None:
+    """No Mount, no legacy catch-all; '/' JSON for API and redirect for browsers."""
     from fastapi.testclient import TestClient
 
     import api.main as api_main  # noqa: PLC0415
@@ -28,15 +22,34 @@ def test_app_has_no_html_serving_routes() -> None:
         name = type(route).__name__
         path = getattr(route, "path", "")
         assert name not in ("Mount",), f"static mount detected: {path}"
-        assert path != "/{path:path}", "catch-all route detected"
+        assert path != "/{path:path}", "legacy catch-all route detected"
 
     client = TestClient(api_main.app)
+
+    # API clients keep receiving the JSON owner directive.
     res = client.get("/")
     assert res.status_code == 200
-    assert "text/html" not in res.headers.get("content-type", ""), "GET / must never return the SPA — port is API-only (owner directive)"
+    assert "text/html" not in res.headers.get("content-type", "")
     body = res.json()
     assert body.get("service") == "OWNEX API"
-    assert "not-served-here" in body.get("ui", "")
+    assert "OWNEX Workspace at /workspace/" in body.get("ui", "")
+
+    # Browsers are redirected to the official Workspace SPA.
+    res_html = client.get("/", headers={"Accept": "text/html"}, follow_redirects=False)
+    assert res_html.status_code in (307, 308)
+    assert res_html.headers.get("location") == "/workspace/"
+
+    # The Workspace SPA is served under /workspace/.
+    ws = client.get("/workspace/", headers={"Accept": "text/html"})
+    assert ws.status_code == 200
+    assert "text/html" in ws.headers.get("content-type", "")
+    assert "OWNEX Workspace" in ws.text
+
+    # Legacy client-side routes are redirected to the Workspace, never served
+    # from frontend/dist.
+    legacy = client.get("/inversiones/trades", headers={"Accept": "text/html"}, follow_redirects=False)
+    assert legacy.status_code in (307, 308)
+    assert legacy.headers.get("location") == "/workspace/"
 
 
 def test_recommend_exposes_expected_cash() -> None:
