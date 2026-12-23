@@ -394,3 +394,24 @@ class TestWorkspaceEvents:
         frames = anyio.run(probe)
         assert any("sse-probe-live" in f for f in frames), "live event missing from SSE stream"
         assert all(f.startswith("data: ") or f.startswith(": ") for f in frames)
+
+
+class TestEarnConnections:
+    def test_connections_shape(self) -> None:
+        r = client.get("/api/workspace/earn/connections")
+        assert r.status_code == 200
+        data = r.json()
+        assert "platforms" in data and "connected" in data and "total" in data
+        assert data["total"] == len(data["platforms"])
+        for p in data["platforms"]:
+            assert {"platform", "label", "category", "status", "required_fields", "missing_fields"} <= set(p)
+            assert p["status"] in {"connected", "partial", "missing"}
+            # secret values must never appear — only field names/status
+            assert "value" not in p and "credentials" not in p and "secret" not in p
+
+    def test_connection_set_rejects_unknown_platform(self) -> None:
+        r = client.post(
+            "/api/workspace/earn/connections/notaplatform",
+            json={"credentials": {"api_key": "x"}},
+        )
+        assert r.status_code == 404

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -111,6 +112,65 @@ class OpportunityCredentials(BaseSettings):
 
 _credentials: OpportunityCredentials | None = None
 
+# Map platform names to credential prefixes (module-level so readers and
+# writers share one table).
+PLATFORM_MAP = {
+    "algora": "algora",
+    "freelancer": "freelancer",
+    "github": "github",
+    "issuehunt": "issuehunt",
+    "issuehand": "issuehand",
+    "opire": "opire",
+    "opencollective": "opencollective",
+    "superteam": "superteam",
+    "outlier": "outlier",
+    "mindrift": "mindrift",
+    "dataannotation": "dataannotation",
+    "remotasks": "remotasks",
+    "freelancer_micro": "freelancer_micro",
+    "linkedin": "linkedin",
+    "opyre_micro": "opyre_micro",
+    "hackerone": "hackerone",
+    "bugcrowd": "bugcrowd",
+    "intigriti": "intigriti",
+    "synack": "synack",
+    "yeswehack": "yeswehack",
+    "immunefi": "immunefi",
+    "code4rena": "code4rena",
+    "cantina": "cantina",
+    "sherlock": "sherlock",
+    "codehawks": "codehawks",
+}
+
+# Required credential fields per platform (suffixes after ``{PLATFORM}_``).
+REQUIRED_CREDENTIAL_FIELDS: dict[str, list[str]] = {
+    "algora": ["api_key"],
+    "freelancer": ["api_key"],
+    "github": ["token"],
+    "issuehunt": ["api_key"],
+    "issuehand": ["api_key"],
+    "opire": ["api_key"],
+    "opencollective": ["api_key"],
+    "superteam": ["api_key"],
+    "outlier": ["api_key"],
+    "mindrift": ["api_key"],
+    "dataannotation": ["api_key"],
+    "remotasks": ["api_key"],
+    "freelancer_micro": ["api_key"],
+    "linkedin": ["client_id", "client_secret"],
+    "opyre_micro": ["api_key"],
+    "hackerone": ["api_key"],
+    "bugcrowd": ["api_key"],
+    "intigriti": ["api_key"],
+    "synack": ["api_key"],
+    "yeswehack": ["api_key"],
+    "immunefi": ["api_key"],
+    "code4rena": ["api_key"],
+    "cantina": ["api_key"],
+    "sherlock": ["api_key"],
+    "codehawks": ["api_key"],
+}
+
 
 def get_credentials() -> OpportunityCredentials:
     """Get singleton credentials instance."""
@@ -124,36 +184,7 @@ def get_platform_credentials(platform: str) -> dict[str, str]:
     """Get credentials dict for a specific platform."""
     creds = get_credentials()
 
-    # Map platform names to credential prefixes
-    platform_map = {
-        "algora": "algora",
-        "freelancer": "freelancer",
-        "github": "github",
-        "issuehunt": "issuehunt",
-        "issuehand": "issuehand",
-        "opire": "opire",
-        "opencollective": "opencollective",
-        "superteam": "superteam",
-        "outlier": "outlier",
-        "mindrift": "mindrift",
-        "dataannotation": "dataannotation",
-        "remotasks": "remotasks",
-        "freelancer_micro": "freelancer_micro",
-        "linkedin": "linkedin",
-        "opyre_micro": "opyre_micro",
-        "hackerone": "hackerone",
-        "bugcrowd": "bugcrowd",
-        "intigriti": "intigriti",
-        "synack": "synack",
-        "yeswehack": "yeswehack",
-        "immunefi": "immunefi",
-        "code4rena": "code4rena",
-        "cantina": "cantina",
-        "sherlock": "sherlock",
-        "codehawks": "codehawks",
-    }
-
-    cred_prefix = platform_map.get(platform.lower(), platform.lower())
+    cred_prefix = PLATFORM_MAP.get(platform.lower(), platform.lower())
     result = {}
 
     for field_name, _ in creds.model_fields.items():
@@ -170,36 +201,8 @@ def validate_credentials(platform: str) -> tuple[bool, list[str]]:
     """Check if required credentials exist for a platform. Returns (valid, missing_fields)."""
     creds = get_platform_credentials(platform)
 
-    required = {
-        "algora": ["api_key"],
-        "freelancer": ["api_key"],
-        "github": ["token"],
-        "issuehunt": ["api_key"],
-        "issuehand": ["api_key"],
-        "opire": ["api_key"],
-        "opencollective": ["api_key"],
-        "superteam": ["api_key"],
-        "outlier": ["api_key"],
-        "mindrift": ["api_key"],
-        "dataannotation": ["api_key"],
-        "remotasks": ["api_key"],
-        "freelancer_micro": ["api_key"],
-        "linkedin": ["client_id", "client_secret"],
-        "opyre_micro": ["api_key"],
-        "hackerone": ["api_key"],
-        "bugcrowd": ["api_key"],
-        "intigriti": ["api_key"],
-        "synack": ["api_key"],
-        "yeswehack": ["api_key"],
-        "immunefi": ["api_key"],
-        "code4rena": ["api_key"],
-        "cantina": ["api_key"],
-        "sherlock": ["api_key"],
-        "codehawks": ["api_key"],
-    }
-
     missing = []
-    for field in required.get(platform.lower(), []):
+    for field in REQUIRED_CREDENTIAL_FIELDS.get(platform.lower(), []):
         if field not in creds or not creds[field]:
             missing.append(field)
 
@@ -382,6 +385,63 @@ def rotate_credential(platform: str, field: str, new_value: str) -> dict[str, An
         "field": field,
         "rotated_at": datetime.now(UTC).isoformat(),
     }
+
+
+def set_platform_credential(platform: str, field: str, value: str) -> dict[str, Any]:
+    """Create or update a platform credential in ``opportunity.env``.
+
+    Unlike :func:`rotate_credential` (which requires the variable to
+    pre-exist), this appends the variable when missing. ``field`` must map
+    to a declared ``{PLATFORM}_{FIELD}`` settings alias; ``*_url`` fields
+    are rejected. The secret value is never logged or returned.
+    """
+    platform = platform.strip().lower()
+    field = field.strip().lower()
+    if platform not in PLATFORM_MAP:
+        return {"success": False, "error": f"Unknown platform: {platform}"}
+    if not field or field.endswith("_url") or not field.replace("_", "").isalnum():
+        return {"success": False, "error": f"Invalid credential field: {field}"}
+
+    env_name = f"{PLATFORM_MAP[platform].upper()}_{field.upper()}"
+    valid_names = {
+        f.alias for f in OpportunityCredentials.model_fields.values() if f.alias
+    }
+    if env_name not in valid_names:
+        return {"success": False, "error": f"Unknown credential variable: {env_name}"}
+
+    value = value.strip()
+    if not value or len(value) > 4096 or "\n" in value or "\r" in value:
+        return {"success": False, "error": "Invalid credential value"}
+
+    env_path = Path("~/.config/ownex/opportunity.env").expanduser()
+    env_path.parent.mkdir(parents=True, exist_ok=True)
+    lines = (
+        env_path.read_text(encoding="utf-8").splitlines()
+        if env_path.exists()
+        else []
+    )
+    var_prefix = f"{env_name}="
+    found = False
+    new_lines: list[str] = []
+    for line in lines:
+        if line.strip().startswith(var_prefix):
+            new_lines.append(f"{env_name}={value}")
+            found = True
+        else:
+            new_lines.append(line)
+    if not found:
+        new_lines.append(f"{env_name}={value}")
+
+    env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    with contextlib.suppress(OSError):
+        env_path.chmod(0o600)
+
+    _log_credential_access("set", platform, field)
+
+    global _credentials
+    _credentials = None
+
+    return {"success": True, "platform": platform, "field": field}
 
 
 # ========== Credential Rotation System ==========

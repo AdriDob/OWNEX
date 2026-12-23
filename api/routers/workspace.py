@@ -19,7 +19,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import desc
 
 from api.middleware.session_auth import require_session
@@ -1973,3 +1973,113 @@ async def workspace_events(request: Request) -> StreamingResponse:
             "Connection": "keep-alive",
         },
     )
+
+
+# ── Platform connections (earn/security credentials) ──────────────────
+
+# Presentation metadata per platform: ES label, category, and where to
+# obtain the credential. Secret values are never returned by these
+# endpoints — only field names and status.
+_PLATFORM_CATALOG: dict[str, dict[str, str]] = {
+    # forge — open source funding
+    "algora": {"label": "Algora", "category": "forge", "how_to": "algora.io → Settings → API Keys"},
+    "github": {"label": "GitHub", "category": "forge", "how_to": "github.com → Settings → Developer settings → Personal access tokens"},
+    "opire": {"label": "Opire", "category": "forge", "how_to": "opire.dev → cuenta → API key"},
+    "superteam": {"label": "Superteam Earn", "category": "forge", "how_to": "superteam.fun → earn → API key"},
+    "issuehunt": {"label": "IssueHunt", "category": "forge", "how_to": "issuehunt.io → cuenta → API"},
+    "issuehand": {"label": "IssueHunt", "category": "forge", "how_to": "issuehunt.io → cuenta → API"},
+    "freelancer": {"label": "Freelancer", "category": "forge", "how_to": "freelancer.com → Settings → API"},
+    "opencollective": {"label": "Open Collective", "category": "forge", "how_to": "opencollective.com → API"},
+    # pulse — AI work / microtasks
+    "outlier": {"label": "Outlier", "category": "pulse", "how_to": "platform.outlier.ai → API key"},
+    "mindrift": {"label": "Mindrift", "category": "pulse", "how_to": "mindrift.com → API key"},
+    "dataannotation": {"label": "DataAnnotation", "category": "pulse", "how_to": "dataannotation.tech → API key"},
+    "remotasks": {"label": "Remotasks", "category": "pulse", "how_to": "remotasks.com → API key"},
+    "freelancer_micro": {"label": "Freelancer Micro", "category": "pulse", "how_to": "freelancer.com → Settings → API"},
+    "opyre_micro": {"label": "Opyre", "category": "pulse", "how_to": "opyre.com → API key"},
+    "linkedin": {"label": "LinkedIn", "category": "pulse", "how_to": "LinkedIn Developer Portal → OAuth app"},
+    # vault — bug bounty platforms
+    "hackerone": {"label": "HackerOne", "category": "vault", "how_to": "hackerone.com → Settings → API Token"},
+    "bugcrowd": {"label": "Bugcrowd", "category": "vault", "how_to": "bugcrowd.com → API credentials"},
+    "intigriti": {"label": "Intigriti", "category": "vault", "how_to": "intigriti.com → API & webhooks"},
+    "synack": {"label": "Synack", "category": "vault", "how_to": "platform.synack.com → API"},
+    "yeswehack": {"label": "YesWeHack", "category": "vault", "how_to": "yeswehack.com → API access"},
+    "immunefi": {"label": "Immunefi", "category": "vault", "how_to": "immunefi.com → API key (programa)"},
+    # atlas — audit competitions
+    "code4rena": {"label": "Code4rena", "category": "atlas", "how_to": "code4rena.com → API"},
+    "cantina": {"label": "Cantina", "category": "atlas", "how_to": "cantina.xyz → API"},
+    "sherlock": {"label": "Sherlock", "category": "atlas", "how_to": "audits.sherlock.xyz → API"},
+    "codehawks": {"label": "CodeHawks", "category": "atlas", "how_to": "codehawks.cyfrin.io → API"},
+}
+
+_CATEGORY_LABELS = {
+    "forge": "Forge — bounty de código abierto",
+    "pulse": "Pulse — microtareas IA",
+    "vault": "Vault — bug bounty",
+    "atlas": "Atlas — auditorías",
+}
+
+
+@router.get("/earn/connections")
+def earn_connections() -> dict[str, Any]:
+    """Status of earn/security platform credentials (names only, never values)."""
+    from core.credentials.vault import (
+        REQUIRED_CREDENTIAL_FIELDS,
+        get_platform_credentials,
+        validate_credentials,
+    )
+
+    platforms = []
+    for name, meta in _PLATFORM_CATALOG.items():
+        valid, missing = validate_credentials(name)
+        configured = sorted(get_platform_credentials(name).keys())
+        required = REQUIRED_CREDENTIAL_FIELDS.get(name, [])
+        if valid:
+            status = "connected"
+        elif configured:
+            status = "partial"
+        else:
+            status = "missing"
+        platforms.append(
+            {
+                "platform": name,
+                "label": meta["label"],
+                "category": meta["category"],
+                "category_label": _CATEGORY_LABELS.get(meta["category"], meta["category"]),
+                "how_to": meta["how_to"],
+                "status": status,
+                "required_fields": required,
+                "missing_fields": missing,
+                "configured_fields": configured,
+            }
+        )
+    connected = sum(1 for p in platforms if p["status"] == "connected")
+    return {"platforms": platforms, "connected": connected, "total": len(platforms)}
+
+
+class PlatformCredentialsBody(BaseModel):
+    credentials: dict[str, str] = Field(..., min_length=1)
+
+
+@router.post("/earn/connections/{platform}")
+def earn_connection_set(platform: str, body: PlatformCredentialsBody) -> dict[str, Any]:
+    """Store credentials for an earn/security platform in the local vault.
+
+    Values are written to ``~/.config/ownex/opportunity.env`` (chmod 600)
+    and audit-logged; they are never echoed back.
+    """
+    from core.credentials.vault import set_platform_credential
+
+    platform = platform.strip().lower()
+    if platform not in _PLATFORM_CATALOG:
+        raise HTTPException(status_code=404, detail=f"Unknown platform: {platform}")
+
+    saved: list[str] = []
+    for field, value in body.credentials.items():
+        result = set_platform_credential(platform, field, value)
+        if not result.get("success"):
+            raise HTTPException(status_code=400, detail=result.get("error", "save failed"))
+        saved.append(field)
+
+    logger.info("[WORKSPACE] credentials set for %s: %s", platform, sorted(saved))
+    return {"platform": platform, "saved": sorted(saved)}
