@@ -29,6 +29,7 @@ _QUERIES = [
 # to the platform's funding page, otherwise news posts and discussions
 # mentioning bounties get ingested as fake tasks (e.g. "$100k bounty opens").
 _FUNDING_LINK_REQUIRED = {
+    "algora": re.compile(r"algora\.io/(?!explore|docs)[^\s)\]\"']+", re.I),
     "polar": re.compile(r"polar\.sh/(?!explore|docs)[^\s)\]\"']+", re.I),
     "issuehunt": re.compile(r"issuehunt\.io/[^\s)\]\"']+", re.I),
 }
