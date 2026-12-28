@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -180,8 +181,31 @@ def get_credentials() -> OpportunityCredentials:
     return _credentials
 
 
+# Placeholder/seeding values that must never be treated as real credentials.
+# Matches the test keys seeded in opportunity.env (``*_test_key``,
+# ``sk_live_test_*``, ``ghp_tu_token_aqui``, …) plus obviously fake values.
+_PLACEHOLDER_RE = re.compile(
+    r"(?i)(test[_-]?(key|token|pat|secret)|[_-]test[_-]|placeholder|example|"
+    r"dummy|fake|demo|sample|xxxx|aqui)"
+)
+
+
+def is_placeholder_credential(value: str) -> bool:
+    """True when a stored credential looks like a seeded placeholder."""
+    v = (value or "").strip()
+    if not v:
+        return True
+    if len(v) < 12:
+        return True
+    return bool(_PLACEHOLDER_RE.search(v))
+
+
 def get_platform_credentials(platform: str) -> dict[str, str]:
-    """Get credentials dict for a specific platform."""
+    """Get credentials dict for a specific platform.
+
+    Placeholder values (``*_test_key``, ``sk_live_test_*``, …) are filtered
+    out so adapters neither send fake keys nor report false connectivity.
+    """
     creds = get_credentials()
 
     cred_prefix = PLATFORM_MAP.get(platform.lower(), platform.lower())
@@ -191,7 +215,7 @@ def get_platform_credentials(platform: str) -> dict[str, str]:
         if field_name.startswith(cred_prefix + "_"):
             key = field_name[len(cred_prefix) + 1 :]  # Remove prefix + underscore
             value = getattr(creds, field_name)
-            if value:
+            if value and not is_placeholder_credential(value):
                 result[key] = value
 
     return result
