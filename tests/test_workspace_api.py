@@ -7,12 +7,14 @@ which run against the isolated test DB.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.middleware.session_auth import require_session
-from api.routers.workspace import router
+from api.routers.workspace import AgentChatAttachment, _build_chat_user_message, router
 from database.db import SessionLocal, init_db
 from database.models import Notification
 
@@ -193,6 +195,54 @@ class TestAgentsFacade:
         r = client.post("/api/workspace/agents/chat/stream", json={"message": ""})
         assert r.status_code == 400
 
+    def test_chat_manifest_includes_code_document_and_log(self) -> None:
+        manifest = _build_chat_user_message(
+            "Revisá esto",
+            [
+                AgentChatAttachment(name="app.py", mime_type="text/x-python", content="print('hola')"),
+                AgentChatAttachment(name="informe.md", mime_type="text/markdown", content="# Informe"),
+                AgentChatAttachment(name="server.log", mime_type="text/plain", content="ERROR 500"),
+            ],
+        )
+        assert "Adjuntos del usuario (3)" in manifest
+        assert "código: app.py" in manifest
+        assert "documento: informe.md" in manifest
+        assert "log: server.log" in manifest
+        assert "print('hola')" in manifest
+
+    def test_chat_manifest_image_travels_as_base64_metadata(self) -> None:
+        manifest = _build_chat_user_message(
+            "Mirá la captura",
+            [AgentChatAttachment(name="captura.png", mime_type="image/png", content="iVBORw0KGgo=", encoding="base64")],
+        )
+        assert "imagen: captura.png" in manifest
+        assert "Contenido base64 adjunto" in manifest
+
+    def test_chat_endpoint_serializes_attachments_for_provider(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        captured: dict[str, object] = {}
+
+        class FakeRouter:
+            async def route(self, *, task_type: str, messages: list[dict[str, str]]) -> SimpleNamespace:
+                captured["messages"] = messages
+                return SimpleNamespace(content="ok", provider="fake", model="m", duration_ms=1, error=None)
+
+        import core.copilot.providers.router as provider_router
+
+        monkeypatch.setattr(provider_router, "get_provider_router", lambda: FakeRouter())
+        r = client.post(
+            "/api/workspace/agents/chat",
+            json={
+                "message": "Analizá el log",
+                "attachments": [{"name": "app.log", "mime_type": "text/plain", "content": "TRACE ok"}],
+            },
+        )
+        assert r.status_code == 200
+        assert r.json()["response"] == "ok"
+        messages = captured["messages"]
+        assert isinstance(messages, list)
+        assert "TRACE ok" in messages[-1]["content"]
+        assert messages[-1]["content"].startswith("Analizá el log")
+
 
 class TestRemoteFacade:
     def test_overview_shape(self) -> None:
@@ -350,6 +400,7 @@ class TestNotificationsFacade:
         r = client.post("/api/workspace/notifications/read-all")
         assert r.status_code == 200
         assert "updated" in r.json()
+
 
 class TestWorkspaceEvents:
     def test_events_endpoint_streams_live_events(self) -> None:

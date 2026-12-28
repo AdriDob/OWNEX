@@ -21,11 +21,14 @@ interface WorkspaceHealth {
 
 const health = ref<WorkspaceHealth | null>(null)
 const healthError = ref(false)
+const healthStatus = computed(() => auth.healthStatus)
+const lastHealth = computed(() => auth.lastHealth)
 const unreadNotifications = ref(0)
 const pendingRemoteCommands = ref(0)
 const chatOpen = ref(localStorage.getItem('ownex-workspace-chat-open') === '1')
 const navWidth = ref(Number(localStorage.getItem('ownex-workspace-nav-width')) || 160)
 const chatWidth = ref(Number(localStorage.getItem('ownex-workspace-chat-width')) || 320)
+
 const isMobile = ref(
   typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches,
 )
@@ -186,10 +189,24 @@ function isActive(to: string): boolean {
 }
 
 const healthBadge = computed(() => {
-  if (healthError.value || !health.value) return { text: 'OFFLINE', cls: 'bg-destructive/20 text-destructive' }
-  if (health.value.api === 'ok') return { text: 'ONLINE', cls: 'bg-success/20 text-success' }
-  return { text: 'DEGRADED', cls: 'bg-warning/20 text-warning' }
+  if (health.value?.api === 'ok') return { text: 'ONLINE', cls: 'bg-success/20 text-success' }
+  if (healthStatus.value === 'disconnected' || healthError.value) {
+    return { text: 'OFFLINE', cls: 'bg-destructive/20 text-destructive' }
+  }
+  if (healthStatus.value === 'degraded') return { text: 'DEGRADED', cls: 'bg-warning/20 text-warning' }
+  return { text: 'CONNECTING', cls: 'bg-warning/20 text-warning' }
 })
+
+async function refreshHealth() {
+  try {
+    const res = await api.get<WorkspaceHealth>('/api/workspace/health')
+    health.value = res
+    healthError.value = false
+  } catch {
+    healthError.value = true
+  }
+}
+
 
 async function refreshNotifications() {
   try {
@@ -214,15 +231,6 @@ async function refreshRemote() {
   }
 }
 
-async function refreshHealth() {
-  try {
-    health.value = await api.get<WorkspaceHealth>('/api/workspace/health')
-    healthError.value = false
-  } catch {
-    healthError.value = true
-  }
-}
-
 onMounted(async () => {
   // Wait for the device session before the first API calls (avoids initial 401s).
   if (!auth.token) await auth.autoLogin()
@@ -230,6 +238,8 @@ onMounted(async () => {
   void refreshHealth()
   void refreshNotifications()
   void refreshRemote()
+  // Start progressive-retry health monitor (auth store).
+  auth.startHealthMonitor()
   const timer = setInterval(() => {
     void refreshHealth()
     void refreshNotifications()
@@ -244,6 +254,7 @@ onMounted(async () => {
   window.addEventListener('keydown', onGlobalKeydown)
   return () => {
     clearInterval(timer)
+    auth.stopHealthMonitor()
     eventsStore.disconnect()
     mq.removeEventListener('change', onMq)
     window.removeEventListener('keydown', onGlobalKeydown)
@@ -282,6 +293,14 @@ onMounted(async () => {
         >
           <span class="inline-block h-1.5 w-1.5 rounded-full" :class="eventsStore.isLive ? 'bg-success' : 'bg-muted-foreground'" />
           {{ eventsStore.isLive ? 'En vivo' : 'Off' }}
+        </span>
+        <!-- Connection state chip -->
+        <span
+          v-if="lastHealth"
+          class="rounded bg-surface-hover px-2 py-0.5 text-xs text-muted-foreground"
+          :title="`Última comprobación: ${lastHealth.timestamp ?? '—'}`"
+        >
+          {{ healthStatus }}
         </span>
         <button
           class="rounded px-2 py-0.5 text-xs text-muted-foreground hover:bg-surface-hover"

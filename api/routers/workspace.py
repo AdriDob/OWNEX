@@ -15,7 +15,7 @@ import os
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -300,6 +300,7 @@ def earn_opportunities(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
                     "title": item.get("title"),
                     "platform": item.get("platform"),
                     "reward": item.get("reward"),
+                    "currency": item.get("currency") or "USD",
                     "status": item.get("status"),
                     "category": item.get("category"),
                     "url": item.get("url") or "",
@@ -323,6 +324,7 @@ def earn_opportunities(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
                     "title": opp.get("title"),
                     "platform": opp.get("platform"),
                     "reward": opp.get("reward", 0.0),
+                    "currency": opp.get("currency") or "USD",
                     "status": opp.get("status"),
                     "category": opp.get("category"),
                     "url": opp.get("url") or "",
@@ -347,6 +349,8 @@ def earn_opportunities(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
                         "title": opp.name,
                         "platform": opp.platform,
                         "reward": opp.reward,
+                        # cycle_opportunities has no currency column: unknown stays None.
+                        "currency": None,
                         "status": opp.status,
                         "category": opp.source_type or "",
                         "url": opp.url or "",
@@ -384,6 +388,7 @@ def earn_opportunities(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
                     "title": opp.get("title"),
                     "platform": opp.get("source"),
                     "reward": opp.get("reward_max") or opp.get("reward_min") or 0,
+                    "currency": opp.get("currency"),
                     "status": "discovered",
                     "category": opp.get("category"),
                     "url": opp.get("url") or "",
@@ -731,12 +736,7 @@ def earn_income() -> dict[str, Any]:
 
         db = SessionLocal()
         try:
-            payouts = (
-                db.query(PayoutRecord)
-                .order_by(desc(PayoutRecord.created_at))
-                .limit(200)
-                .all()
-            )
+            payouts = db.query(PayoutRecord).order_by(desc(PayoutRecord.created_at)).limit(200).all()
             out["payouts"] = [
                 {
                     "id": p.id,
@@ -754,9 +754,7 @@ def earn_income() -> dict[str, Any]:
             confirmed_by_currency: dict[str, float] = {}
             for p in payouts:
                 if p.status == "confirmed":
-                    confirmed_by_currency[p.currency or "USD"] = round(
-                        confirmed_by_currency.get(p.currency or "USD", 0.0) + (p.amount or 0.0), 2
-                    )
+                    confirmed_by_currency[p.currency or "USD"] = round(confirmed_by_currency.get(p.currency or "USD", 0.0) + (p.amount or 0.0), 2)
             thresholds = [1, 100, 500, 1000]
             out["milestones"] = {
                 cur: [
@@ -1095,11 +1093,91 @@ class AgentChatMessage(BaseModel):
     content: str
 
 
+class AgentChatAttachment(BaseModel):
+    """Archivo adjunto al chat textual (código, documento, imagen o log).
+
+    El contenido textual se incorpora al manifiesto del proveedor; los
+    binarios (por ejemplo imágenes) viajan como base64 y se identifican por
+    metadatos para conservar el contrato ``content: str`` de los proveedores.
+    """
+
+    name: str = Field(min_length=1, max_length=255)
+    mime_type: str | None = None
+    content: str = Field(default="", max_length=5_000_000)
+    encoding: Literal["text", "base64"] = "text"
+    size: int | None = Field(default=None, ge=0)
+
+
 class AgentChatRequest(BaseModel):
     message: str
-    history: list[AgentChatMessage] = []
+    history: list[AgentChatMessage] = Field(default_factory=list)
     task_type: str = "chat"
     context: str | None = None
+    attachments: list[AgentChatAttachment] = Field(default_factory=list, max_length=12)
+
+
+_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".ico"}
+_CODE_EXTENSIONS = {
+    ".c",
+    ".cpp",
+    ".cs",
+    ".css",
+    ".go",
+    ".h",
+    ".html",
+    ".java",
+    ".js",
+    ".jsx",
+    ".kt",
+    ".php",
+    ".py",
+    ".rb",
+    ".rs",
+    ".sh",
+    ".sql",
+    ".swift",
+    ".ts",
+    ".tsx",
+    ".vue",
+    ".xml",
+    ".yaml",
+    ".yml",
+}
+_DOCUMENT_EXTENSIONS = {".csv", ".doc", ".docx", ".md", ".pdf", ".ppt", ".pptx", ".rst", ".txt", ".xls", ".xlsx"}
+_LOG_EXTENSIONS = {".log"}
+
+
+def _attachment_kind(attachment: AgentChatAttachment) -> str:
+    name = attachment.name.lower()
+    mime = (attachment.mime_type or "").lower()
+    suffix = Path(name).suffix
+    if mime.startswith("image/") or suffix in _IMAGE_EXTENSIONS:
+        return "imagen"
+    if mime.startswith("text/x-python") or suffix in _CODE_EXTENSIONS:
+        return "código"
+    if suffix in _LOG_EXTENSIONS or mime in {"text/x-log", "application/x-log"}:
+        return "log"
+    if mime.startswith("text/") or mime in {"application/json", "application/xml"} or suffix in _DOCUMENT_EXTENSIONS:
+        return "documento"
+    return "archivo"
+
+
+def _build_chat_user_message(message: str, attachments: list[AgentChatAttachment]) -> str:
+    """Serializa adjuntos en un manifiesto textual para proveedores string-only."""
+    if not attachments:
+        return message
+    lines = [message, "", f"Adjuntos del usuario ({len(attachments)}):"]
+    for index, attachment in enumerate(attachments, start=1):
+        mime = attachment.mime_type or "desconocido"
+        size = f" · {attachment.size} bytes" if attachment.size is not None else ""
+        lines.append(f"[{index}] {_attachment_kind(attachment)}: {attachment.name} ({mime}{size})")
+        if attachment.encoding == "base64":
+            lines.append(f"Contenido base64 adjunto ({len(attachment.content)} caracteres); el proveedor textual no decodifica binarios como imagen nativa.")
+        else:
+            lines.append("--- inicio adjunto ---")
+            lines.append(attachment.content)
+            lines.append("--- fin adjunto ---")
+    return "\n".join(lines)
 
 
 @router.post("/agents/chat")
@@ -1117,7 +1195,8 @@ async def agents_chat(body: AgentChatRequest) -> dict[str, Any]:
         history = [{"role": m.role, "content": m.content} for m in body.history]
         if body.context and body.context.strip():
             history = [{"role": "system", "content": body.context}] + history
-        messages = history + [{"role": "user", "content": body.message}]
+        user_message = _build_chat_user_message(body.message, body.attachments)
+        messages = history + [{"role": "user", "content": user_message}]
         result = await router_prov.route(task_type=body.task_type, messages=messages)
         return {
             "status": "ok" if not result.error else "error",
@@ -1150,7 +1229,8 @@ async def agents_chat_stream(body: AgentChatRequest) -> StreamingResponse:
             history = [{"role": m.role, "content": m.content} for m in body.history]
             if body.context and body.context.strip():
                 history = [{"role": "system", "content": body.context}] + history
-            messages = history + [{"role": "user", "content": body.message}]
+            user_message = _build_chat_user_message(body.message, body.attachments)
+            messages = history + [{"role": "user", "content": user_message}]
             async for token in router_prov.route_stream(task_type=body.task_type, messages=messages):
                 yield f"data: {token}\n\n"
             if router_prov.last_stream_provider:
@@ -1674,16 +1754,18 @@ def _collect_jobs() -> list[dict[str, Any]]:
             except Exception:
                 continue
             pid = d.get("pid")
-            jobs.append({
-                "lane": root.parent.name,
-                "id": d.get("id") or jf.parent.name,
-                "title": d.get("title") or d.get("program") or jf.parent.name,
-                "status": d.get("status"),
-                "reward": d.get("reward") or d.get("reward_usd") or d.get("max_reward_usd"),
-                "pid": pid,
-                "alive": _pid_alive(pid) if isinstance(pid, int) else False,
-                "updated_at": d.get("updated_at") or d.get("finished_at"),
-            })
+            jobs.append(
+                {
+                    "lane": root.parent.name,
+                    "id": d.get("id") or jf.parent.name,
+                    "title": d.get("title") or d.get("program") or jf.parent.name,
+                    "status": d.get("status"),
+                    "reward": d.get("reward") or d.get("reward_usd") or d.get("max_reward_usd"),
+                    "pid": pid,
+                    "alive": _pid_alive(pid) if isinstance(pid, int) else False,
+                    "updated_at": d.get("updated_at") or d.get("finished_at"),
+                }
+            )
     jobs.sort(key=lambda j: (not j["alive"], str(j.get("updated_at") or "")), reverse=True)
     return jobs
 
@@ -1713,17 +1795,19 @@ def agents_sessions() -> dict[str, Any]:
     for lane, lane_jobs in sorted(lanes.items()):
         alive = [j for j in lane_jobs if j["alive"]]
         latest = lane_jobs[0]
-        sessions.append({
-            "kind": "autopilot",
-            "name": lane,
-            "status": "running" if alive else "idle",
-            "objective": latest.get("title"),
-            "running_jobs": len(alive),
-            "total_jobs": len(lane_jobs),
-            "last_activity": latest.get("updated_at"),
-            "latest_status": latest.get("status"),
-            "reward": latest.get("reward"),
-        })
+        sessions.append(
+            {
+                "kind": "autopilot",
+                "name": lane,
+                "status": "running" if alive else "idle",
+                "objective": latest.get("title"),
+                "running_jobs": len(alive),
+                "total_jobs": len(lane_jobs),
+                "last_activity": latest.get("updated_at"),
+                "latest_status": latest.get("status"),
+                "reward": latest.get("reward"),
+            }
+        )
 
     try:
         from cores.ai.devin_tool import get_devin_tool
@@ -1732,15 +1816,17 @@ def agents_sessions() -> dict[str, Any]:
         available = tool.check_devin_available()
         tasks = tool.get_recent_tasks(500)
         running = [t for t in tasks if t.status == "running"]
-        sessions.append({
-            "kind": "devin",
-            "name": "Devin CLI",
-            "status": "available" if available else "unavailable",
-            "objective": f"{len(running)} tarea(s) en ejecución" if running else "sin tareas activas",
-            "running_jobs": len(running),
-            "total_jobs": len(tasks),
-            "version": tool.get_devin_version() if available else None,
-        })
+        sessions.append(
+            {
+                "kind": "devin",
+                "name": "Devin CLI",
+                "status": "available" if available else "unavailable",
+                "objective": f"{len(running)} tarea(s) en ejecución" if running else "sin tareas activas",
+                "running_jobs": len(running),
+                "total_jobs": len(tasks),
+                "version": tool.get_devin_version() if available else None,
+            }
+        )
     except Exception as exc:
         _err(errors, "devin", exc)
 
@@ -1748,13 +1834,15 @@ def agents_sessions() -> dict[str, Any]:
         from cores.remote_control.bridge import get_remote_bridge
 
         bridge = get_remote_bridge()
-        sessions.append({
-            "kind": "remote_bridge",
-            "name": "Remote Bridge (Omega→Alpha)",
-            "status": "active" if bridge.session_count else "idle",
-            "objective": f"{bridge.session_count} sesión(es) remota(s)",
-            "running_jobs": bridge.session_count,
-        })
+        sessions.append(
+            {
+                "kind": "remote_bridge",
+                "name": "Remote Bridge (Omega→Alpha)",
+                "status": "active" if bridge.session_count else "idle",
+                "objective": f"{bridge.session_count} sesión(es) remota(s)",
+                "running_jobs": bridge.session_count,
+            }
+        )
     except Exception as exc:
         _err(errors, "remote_bridge", exc)
 
@@ -1762,12 +1850,14 @@ def agents_sessions() -> dict[str, Any]:
         from core.copilot.providers.router import get_provider_router
 
         prov = get_provider_router()
-        sessions.append({
-            "kind": "copilot",
-            "name": "COPILOT ProviderRouter",
-            "status": "ready",
-            "objective": f"router: {type(prov).__name__}",
-        })
+        sessions.append(
+            {
+                "kind": "copilot",
+                "name": "COPILOT ProviderRouter",
+                "status": "ready",
+                "objective": f"router: {type(prov).__name__}",
+            }
+        )
     except Exception as exc:
         _err(errors, "copilot", exc)
 
@@ -1845,15 +1935,14 @@ def agents_activity(lines: int = Query(20, ge=1, le=100)) -> dict[str, Any]:
             if name == "scheduler":
                 try:
                     d = json.loads(line)
-                    e.update({
-                        "job_id": d.get("job_id"),
-                        "status": d.get("status"),
-                        "ts": d.get("started_at"),
-                    })
-                    e["text"] = (
-                        f"{d.get('job_id')} → {d.get('status')}"
-                        + (f" ({d.get('error')})" if d.get("error") else "")
+                    e.update(
+                        {
+                            "job_id": d.get("job_id"),
+                            "status": d.get("status"),
+                            "ts": d.get("started_at"),
+                        }
                     )
+                    e["text"] = f"{d.get('job_id')} → {d.get('status')}" + (f" ({d.get('error')})" if d.get("error") else "")
                 except Exception:
                     pass
             parsed.append(e)
@@ -1873,11 +1962,13 @@ def agents_activity(lines: int = Query(20, ge=1, le=100)) -> dict[str, Any]:
                 best = (mt, lf)
     if best is not None:
         raw = _tail_lines(best[1], min(lines, 40))
-        feeds.append({
-            "source": f"build_log:{best[1].parent.parent.parent.name}/{best[1].parent.name}",
-            "path": str(best[1]),
-            "entries": [{"text": ln[:500]} for ln in raw],
-        })
+        feeds.append(
+            {
+                "source": f"build_log:{best[1].parent.parent.parent.name}/{best[1].parent.name}",
+                "path": str(best[1]),
+                "entries": [{"text": ln[:500]} for ln in raw],
+            }
+        )
 
     out["feeds"] = feeds
     return out
@@ -1900,6 +1991,7 @@ def stop_job(body: JobStopBody) -> dict[str, Any]:
         return {"stopped": True, "pid": pid}
     except OSError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
 
 # ── Realtime events (SSE) ─────────────────────────────────────────────
 

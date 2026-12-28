@@ -79,6 +79,7 @@ interface Opportunity {
   title?: string
   source?: string
   reward?: number | null
+  currency?: string | null
   status?: string
   platform?: string
   category?: string
@@ -471,7 +472,7 @@ onMounted(() => loadForTab(tab.value))
         >
           <div class="flex items-center justify-between gap-2">
             <span class="text-sm font-medium">{{ o.title ?? o.id ?? 'Oportunidad' }}</span>
-            <span v-if="o.reward != null" class="text-xs text-success">{{ o.reward }}</span>
+            <span v-if="o.reward != null" class="text-xs text-success">{{ o.reward }} {{ o.currency ?? '' }}</span>
           </div>
           <div class="mt-1 flex gap-2 text-xs text-muted-foreground">
             <span v-if="o.source">{{ o.source }}</span>

@@ -1,9 +1,11 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
-import { api, getToken, setReauthHandler, setToken } from '@/lib/api'
+import { api, getToken, setToken, setReauthHandler } from '@/lib/api'
 
 const DEVICE_KEY = 'ownex-workspace-device-id'
+const HEALTH_KEY = 'ownex-workspace-last-health'
+const HEALTH_RETRY_MS = 5000
 
 function ensureDeviceId(): string {
   try {
@@ -30,13 +32,24 @@ interface LoginResponse {
   token?: string
 }
 
+interface MeResponse {
+  data?: { authenticated?: boolean; device_id?: string; user_id?: string } | null
+  error?: string | null
+}
+
+interface LastHealth {
+  api?: string
+  timestamp?: string
+}
+
 export const useAuthStore = defineStore('auth', () => {
   const token = ref<string | null>(getToken())
   const ready = ref(false)
   const error = ref<string | null>(null)
-
   const isAuthenticated = computed(() => token.value !== null)
-
+  const lastHealth = ref<LastHealth | null>(null)
+  const healthStatus = ref<'connecting' | 'online' | 'degraded' | 'disconnected'>('connecting')
+  const healthError = ref<string | null>(null)
   let loginInFlight: Promise<boolean> | null = null
 
   async function doLogin(): Promise<boolean> {
@@ -63,11 +76,28 @@ export const useAuthStore = defineStore('auth', () => {
     return false
   }
 
+  // Validate a stored token; on failure clear it so a fresh login happens.
+  async function validateToken(): Promise<boolean> {
+    try {
+      const res = await api.get<MeResponse>('/api/auth/me')
+      if (!res?.data?.authenticated) throw new Error(res?.error ?? 'Invalid token')
+      ready.value = true
+      return true
+    } catch {
+      token.value = null
+      setToken(null)
+      return false
+    }
+  }
+
   // Single-flight: concurrent callers (router guard, App onMounted, 401 retry)
   // share one login request instead of firing several.
   async function autoLogin(): Promise<boolean> {
     if (loginInFlight) return await loginInFlight
-    loginInFlight = doLogin().finally(() => {
+    loginInFlight = (async () => {
+      if (token.value && (await validateToken())) return true
+      return await doLogin()
+    })().finally(() => {
       loginInFlight = null
     })
     return await loginInFlight
@@ -82,5 +112,53 @@ export const useAuthStore = defineStore('auth', () => {
   // Any 401 from a stale token triggers a silent device re-login (once).
   setReauthHandler(async () => await autoLogin())
 
-  return { token, ready, error, isAuthenticated, autoLogin, logout }
+  // Progressive-retry health monitor.
+  let healthTimer: ReturnType<typeof setTimeout> | null = null
+  async function checkHealth() {
+    try {
+      const res = await api.get<{ status?: string }>('/api/health')
+      if (res?.status === 'ok') {
+        healthStatus.value = 'online'
+        healthError.value = null
+        lastHealth.value = { api: 'ok', timestamp: new Date().toISOString() }
+        try {
+          localStorage.setItem(HEALTH_KEY, JSON.stringify(lastHealth.value))
+        } catch {
+          /* storage unavailable */
+        }
+      } else {
+        healthStatus.value = 'degraded'
+        healthError.value = 'API response incomplete'
+      }
+    } catch {
+      healthStatus.value = 'disconnected'
+      healthError.value = 'Backend unreachable'
+    }
+  }
+
+  function startHealthMonitor() {
+    if (healthTimer) return
+    void checkHealth()
+    healthTimer = setInterval(() => void checkHealth(), HEALTH_RETRY_MS)
+  }
+  function stopHealthMonitor() {
+    if (healthTimer) {
+      clearInterval(healthTimer)
+      healthTimer = null
+    }
+  }
+
+  // Apply stored health on store create, before first interval.
+  try {
+    const stored = localStorage.getItem(HEALTH_KEY)
+    if (stored) {
+      const parsed = JSON.parse(stored) as LastHealth
+      lastHealth.value = { api: parsed.api, timestamp: parsed.timestamp }
+      if (parsed.api === 'ok') healthStatus.value = 'online'
+    }
+  } catch {
+    /* storage unavailable — start fresh */
+  }
+
+  return { token, ready, error, isAuthenticated, lastHealth, healthStatus, healthError, autoLogin, logout, startHealthMonitor, stopHealthMonitor }
 })

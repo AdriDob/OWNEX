@@ -8,6 +8,7 @@ export interface NbaAction {
   platform?: string
   reward_published?: number | null
   reward_caveat?: string
+  workbank_item_id?: string | null
   pending_requirements?: Array<{ label?: string; status?: string }>
 }
 

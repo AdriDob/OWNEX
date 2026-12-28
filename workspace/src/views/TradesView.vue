@@ -44,6 +44,7 @@ interface TradesData {
     summary?: {
       total_trades?: number
       winning_trades?: number
+      incomplete_trades?: number
       total_pnl?: number
       win_rate?: number
       data_trust?: string

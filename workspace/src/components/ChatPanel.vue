@@ -1,15 +1,9 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { api, getToken } from '@/lib/api'
-
-interface ChatMsg {
-  role: 'user' | 'assistant'
-  content: string
-  provider?: string
-  error?: boolean
-}
+import { type ChatAttachment, type ChatMsg, useChatStore } from '@/stores/chat'
 
 type ChatMode = 'chat' | 'reason' | 'code'
 
@@ -54,30 +48,98 @@ const SECTION_NAMES: Record<string, string> = {
   '/sistema/remoto': 'Sistema · Control remoto',
 }
 
-const STORAGE_KEY = 'ownex-workspace-chat-history'
-const MAX_STORED = 50
 const CONTEXT_TTL_MS = 30_000
-
-function loadHistory(): ChatMsg[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as ChatMsg[]
-    return Array.isArray(parsed) ? parsed.slice(-MAX_STORED) : []
-  } catch {
-    return []
-  }
-}
+const MAX_ATTACHMENTS = 12
+// 3.75 MB raw crece como máximo a 5M caracteres en base64 (límite del backend).
+const MAX_ATTACHMENT_BYTES = 3_750_000
+const MAX_ATTACHMENT_CHARS = 5_000_000
+const TEXT_ATTACHMENT_EXTENSIONS = new Set([
+  '.c', '.cpp', '.cs', '.css', '.csv', '.go', '.h', '.html', '.ini', '.java', '.js', '.json', '.jsx', '.kt',
+  '.log', '.md', '.php', '.py', '.rb', '.rs', '.sh', '.sql', '.swift', '.toml', '.ts', '.tsx', '.txt', '.vue',
+  '.xml', '.yaml', '.yml',
+])
 
 const route = useRoute()
+const chat = useChatStore()
+const { threads, activeId, activeThread, newThread, selectThread, deleteThread, appendMessage, clearThread } = chat
+const chatHistory = computed<ChatMsg[]>(() => activeThread.value?.messages ?? [])
+
 const chatInput = ref('')
-const chatHistory = ref<ChatMsg[]>(loadHistory())
+const pendingAttachments = ref<ChatAttachment[]>([])
+const fileInput = ref<HTMLInputElement | null>(null)
 const chatSending = ref(false)
 const chatError = ref<string | null>(null)
 const mode = ref<ChatMode>('chat')
 const abortCtrl = ref<AbortController | null>(null)
 
 let contextCache: { at: number; text: string } | null = null
+
+function isTextAttachment(file: File): boolean {
+  const mime = file.type.toLowerCase()
+  if (mime.startsWith('image/')) return false
+  if (mime.startsWith('text/')) return true
+  if (['application/json', 'application/xml', 'application/x-sh', 'application/javascript'].includes(mime)) return true
+  const name = file.name.toLowerCase()
+  return [...TEXT_ATTACHMENT_EXTENSIONS].some((ext) => name.endsWith(ext))
+}
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(reader.error ?? new Error('No se pudo leer el archivo'))
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : ''
+      const comma = result.indexOf(',')
+      resolve(comma >= 0 ? result.slice(comma + 1) : result)
+    }
+    reader.readAsDataURL(file)
+  })
+}
+
+function openFilePicker() {
+  fileInput.value?.click()
+}
+
+async function onAttachFiles(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  if (!files.length) return
+  chatError.value = null
+  const room = MAX_ATTACHMENTS - pendingAttachments.value.length
+  if (room <= 0) {
+    chatError.value = `Máximo ${MAX_ATTACHMENTS} adjuntos por mensaje`
+    return
+  }
+  if (files.length > room) chatError.value = `Se agregaron solo ${room} adjuntos (máximo ${MAX_ATTACHMENTS})`
+  for (const file of files.slice(0, room)) {
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      chatError.value = `${file.name} supera el límite de ${MAX_ATTACHMENT_BYTES / 1_000_000} MB`
+      continue
+    }
+    try {
+      const text = isTextAttachment(file)
+      const content = text ? await file.text() : await readAsDataUrl(file)
+      if (content.length > MAX_ATTACHMENT_CHARS) {
+        chatError.value = `${file.name} supera el límite de ${MAX_ATTACHMENT_CHARS} caracteres`
+        continue
+      }
+      pendingAttachments.value.push({
+        name: file.name,
+        mime_type: file.type || undefined,
+        content,
+        encoding: text ? 'text' : 'base64',
+        size: file.size,
+      })
+    } catch (e) {
+      chatError.value = e instanceof Error ? e.message : `No se pudo adjuntar ${file.name}`
+    }
+  }
+}
+
+function removeAttachment(index: number) {
+  pendingAttachments.value.splice(index, 1)
+}
 
 async function buildContext(): Promise<string> {
   if (contextCache && Date.now() - contextCache.at < CONTEXT_TTL_MS) return contextCache.text
@@ -110,18 +172,6 @@ async function buildContext(): Promise<string> {
   return text
 }
 
-watch(
-  chatHistory,
-  (msgs) => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(msgs.slice(-MAX_STORED)))
-    } catch {
-      /* storage unavailable */
-    }
-  },
-  { deep: true },
-)
-
 function stopChat() {
   abortCtrl.value?.abort()
 }
@@ -131,14 +181,21 @@ async function sendChat(text?: string) {
   if (!msg || chatSending.value) return
   if (!text) chatInput.value = ''
   chatError.value = null
-  chatHistory.value.push({ role: 'user', content: msg })
+  const attachments = pendingAttachments.value.slice()
+  pendingAttachments.value = []
+  appendMessage({
+    role: 'user',
+    content: msg,
+    attachments: attachments.map(({ name, mime_type, size }) => ({ name, mime_type, size })),
+  })
 
   const history = chatHistory.value
     .slice(-20, -1)
     .map((m) => ({ role: m.role, content: m.content }))
 
-  const assistantMsg: ChatMsg = { role: 'assistant', content: '' }
-  chatHistory.value.push(assistantMsg)
+  appendMessage({ role: 'assistant', content: '' })
+  const replyIndex = chatHistory.value.length - 1
+  const reply = () => chatHistory.value[replyIndex]
   chatSending.value = true
 
   const ctrl = new AbortController()
@@ -155,12 +212,12 @@ async function sendChat(text?: string) {
       headers,
       credentials: 'include',
       signal: ctrl.signal,
-      body: JSON.stringify({ message: msg, history, task_type: mode.value, context }),
+      body: JSON.stringify({ message: msg, history, task_type: mode.value, context, attachments }),
     })
     if (!res.ok || !res.body) {
-      const text = await res.text().catch(() => '')
-      assistantMsg.content = text || `HTTP ${res.status}`
-      assistantMsg.error = true
+      const errorText = await res.text().catch(() => '')
+      reply().content = errorText || `HTTP ${res.status}`
+      reply().error = true
       return
     }
 
@@ -179,26 +236,26 @@ async function sendChat(text?: string) {
           const data = line.slice(6)
           if (data === '[DONE]') continue
           if (data.startsWith('[ERROR]')) {
-            assistantMsg.content += `\n⚠ ${data.slice(8)}`
-            assistantMsg.error = true
+            reply().content += `\n⚠ ${data.slice(8)}`
+            reply().error = true
             continue
           }
           if (data.startsWith('[PROVIDER]')) {
-            assistantMsg.provider = data.slice(11).trim()
+            reply().provider = data.slice(11).trim()
             continue
           }
-          assistantMsg.content += data
+          reply().content += data
         }
       }
     }
-    if (!assistantMsg.content) assistantMsg.content = '(sin respuesta)'
+    if (!reply().content) reply().content = '(sin respuesta)'
   } catch (e) {
     if ((e as Error).name === 'AbortError') {
-      assistantMsg.content += '\n⏹ detenido'
+      reply().content += '\n⏹ detenido'
     } else {
-      assistantMsg.content = e instanceof Error ? e.message : 'Error de chat'
-      assistantMsg.error = true
-      chatError.value = assistantMsg.content
+      reply().content = e instanceof Error ? e.message : 'Error de chat'
+      reply().error = true
+      chatError.value = reply().content
     }
   } finally {
     chatSending.value = false
@@ -207,14 +264,28 @@ async function sendChat(text?: string) {
 }
 
 function clear() {
-  chatHistory.value = []
+  clearThread()
+  pendingAttachments.value = []
   chatError.value = null
   contextCache = null
-  try {
-    localStorage.removeItem(STORAGE_KEY)
-  } catch {
-    /* storage unavailable */
-  }
+}
+
+function openThread(id: string) {
+  abortCtrl.value?.abort()
+  chatError.value = null
+  selectThread(id)
+}
+
+function startThread() {
+  abortCtrl.value?.abort()
+  chatError.value = null
+  newThread()
+}
+
+function removeThread(id: string) {
+  abortCtrl.value?.abort()
+  chatError.value = null
+  deleteThread(id)
 }
 
 onMounted(() => {
@@ -247,15 +318,53 @@ defineExpose({ clear })
       <button class="text-xs text-muted-foreground hover:text-foreground" @click="clear">Limpiar</button>
     </div>
 
+    <div class="mb-2 flex items-center gap-1 overflow-x-auto border-b border-border pb-2 text-xs">
+      <button
+        v-for="t in threads"
+        :key="t.id"
+        class="max-w-32 shrink-0 truncate rounded px-2 py-0.5 transition-colors"
+        :class="t.id === activeId ? 'bg-primary/20 text-foreground' : 'text-muted-foreground hover:bg-surface-hover'"
+        :title="t.title"
+        @click="openThread(t.id)"
+      >
+        {{ t.title }}
+      </button>
+      <button
+        class="shrink-0 rounded px-2 py-0.5 text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+        title="Nueva conversación"
+        @click="startThread"
+      >
+        +
+      </button>
+      <button
+        v-if="threads.length > 1"
+        class="shrink-0 rounded px-2 py-0.5 text-muted-foreground transition-colors hover:bg-surface-hover hover:text-destructive"
+        title="Borrar conversación actual"
+        @click="removeThread(activeId)"
+      >
+        ×
+      </button>
+    </div>
+
     <div class="mb-2 flex-1 space-y-2 overflow-y-auto rounded bg-background p-3">
       <p v-if="!chatHistory.length" class="text-xs text-muted-foreground">
-        Operador de OWNEX: consulta estado, pagos, jobs y oportunidades. El contexto de la sección actual se envía con cada mensaje.
+        Operador de OWNEX: chat textual para consultar estado, pagos, jobs y oportunidades. Adjuntá archivos, código,
+        documentos, imágenes o logs. El contexto de la sección actual se envía con cada mensaje.
       </p>
       <div v-for="(m, i) in chatHistory" :key="i" class="text-sm">
         <span class="text-xs font-semibold" :class="m.role === 'user' ? 'text-primary' : 'text-success'">
           {{ m.role === 'user' ? 'Vos' : (m.provider ?? 'OWNEX') }}:
         </span>
         <span class="whitespace-pre-wrap" :class="{ 'text-destructive': m.error }"> {{ m.content }}</span>
+        <div v-if="m.attachments?.length" class="mt-1 flex flex-wrap gap-1">
+          <span
+            v-for="(a, ai) in m.attachments"
+            :key="`${a.name}-${ai}`"
+            class="rounded bg-surface-hover px-1.5 py-0.5 text-[11px] text-muted-foreground"
+          >
+            {{ a.name }}
+          </span>
+        </div>
       </div>
       <p v-if="chatSending" class="text-xs text-muted-foreground">Generando…</p>
     </div>
@@ -272,11 +381,31 @@ defineExpose({ clear })
     </div>
 
     <p v-if="chatError" class="mb-1 text-xs text-destructive">{{ chatError }}</p>
+    <div v-if="pendingAttachments.length" class="mb-2 flex flex-wrap gap-1">
+      <span
+        v-for="(a, i) in pendingAttachments"
+        :key="`${a.name}-${i}`"
+        class="flex items-center gap-1 rounded bg-surface-hover px-2 py-0.5 text-xs text-muted-foreground"
+      >
+        {{ a.name }}
+        <button class="text-muted-foreground hover:text-foreground" title="Quitar adjunto" @click="removeAttachment(i)">×</button>
+      </span>
+    </div>
     <div class="flex gap-2">
+      <input ref="fileInput" type="file" multiple class="hidden" @change="onAttachFiles" />
+      <button
+        type="button"
+        class="rounded border border-border px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+        title="Adjuntar archivos, código, documentos, imágenes o logs"
+        :disabled="chatSending"
+        @click="openFilePicker"
+      >
+        Adjuntar
+      </button>
       <input
         v-model="chatInput"
         type="text"
-        placeholder="Preguntale a OWNEX…"
+        placeholder="Escribí y adjuntá archivos, código, documentos, imágenes o logs…"
         class="flex-1 rounded border border-border bg-background px-3 py-1.5 text-sm"
         :disabled="chatSending"
         @keydown.enter="sendChat()"
