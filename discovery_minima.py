@@ -8,6 +8,7 @@ Esto es el "Discovery" del Income Engine — paso previo a Income Engine Expansi
 """
 
 import asyncio
+import json
 
 from cores.ai.runtime import ai_code
 from cores.ai.runtime.interfaces import RoutingContext, TaskType

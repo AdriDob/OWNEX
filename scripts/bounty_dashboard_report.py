@@ -37,7 +37,6 @@ def parse_session_body(body: str):
 
 def compute_stats(sessions):
     """Compute statistics."""
-    now = datetime.now()
     total_sessions = len(sessions)
     total_hours = 0
     daily_hours = {}
@@ -97,6 +96,7 @@ def compute_stats(sessions):
 
 def generate_html(stats):
     """Generate the HTML report."""
+    now = datetime.now()
     # Format daily hours for display
     daily_lines = []
     for date, hours in sorted(stats["daily_hours"].items()):
@@ -105,15 +105,13 @@ def generate_html(stats):
 
     # Weekly summary
     weekly_lines = []
-    for (wy, ww), h in stats["weekly_hours"].items():
-        from datetime import datetime
-
+    for (wy, _ww), h in stats["weekly_hours"].items():
         try:
             # Get year-week name
             year, week = wy
             dt = datetime.strptime(f"{year}-W{week}-1", "%G-W%V-%u")
             week_name = dt.strftime("%Y-W%W")
-        except:
+        except Exception:
             week_name = f"Week {wy}"
         weekly_lines.append(f"  <li>{week_name}: {h:.1f} h</li>")
     weekly_html = "<ul>" + "\n".join(weekly_lines) + "</ul>" if weekly_lines else "  <li>Sin datos</li>"
@@ -141,10 +139,10 @@ def generate_html(stats):
         .container {{ max-width: 900px; margin: 0 auto; }}
         h1 {{ color: #10b981; border-bottom: 1px solid #333; padding-bottom: 1rem; }}
         .stats {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin: 2rem 0; }}
-        .stat-card {{ 
-            background: #1a1a1a; 
-            padding: 1.5rem; 
-            border-radius: 8px; 
+        .stat-card {{
+            background: #1a1a1a;
+            padding: 1.5rem;
+            border-radius: 8px;
             border: 1px solid #333;
         }}
         .stat-number {{ font-size: 2rem; font-weight: bold; color: #10b981; }}
@@ -207,6 +205,7 @@ def generate_html(stats):
     </div>
 </body>
 </html>"""
+    return html
 
 
 def main():

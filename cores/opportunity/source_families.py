@@ -12,7 +12,6 @@ platform tags like ``api`` are too noisy for family detection).
 from __future__ import annotations
 
 from enum import StrEnum
-
 from typing import Any
 
 

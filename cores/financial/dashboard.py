@@ -21,8 +21,8 @@ from typing import Any
 
 from cores.crypto.coingecko import get_coingecko_feed
 from cores.crypto.sync_manager import get_crypto_sync_manager
-from cores.financial.withdrawal import get_summary as get_withdrawal_summary
 from cores.financial.truth_layer import get_truth_layer
+from cores.financial.withdrawal import get_summary as get_withdrawal_summary
 from cores.ledger import _all_entries, compute_wallet, get_history
 
 logger = logging.getLogger("ownex.financial.dashboard")
