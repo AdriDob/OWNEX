@@ -1,4 +1,4 @@
-"""Append-only local persistence for prediction paper scenarios."""
+"""Append-only local persistence for prediction paper scenarios and raw market snapshots."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import threading
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -15,10 +16,11 @@ logger = logging.getLogger("ownex.prediction_intelligence.store")
 
 
 class PredictionScenarioStore:
-    """Persist paper scenarios outside the repository and Financial Truth ledger."""
+    """Persist paper scenarios and source snapshots outside Financial Truth."""
 
-    def __init__(self, path: Path | None = None) -> None:
+    def __init__(self, path: Path | None = None, snapshots_path: Path | None = None) -> None:
         self._explicit_path = Path(path) if path is not None else None
+        self._explicit_snapshots_path = Path(snapshots_path) if snapshots_path is not None else None
         self._lock = threading.RLock()
 
     @property
@@ -27,28 +29,37 @@ class PredictionScenarioStore:
             return self._explicit_path
         return get_config().data_dir / "prediction_intelligence" / "paper_scenarios.jsonl"
 
-    def append(self, item: dict[str, Any]) -> None:
-        path = self.path
+    @property
+    def snapshots_path(self) -> Path:
+        if self._explicit_snapshots_path is not None:
+            return self._explicit_snapshots_path
+        return get_config().data_dir / "prediction_intelligence" / "market_snapshots.jsonl"
+
+    def _append(self, path: Path, item: dict[str, Any]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        line = json.dumps(item, ensure_ascii=False, sort_keys=True, default=str) + "\n"
+        encoded = (json.dumps(item, ensure_ascii=False, sort_keys=True, default=str) + "\n").encode("utf-8")
+        if len(encoded) > 2_000_000:
+            raise ValueError("Prediction record exceeds the 2 MB safety limit")
         with self._lock:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-            with os.fdopen(fd, "a", encoding="utf-8") as handle:
-                handle.write(line)
-                handle.flush()
-                os.fsync(handle.fileno())
+            try:
+                view = memoryview(encoded)
+                while view:
+                    written = os.write(fd, view)
+                    if written <= 0:
+                        raise OSError("Short write while appending prediction record")
+                    view = view[written:]
+            finally:
+                os.close(fd)
             try:
                 os.chmod(path, 0o600)
             except OSError:
-                logger.warning("Could not enforce private mode on prediction scenario file: %s", path)
+                logger.warning("Could not enforce private mode on prediction file: %s", path)
 
-    def recent(self, limit: int = 50) -> list[dict[str, Any]]:
-        if limit < 1:
+    def _recent(self, path: Path, limit: int) -> list[dict[str, Any]]:
+        if limit < 1 or not path.exists():
             return []
-        path = self.path
-        if not path.exists():
-            return []
-        records: list[dict[str, Any]] = []
+        records: deque[dict[str, Any]] = deque(maxlen=min(limit, 200))
         with self._lock:
             try:
                 with path.open(encoding="utf-8") as handle:
@@ -56,14 +67,34 @@ class PredictionScenarioStore:
                         try:
                             record = json.loads(line)
                         except json.JSONDecodeError:
-                            logger.warning("Skipping malformed prediction paper scenario line")
+                            logger.warning("Skipping malformed prediction JSONL record")
                             continue
                         if isinstance(record, dict):
                             records.append(record)
             except OSError:
-                logger.exception("Could not read prediction paper scenarios")
+                logger.exception("Could not read prediction JSONL file: %s", path)
                 return []
-        return list(reversed(records[-min(limit, 200):]))
+        return list(reversed(records))
+
+    def append(self, item: dict[str, Any]) -> None:
+        """Append a paper-calculation scenario."""
+        self._append(self.path, item)
+
+    def recent(self, limit: int = 50) -> list[dict[str, Any]]:
+        """Read at most 200 newest scenario records."""
+        return self._recent(self.path, limit)
+
+    def append_market_snapshot(self, item: dict[str, Any]) -> None:
+        """Append a raw provider snapshot, kept separate from scenario history."""
+        if item.get("live_orders_enabled") is not False:
+            raise ValueError("Only read-only market snapshots may be persisted")
+        if not item.get("raw_response_sha256"):
+            raise ValueError("Market snapshots require a raw response SHA-256")
+        self._append(self.snapshots_path, item)
+
+    def recent_market_snapshots(self, limit: int = 50) -> list[dict[str, Any]]:
+        """Read at most 200 newest raw market snapshots."""
+        return self._recent(self.snapshots_path, limit)
 
 
 _default_store: PredictionScenarioStore | None = None
