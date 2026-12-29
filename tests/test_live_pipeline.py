@@ -973,13 +973,11 @@ class TestFundingState:
             url="https://hackerone.com/programs/acme",
             reward=10000.0,
             category="bug_bounty",
-            raw={
-                "reward_terms": {
-                    "basis": "fixed_reward_schedule",
-                    "verification_status": "source_verified",
-                    "evidence_url": "https://hackerone.com/acme/policy",
-                    "typical_reward_usd": 250.0,
-                }
+            reward_terms={
+                "basis": "fixed_reward_schedule",
+                "verification_status": "source_verified",
+                "evidence_url": "https://hackerone.com/acme/policy",
+                "typical_reward_usd": 250.0,
             },
         )
         score = score_opportunity(opp)
