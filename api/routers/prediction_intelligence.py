@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 from uuid import uuid4
@@ -65,7 +65,7 @@ def _serialized_input(model: BaseModel) -> dict[str, object]:
 def _persist(strategy: str, request: BaseModel, result: dict[str, object]) -> dict[str, object]:
     scenario = {
         "scenario_id": str(uuid4()),
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "mode": "PAPER_ONLY",
         "strategy": strategy,
         "input": _serialized_input(request),
