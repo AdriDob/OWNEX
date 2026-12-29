@@ -175,6 +175,8 @@ class LiveOpportunity:
     # Curated reward terms. Never populated from an unverified badge or
     # arbitrary scraped claim; source verification is required by policy.
     reward_terms: dict[str, Any] | None = None
+    # Independently curated payout evidence; adapters cannot set this field.
+    payout_terms: dict[str, Any] | None = None
     fetched_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     last_seen_at: str = ""
     evidence_url: str = ""
@@ -231,6 +233,8 @@ class LiveStore:
         existing.tags = opp.tags or existing.tags
         if opp.reward_terms:
             existing.reward_terms = opp.reward_terms
+        if opp.payout_terms:
+            existing.payout_terms = opp.payout_terms
         # Reappeared in a fresh fetch → live evidence again.
         if existing.status == "expired":
             existing.status = "discovered"
