@@ -43,8 +43,6 @@ class CompleteSetSimulationRequest(BaseModel):
     no_fill_ratio: Decimal = Field(ge=Decimal("0"), le=Decimal("1"))
     fee_rate_bps: Decimal = Field(ge=Decimal("0"), le=Decimal("5000"))
     gas_usd: Decimal = Field(ge=Decimal("0"), le=MAX_PAPER_CAPITAL_USD)
-    fee_schedule_verified: bool = False
-    gas_estimate_verified: bool = False
 
 
 class MarketMakingSimulationRequest(BaseModel):
@@ -56,9 +54,6 @@ class MarketMakingSimulationRequest(BaseModel):
     rebate_bps: Decimal = Field(ge=Decimal("0"), le=Decimal("5000"))
     adverse_selection_bps: Decimal = Field(ge=Decimal("0"), le=Decimal("5000"))
     gas_usd: Decimal = Field(ge=Decimal("0"), le=MAX_PAPER_CAPITAL_USD)
-    fee_schedule_verified: bool = False
-    rebate_schedule_verified: bool = False
-    gas_estimate_verified: bool = False
     evidence_kind: Literal["ASSUMPTION", "REPLAY_OBSERVED"] = "ASSUMPTION"
     evidence_reference: str = Field(default="", max_length=500)
 
@@ -132,6 +127,10 @@ def simulate_complete_set_route(request: CompleteSetSimulationRequest) -> dict[s
     data = request.dict()
     data["yes_asks"] = [item.dict() for item in request.yes_asks]
     data["no_asks"] = [item.dict() for item in request.no_asks]
+    # The API has no trusted fee/gas oracle or evidence verifier yet. Ignore
+    # client claims and fail closed until a future provider verifier exists.
+    data["fee_schedule_verified"] = False
+    data["gas_estimate_verified"] = False
     try:
         result = simulate_complete_set(data)
     except ValueError as exc:
@@ -142,8 +141,14 @@ def simulate_complete_set_route(request: CompleteSetSimulationRequest) -> dict[s
 
 @router.post("/simulate/market-making")
 def simulate_market_making_route(request: MarketMakingSimulationRequest) -> dict[str, object]:
+    data = request.dict()
+    # Caller-provided booleans are deliberately not part of the request
+    # contract; costs stay unverified until source-backed verification exists.
+    data["fee_schedule_verified"] = False
+    data["rebate_schedule_verified"] = False
+    data["gas_estimate_verified"] = False
     try:
-        result = simulate_market_making(request.dict())
+        result = simulate_market_making(data)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     scenario = _persist("market_making", request, result)
