@@ -1141,6 +1141,11 @@ class TestAutonomousQueueV5:
         [
             {},
             {"kind": "AUDIT_CONTEST", "total_prize_pool_usd": 5000.0},
+            {
+                "kind": "AUDIT_CONTEST",
+                "total_prize_pool_usd": 5000.0,
+                "total_prize_pool_currency": "USD",
+            },
         ],
     )
     def test_non_usd_contest_pool_is_not_reused_as_usd(self, stored_economics):
