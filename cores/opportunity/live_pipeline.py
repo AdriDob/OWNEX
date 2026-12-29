@@ -824,18 +824,33 @@ def autonomous_task_queue(
             entry["economics"] = econ
         if include_plans:
             entry["plan"] = build_plan(opp, meta)
-        reward_basis_factor = _REWARD_BASIS_FACTORS.get(meta.get("reward_basis", "unknown"), 0.0)
+        reward_basis = meta.get("reward_basis", "unknown")
+        reward_basis_factor = _REWARD_BASIS_FACTORS.get(reward_basis, 0.0)
         advertised_reward_usd = _usd_native_amount(opp.reward, opp.currency)
         nominal_reward = _positive_finite_amount(opp.reward)
+        if reward_basis == "fixed_reward_schedule":
+            ranking_reward_usd = _positive_finite_amount(meta.get("typical_reward_usd"))
+            ranking_value_status = "VERIFIED_FIXED_SCHEDULE_USD" if ranking_reward_usd is not None else "USD_TASK_REWARD_UNAVAILABLE"
+        elif reward_basis == "task_amount":
+            ranking_reward_usd = advertised_reward_usd
+            ranking_value_status = (
+                "USD_NATIVE" if ranking_reward_usd is not None
+                else "UNCONVERTED_CURRENCY" if nominal_reward is not None
+                else "AMOUNT_UNKNOWN"
+            )
+        else:
+            ranking_reward_usd = None
+            ranking_value_status = (
+                "UNCONVERTED_CURRENCY" if nominal_reward is not None and advertised_reward_usd is None
+                else "USD_TASK_REWARD_UNAVAILABLE"
+            )
         entry["advertised_reward_usd"] = advertised_reward_usd
-        entry["reward_value_status"] = (
-            "USD_NATIVE" if advertised_reward_usd is not None
-            else "UNCONVERTED_CURRENCY" if nominal_reward is not None and nominal_reward > 0
-            else "AMOUNT_UNKNOWN"
-        )
+        entry["ranking_reward_usd"] = ranking_reward_usd
+        entry["reward_value_status"] = ranking_value_status
         # A nominal amount in EUR, SOL, USDC, or any other non-USD unit is
         # not comparable to USD tasks until an evidence-backed FX layer exists.
-        reward_ev = meta["autonomy_score"] * (advertised_reward_usd or 0.0) * reward_basis_factor
+        # Fixed schedules use the verified typical tier, never the program max.
+        reward_ev = meta["autonomy_score"] * (ranking_reward_usd or 0.0) * reward_basis_factor
         entry["reward_basis_factor"] = reward_basis_factor
         entry["rank_score"] = round(
             reward_ev * _ELIGIBILITY_SORT_FACTOR.get(elig["status"], 0.7) * comp_mult,
