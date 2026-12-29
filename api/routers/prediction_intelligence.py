@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
@@ -10,6 +11,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from cores.connections import permissions
 from cores.prediction_intelligence.engine import (
     DEFAULT_PAPER_BUDGET_USD,
     MAX_PAPER_CAPITAL_USD,
@@ -21,6 +23,10 @@ from cores.prediction_intelligence.policy import (
     LIVE_ORDER_ENABLED,
     WITHDRAW_ENABLED,
     list_provider_policies,
+)
+from cores.prediction_intelligence.providers.limitless import (
+    LimitlessPublicDataClient,
+    ProviderResponseError,
 )
 from cores.prediction_intelligence.store import get_prediction_scenario_store
 
@@ -79,6 +85,49 @@ def _persist(strategy: str, request: BaseModel, result: dict[str, object]) -> di
     return scenario
 
 
+def _limitless_runtime_status() -> dict[str, object]:
+    """Compute the fail-closed state of the optional public data connector."""
+    legal_review_approved = os.getenv("OWNEX_PREDICTION_LIMITLESS_LEGAL_REVIEW_APPROVED", "0") == "1"
+    try:
+        permission_mode = str(permissions.get_mode("limitless"))
+        public_data_allowed = permissions.allows("limitless", permissions.Capability.PUBLIC_DATA_READ)
+    except Exception:
+        permission_mode = "DISCONNECTED"
+        public_data_allowed = False
+
+    enabled = legal_review_approved and public_data_allowed
+    if not legal_review_approved:
+        reason = "Bloqueado: falta revisión legal de elegibilidad para Argentina."
+    elif not public_data_allowed:
+        reason = "Bloqueado: la conexión Limitless no tiene permiso READ_ONLY/PUBLIC_DATA_READ."
+    else:
+        reason = "Solo lectura pública habilitada; no existe ejecución ni conexión de wallet."
+
+    return {
+        "provider": "limitless",
+        "enabled": enabled,
+        "mode": "READ_ONLY" if enabled else "READ_ONLY_PENDING_REVIEW",
+        "legal_review_approved": legal_review_approved,
+        "permission_mode": permission_mode,
+        "public_data_read_enabled": enabled,
+        "live_orders_enabled": False,
+        "funds_transfer_enabled": False,
+        "withdraw_enabled": False,
+        "reason": reason,
+    }
+
+
+def _require_limitless_read_only() -> None:
+    status = _limitless_runtime_status()
+    if not status["enabled"]:
+        raise HTTPException(status_code=403, detail=str(status["reason"]))
+
+
+def _limitless_client() -> LimitlessPublicDataClient:
+    _require_limitless_read_only()
+    return LimitlessPublicDataClient(enabled=True)
+
+
 @router.get("/status")
 def prediction_intelligence_status() -> dict[str, object]:
     return {
@@ -91,6 +140,7 @@ def prediction_intelligence_status() -> dict[str, object]:
         "max_paper_capital_usd": str(MAX_PAPER_CAPITAL_USD),
         "connected_market_data_providers": [],
         "automated_bots_running": 0,
+        "limitless_read_only": _limitless_runtime_status(),
         "bots": [
             {
                 "id": "complete_set_arbitrage",
@@ -98,7 +148,7 @@ def prediction_intelligence_status() -> dict[str, object]:
                 "state": "PAPER_SIMULATION_READY",
                 "automated": False,
                 "live_orders_enabled": False,
-                "input_mode": "MANUAL_MARKET_SNAPSHOT",
+                "input_mode": "MANUAL_OR_APPROVED_READ_ONLY_SNAPSHOT",
             },
             {
                 "id": "market_making",
@@ -106,7 +156,7 @@ def prediction_intelligence_status() -> dict[str, object]:
                 "state": "PAPER_SIMULATION_READY",
                 "automated": False,
                 "live_orders_enabled": False,
-                "input_mode": "MANUAL_REPLAY_OR_SNAPSHOT",
+                "input_mode": "MANUAL_OR_APPROVED_READ_ONLY_SNAPSHOT",
             },
         ],
         "providers": list_provider_policies(),
@@ -127,8 +177,6 @@ def simulate_complete_set_route(request: CompleteSetSimulationRequest) -> dict[s
     data = request.dict()
     data["yes_asks"] = [item.dict() for item in request.yes_asks]
     data["no_asks"] = [item.dict() for item in request.no_asks]
-    # The API has no trusted fee/gas oracle or evidence verifier yet. Ignore
-    # client claims and fail closed until a future provider verifier exists.
     data["fee_schedule_verified"] = False
     data["gas_estimate_verified"] = False
     try:
@@ -142,8 +190,6 @@ def simulate_complete_set_route(request: CompleteSetSimulationRequest) -> dict[s
 @router.post("/simulate/market-making")
 def simulate_market_making_route(request: MarketMakingSimulationRequest) -> dict[str, object]:
     data = request.dict()
-    # Caller-provided booleans are deliberately not part of the request
-    # contract; costs stay unverified until source-backed verification exists.
     data["fee_schedule_verified"] = False
     data["rebate_schedule_verified"] = False
     data["gas_estimate_verified"] = False
@@ -153,3 +199,37 @@ def simulate_market_making_route(request: MarketMakingSimulationRequest) -> dict
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     scenario = _persist("market_making", request, result)
     return {"success": True, "scenario": scenario}
+
+
+@router.get("/providers/limitless/markets")
+def list_limitless_active_clob_markets(limit: int = 10, page: int = 1) -> dict[str, object]:
+    """Fetch public CLOB metadata only after both external and OWNEX gates pass."""
+    client = _limitless_client()
+    try:
+        data = client.list_active_clob_markets(limit=limit, page=page)
+        return {"success": True, **data, "live_orders_enabled": False}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Limitless public market-data request failed") from exc
+    finally:
+        client.close()
+
+
+@router.post("/providers/limitless/capture/{slug}")
+def capture_limitless_clob_snapshot(slug: str) -> dict[str, object]:
+    """Capture one read-only CLOB snapshot, hash its raw response and persist it."""
+    client = _limitless_client()
+    try:
+        snapshot = client.get_orderbook(slug)
+        get_prediction_scenario_store().append_market_snapshot(snapshot)
+        public_snapshot = {key: value for key, value in snapshot.items() if key != "raw_payload"}
+        return {"success": True, "snapshot": public_snapshot, "live_orders_enabled": False}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ProviderResponseError as exc:
+        raise HTTPException(status_code=502, detail="Limitless returned an unsupported orderbook schema") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Limitless read-only orderbook capture failed") from exc
+    finally:
+        client.close()
