@@ -76,7 +76,7 @@ def test_market_making_input_is_always_labeled_as_assumption_by_ui_default(clien
         "/api/prediction-intelligence/simulate/market-making",
         json={
             "market_id": "maker-unit-test",
-            "captured_at": datetime.now(timezone.utc).isoformat(),
+            "captured_at": datetime.now(UTC).isoformat(),
             "filled_notional_usd": "2",
             "round_trip_spread_bps": "30",
             "total_fee_bps": "5",
@@ -102,7 +102,7 @@ def test_market_making_replay_claim_and_client_cost_flags_are_not_trusted(client
         "/api/prediction-intelligence/simulate/market-making",
         json={
             "market_id": "unverified-replay-claim",
-            "captured_at": datetime.now(timezone.utc).isoformat(),
+            "captured_at": datetime.now(UTC).isoformat(),
             "filled_notional_usd": "2",
             "round_trip_spread_bps": "30",
             "total_fee_bps": "5",
@@ -131,7 +131,7 @@ def test_scenario_budget_over_hard_cap_is_rejected(client: TestClient) -> None:
         "/api/prediction-intelligence/simulate/complete-set",
         json={
             "market_id": "over-cap",
-            "captured_at": datetime.now(timezone.utc).isoformat(),
+            "captured_at": datetime.now(UTC).isoformat(),
             "requested_quantity": "1",
             "budget_usd": "5.01",
             "yes_asks": [{"price": "0.45", "size": "10"}],
