@@ -41,8 +41,46 @@ class TestClassify:
     def test_audit_contest_is_autonomous(self):
         meta = classify(_opp(platform="code4rena", adapter="code4rena", category="bug_bounty", url="https://code4rena.com/audits/2026-01-acme", reward=20000.0))
         assert meta["kind"] == "audit_contest"
-        assert meta["reward_basis"] == "task_amount"
+        assert meta["reward_basis"] == "shared_prize_pool"
         assert is_autonomous(meta)
+
+    def test_security_program_fixed_schedule_requires_verified_source_evidence(self):
+        program = _opp(
+            platform="hackerone",
+            adapter="hackerone",
+            category="bug_bounty",
+            url="https://hackerone.com/programs/acme",
+            reward=10000.0,
+            metadata={
+                "reward_terms": {
+                    "basis": "fixed_reward_schedule",
+                    "verification_status": "source_verified",
+                    "evidence_url": "https://hackerone.com/acme/policy",
+                    "typical_reward_usd": 250.0,
+                }
+            },
+        )
+        meta = classify(program)
+        assert meta["reward_basis"] == "fixed_reward_schedule"
+        assert meta["typical_reward_usd"] == 250.0
+
+    def test_unverified_reward_schedule_stays_program_max(self):
+        program = _opp(
+            platform="hackerone",
+            adapter="hackerone",
+            category="bug_bounty",
+            url="https://hackerone.com/programs/acme",
+            reward=10000.0,
+            metadata={
+                "reward_terms": {
+                    "basis": "fixed_reward_schedule",
+                    "verification_status": "reported",
+                    "evidence_url": "https://hackerone.com/acme/policy",
+                    "typical_reward_usd": 250.0,
+                }
+            },
+        )
+        assert classify(program)["reward_basis"] == "program_max_payout"
 
     def test_sponsors_out_of_scope(self):
         meta = classify(_opp(platform="github_sponsors", adapter="github_sponsors", category="dev_bounty", url="https://github.com/sponsors/foo"))
