@@ -66,3 +66,15 @@ Example:
 ```
 
 This policy does not mark funds as escrowed, payouts as guaranteed, or revenue as earned. Unrecognized reward-basis values fail closed and receive zero task-ranking credit. Non-USD rewards are preserved as nominal amounts but are not converted into USD ranking or profitability metrics without a separately evidenced FX mechanism.
+
+
+## Argentina payout-readiness gate
+
+Reward assurance and payout readiness are separate dimensions. A source-backed reward schedule does not prove that a researcher in Argentina can receive payment. Only independently curated payout_terms are trusted; adapter payloads and scraped metadata cannot self-assert source verification.
+
+- VERIFIED: Argentina is explicitly supported and method, currency, network when relevant, KYC requirement, minimum payout, fee disclosure, HTTPS policy evidence and verification timestamp are present.
+- CONDITIONAL: Argentina is listed but one or more payout details are missing or not source-verified.
+- INELIGIBLE: Argentina is explicitly excluded or absent from an authoritative supported-country list.
+- UNKNOWN: country support itself has not been verified.
+
+Missing KYC information is not equivalent to no KYC. A USDC reward is not proof that USDC payout is supported. The gate is an evidence label, not a payout guarantee, and it does not initiate account creation, KYC, payment, wallet connection or submission. Reverify terms when policies change.
