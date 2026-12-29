@@ -196,7 +196,7 @@ def simulate_complete_set_route(request: CompleteSetSimulationRequest) -> dict[s
 
 @router.post("/simulate/market-making")
 def simulate_market_making_route(request: MarketMakingSimulationRequest) -> dict[str, object]:
-    data = request.dict()
+    data = request.model_dump()
     data["fee_schedule_verified"] = False
     data["rebate_schedule_verified"] = False
     data["gas_estimate_verified"] = False
