@@ -795,7 +795,7 @@ def autonomous_task_queue(
             entry["economics"] = econ
         if include_plans:
             entry["plan"] = build_plan(opp, meta)
-        reward_basis_factor = _REWARD_BASIS_FACTORS.get(meta.get("reward_basis", "unknown"), 0.35)
+        reward_basis_factor = _REWARD_BASIS_FACTORS.get(meta.get("reward_basis", "unknown"), 0.0)
         reward_ev = (
             meta["autonomy_score"]
             * max(float(opp.reward or 0.0), 0.0)
