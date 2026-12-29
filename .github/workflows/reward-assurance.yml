@@ -40,8 +40,10 @@ jobs:
           python -m ruff check \
             cores/opportunity/live_pipeline.py \
             cores/opportunity/task_classifier.py \
+            cores/opportunity/payout_readiness.py \
             tests/test_live_pipeline.py \
-            tests/test_task_classifier.py
+            tests/test_task_classifier.py \
+            tests/test_payout_readiness.py
       - name: Run reward assurance regression suites
         run: |
           python -m pytest \
