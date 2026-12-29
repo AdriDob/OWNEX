@@ -253,17 +253,20 @@ def simulate_market_making(payload: dict[str, Any], now: datetime | None = None)
     costs_verified = fee_verified and rebate_verified and gas_verified
     evidence_kind = str(payload.get("evidence_kind", "ASSUMPTION")).upper()
     evidence_reference = str(payload.get("evidence_reference", "")).strip()
-    replay_evidence = evidence_kind == "REPLAY_OBSERVED" and bool(evidence_reference)
-    eligible = costs_verified and replay_evidence and net > ZERO
+    replay_reference_supplied = evidence_kind == "REPLAY_OBSERVED" and bool(evidence_reference)
 
-    if not replay_evidence:
+    # A text reference supplied by a caller is not proof that a replay was
+    # captured, immutable, complete, or independently verified. This release
+    # intentionally cannot qualify maker results as observed performance.
+    if not replay_reference_supplied:
         status = "ASSUMPTION_ONLY"
+        evidence_status = "ASSUMPTION"
     elif not costs_verified:
         status = "UNVERIFIED_COSTS"
-    elif net > ZERO:
-        status = "POSITIVE_NET_REPLAY_PAPER_ONLY"
+        evidence_status = "USER_SUPPLIED_REFERENCE_NOT_VERIFIED"
     else:
-        status = "NO_EDGE_AFTER_COSTS"
+        status = "REPLAY_REFERENCE_UNVERIFIED"
+        evidence_status = "USER_SUPPLIED_REFERENCE_NOT_VERIFIED"
 
     return {
         "strategy": "market_making",
@@ -289,7 +292,8 @@ def simulate_market_making(payload: dict[str, Any], now: datetime | None = None)
         "costs_verified": costs_verified,
         "evidence_kind": evidence_kind,
         "evidence_reference_present": bool(evidence_reference),
-        "eligible_for_paper_backtest": eligible,
+        "evidence_status": evidence_status,
+        "eligible_for_paper_backtest": False,
         "live_order_enabled": False,
         "note": "El cálculo usa fills/markout suministrados. Una hipótesis nunca se presenta como resultado observado.",
     }
