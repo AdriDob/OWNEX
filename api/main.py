@@ -109,6 +109,7 @@ from api.routers import (
     opensource,
     operations,
     opportunities,
+    prediction_intelligence,
     opportunity_feedback,
     opportunity_intelligence,
     opportunity_score,
@@ -681,6 +682,7 @@ from cores.api.routers import router as core_router  # noqa: E402
 app.include_router(core_router)
 app.include_router(investment.router)
 app.include_router(investments.router)  # OWNEX Investment Engine (standalone package)
+app.include_router(prediction_intelligence.router)
 _reg_inv_caps()
 from core.app_registry import get_app_registry  # noqa: E402
 
