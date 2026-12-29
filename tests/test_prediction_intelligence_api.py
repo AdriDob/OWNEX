@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -40,7 +40,7 @@ def test_complete_set_scenario_is_persisted_outside_financial_ledger(client: Tes
         "/api/prediction-intelligence/simulate/complete-set",
         json={
             "market_id": "unit-test",
-            "captured_at": datetime.now(timezone.utc).isoformat(),
+            "captured_at": datetime.now(UTC).isoformat(),
             "requested_quantity": "1",
             "budget_usd": "2",
             "yes_asks": [{"price": "0.45", "size": "10"}],
