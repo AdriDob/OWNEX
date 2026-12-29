@@ -1063,6 +1063,23 @@ class TestAutonomousQueueV5:
         assert "rank_score" in entry
         assert "excluded_by_eligibility" in result
 
+    def test_shared_contest_pool_is_discounted_in_queue_rank(self, store):
+        from cores.opportunity.live_pipeline import autonomous_task_queue
+
+        contest = self._opp(
+            "contest-pool",
+            platform="code4rena",
+            adapter="code4rena",
+            category="bug_bounty",
+            url="https://code4rena.com/audits/contest",
+            reward=20000.0,
+        )
+        store.upsert(contest)
+        result = autonomous_task_queue(store=store)
+        entry = next(item for item in result["queue"] if item["key"] == "code4rena:contest-pool")
+        assert entry["reward_basis"] == "shared_prize_pool"
+        assert entry["reward_basis_factor"] == 0.25
+
     def test_high_reward_ineligible_never_beats_eligible(self, store, monkeypatch):
         """A $10k ineligible item must not outrank an eligible $10 item."""
         import cores.opportunity.live_pipeline as lp
