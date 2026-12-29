@@ -2354,9 +2354,24 @@ def score_opportunity(
     eligibility = eligibility if eligibility is not None else evaluate_eligibility(opp)
     estimate = estimate if estimate is not None else estimate_task(opp)
 
-    reward_usd = estimate.get("effective_reward_usd")
-    if not isinstance(reward_usd, (int, float)) or reward_usd <= 0:
-        reward_usd = opp.reward if isinstance(opp.reward, (int, float)) else 0.0
+    from cores.opportunity.task_classifier import classify
+
+    reward_classification = classify(opp)
+    reward_basis = reward_classification.get("reward_basis", "unknown")
+    advertised_reward_usd = estimate.get("effective_reward_usd")
+    if not isinstance(advertised_reward_usd, (int, float)) or advertised_reward_usd <= 0:
+        advertised_reward_usd = opp.reward if isinstance(opp.reward, (int, float)) else 0.0
+
+    # Only a concrete per-task amount or a source-verified fixed reward
+    # schedule may enter per-task EV and reward/hour calculations. Program
+    # maxima and shared contest pools remain visible but are not treated as
+    # money plausibly attributable to this specific task.
+    if reward_basis == "fixed_reward_schedule":
+        reward_usd = float(reward_classification["typical_reward_usd"])
+    elif reward_basis == "task_amount":
+        reward_usd = float(advertised_reward_usd)
+    else:
+        reward_usd = 0.0
     effort = estimate.get("estimated_effort_hours") or opp.effort_hours or 4.0
 
     # Reward value: capped log-ish tiers — a $500 unknown-requirement task
@@ -2488,6 +2503,9 @@ def score_opportunity(
         },
         "track_record": tr,
         "funding": assess_funding_state(opp),
+        "reward_basis": reward_basis,
+        "reward_basis_evidence_url": reward_classification.get("reward_terms_evidence_url"),
+        "advertised_reward_usd": round(float(advertised_reward_usd), 2),
         "estimated_reward_usd": round(float(reward_usd), 2),
         "estimated_effort_hours": effort,
         "estimated_ai_cost_usd": ai_cost_usd,
