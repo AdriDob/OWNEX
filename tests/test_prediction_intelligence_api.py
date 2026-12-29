@@ -208,6 +208,82 @@ def test_limitless_capture_is_read_only_and_persists_raw_snapshot(
     snapshots = store.recent_market_snapshots(10)
     assert len(snapshots) == 1
     assert snapshots[0]["raw_response_sha256"] == "a" * 64
+    assert snapshots[0]["snapshot_id"]
+
+
+def test_complete_set_uses_stored_limitless_book_and_ignores_client_book_values(
+    client: TestClient,
+) -> None:
+    store = prediction_intelligence.get_prediction_scenario_store()
+    snapshot_id = "snapshot-id-123456789012345678901234567890"
+    store.append_market_snapshot(
+        {
+            "snapshot_id": snapshot_id,
+            "provider": "limitless",
+            "market_slug": "immutable-market",
+            "captured_at": datetime.now(UTC).isoformat(),
+            "source_timestamp": None,
+            "source_timestamp_status": "NOT_PROVIDED_BY_ORDERBOOK_ENDPOINT",
+            "source_freshness": "UNKNOWN",
+            "yes_asks": [{"price": "0.40", "size": "2"}],
+            "yes_bids": [{"price": "0.30", "size": "3"}],
+            "no_asks": [{"price": "0.70", "size": "3"}],
+            "no_bids": [{"price": "0.60", "size": "2"}],
+            "raw_response_sha256": "c" * 64,
+            "raw_payload": {"book": "retained-locally"},
+            "read_only": True,
+            "live_orders_enabled": False,
+        }
+    )
+
+    response = client.post(
+        "/api/prediction-intelligence/simulate/complete-set",
+        json={
+            "market_id": "caller-invented-market",
+            "captured_at": datetime.now(UTC).isoformat(),
+            "requested_quantity": "1",
+            "budget_usd": "2",
+            "snapshot_id": snapshot_id,
+            "yes_asks": [{"price": "0.10", "size": "100"}],
+            "no_asks": [{"price": "0.10", "size": "100"}],
+            "yes_fill_ratio": "1",
+            "no_fill_ratio": "1",
+            "fee_rate_bps": "1",
+            "gas_usd": "0",
+        },
+    )
+    assert response.status_code == 200
+    scenario = response.json()["scenario"]
+    result = scenario["result"]
+    assert result["provider"] == "limitless"
+    assert result["snapshot_id"] == snapshot_id
+    assert result["market_id"] == "limitless:immutable-market"
+    assert result["yes_cost_usd"] == "0.40000000"
+    assert result["no_cost_usd"] == "0.70000000"
+    assert result["source_timestamp_status"] == "NOT_PROVIDED_BY_ORDERBOOK_ENDPOINT"
+    assert result["source_freshness"] == "UNKNOWN"
+    assert result["status"] == "UNVERIFIED_COSTS"
+    assert result["fee_schedule_verified"] is False
+    assert result["gas_estimate_verified"] is False
+    assert result["eligible_for_paper_backtest"] is False
+    assert scenario["input"]["snapshot_id"] == snapshot_id
+
+
+def test_complete_set_rejects_unknown_local_limitless_snapshot_id(client: TestClient) -> None:
+    response = client.post(
+        "/api/prediction-intelligence/simulate/complete-set",
+        json={
+            "market_id": "unknown",
+            "captured_at": datetime.now(UTC).isoformat(),
+            "requested_quantity": "1",
+            "snapshot_id": "snapshot-id-unknown-123456789012345",
+            "yes_fill_ratio": "1",
+            "no_fill_ratio": "1",
+            "fee_rate_bps": "100",
+            "gas_usd": "0",
+        },
+    )
+    assert response.status_code == 404
 
 
 def test_saved_limitless_snapshots_are_read_from_local_store_without_provider_gate(
