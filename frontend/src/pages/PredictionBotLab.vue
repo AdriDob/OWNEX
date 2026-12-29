@@ -227,6 +227,20 @@ onMounted(refresh)
       {{ error }}
     </div>
 
+    <section class="grid gap-3 md:grid-cols-2">
+      <article v-for="bot in bots" :key="bot.id" class="rounded-xl border border-white/10 bg-white/[0.02] p-4">
+        <div class="flex items-center justify-between gap-3">
+          <h2 class="font-medium text-white">{{ bot.label }}</h2>
+          <span class="rounded bg-white/10 px-2 py-1 text-[10px] text-muted-foreground">{{ bot.state }}</span>
+        </div>
+        <p class="mt-2 text-xs text-muted-foreground">Entrada: {{ bot.input_mode }}</p>
+        <div class="mt-3 flex flex-wrap gap-3 text-xs text-muted-foreground">
+          <span>Automático: <strong class="text-white">{{ bot.automated ? 'sí' : 'no' }}</strong></span>
+          <span>Órdenes reales: <strong class="text-white">{{ bot.live_orders_enabled ? 'sí' : 'no' }}</strong></span>
+        </div>
+      </article>
+    </section>
+
     <section class="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] p-4">
       <div class="flex items-center gap-2 text-emerald-300">
         <ShieldCheck class="h-4 w-4" />
