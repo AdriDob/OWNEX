@@ -102,11 +102,36 @@ def classify(opp: Any) -> dict[str, Any]:
     else:
         kind = "unknown"
 
+    # Reward terms are trusted only when explicitly source-verified. A
+    # program ceiling is not an expected per-finding reward, and a contest
+    # prize pool is not an individual payout.
+    metadata = get("metadata") or {}
+    raw = get("raw") or {}
+    reward_terms = (
+        metadata.get("reward_terms")
+        if isinstance(metadata, dict)
+        else None
+    ) or (raw.get("reward_terms") if isinstance(raw, dict) else None) or {}
+    if not isinstance(reward_terms, dict):
+        reward_terms = {}
+    schedule_evidence = str(reward_terms.get("evidence_url") or "")
+    typical_reward = reward_terms.get("typical_reward_usd")
+    fixed_schedule_verified = (
+        reward_terms.get("basis") == "fixed_reward_schedule"
+        and reward_terms.get("verification_status") == "source_verified"
+        and schedule_evidence.startswith("https://")
+        and isinstance(typical_reward, (int, float))
+        and not isinstance(typical_reward, bool)
+        and typical_reward > 0
+    )
+
     if kind == "out_of_scope":
         reward_basis = "not_task_reward"
     elif kind == "security_program":
-        reward_basis = "program_max_payout"
-    elif kind in ("oss_issue_bounty", "audit_contest") and (reward or 0) > 0:
+        reward_basis = "fixed_reward_schedule" if fixed_schedule_verified else "program_max_payout"
+    elif kind == "audit_contest":
+        reward_basis = "shared_prize_pool"
+    elif kind == "oss_issue_bounty" and (reward or 0) > 0:
         reward_basis = "task_amount"
     else:
         reward_basis = "unknown"
@@ -123,6 +148,8 @@ def classify(opp: Any) -> dict[str, Any]:
             "out_of_scope": "NOT_A_REWARD",
         }.get(kind, "UNKNOWN"),
         "reward_basis": reward_basis,
+        "typical_reward_usd": float(typical_reward) if fixed_schedule_verified else None,
+        "reward_terms_evidence_url": schedule_evidence if fixed_schedule_verified else None,
         "autonomy_score": score,
         "autonomy_blockers": blockers,
         "queue_category": queue_category,
