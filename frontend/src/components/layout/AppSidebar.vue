@@ -155,6 +155,7 @@ const navSections = [
     items: [
       { name: 'Inversiones', path: '/investments', icon: TrendingUp },
       { name: 'Trading', path: '/trading', icon: BarChart3 },
+      { name: 'Prediction Bot Lab', path: '/prediction-bots', icon: Activity },
     ],
   },
   {
