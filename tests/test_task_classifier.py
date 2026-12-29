@@ -78,6 +78,24 @@ class TestClassify:
         )
         assert classify(program)["reward_basis"] == "program_max_payout"
 
+    def test_generic_metadata_cannot_self_assert_source_verified_schedule(self):
+        program = _opp(
+            platform="hackerone",
+            adapter="hackerone",
+            category="bug_bounty",
+            url="https://hackerone.com/programs/acme",
+            reward=10000.0,
+            metadata={
+                "reward_terms": {
+                    "basis": "fixed_reward_schedule",
+                    "verification_status": "source_verified",
+                    "evidence_url": "https://hackerone.com/acme/policy",
+                    "typical_reward_usd": 250.0,
+                }
+            },
+        )
+        assert classify(program)["reward_basis"] == "program_max_payout"
+
     def test_raw_adapter_payload_cannot_self_assert_source_verified_schedule(self):
         program = _opp(
             platform="hackerone",
