@@ -57,8 +57,10 @@ def test_complete_set_scenario_is_persisted_outside_financial_ledger(client: Tes
     payload = response.json()["scenario"]
     assert payload["mode"] == "PAPER_ONLY"
     assert payload["live_order_enabled"] is False
-    assert payload["result"]["status"] == "POSITIVE_NET_EDGE_PAPER_ONLY"
-    assert payload["result"]["eligible_for_paper_backtest"] is True
+    assert payload["result"]["status"] == "UNVERIFIED_COSTS"
+    assert payload["result"]["eligible_for_paper_backtest"] is False
+    assert payload["result"]["fee_schedule_verified"] is False
+    assert payload["result"]["gas_estimate_verified"] is False
 
     history = client.get("/api/prediction-intelligence/scenarios?limit=10")
     assert history.status_code == 200
