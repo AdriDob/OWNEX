@@ -53,6 +53,7 @@ const latestResult = ref<Record<string, unknown> | null>(null)
 
 const completeForm = reactive({
   market_id: 'manual-market-snapshot',
+  captured_at: '',
   requested_quantity: '1',
   budget_usd: '2.00',
   yes_price: '0.45',
@@ -63,12 +64,11 @@ const completeForm = reactive({
   no_fill_ratio: '1',
   fee_rate_bps: '100',
   gas_usd: '0.01',
-  fee_schedule_verified: false,
-  gas_estimate_verified: false,
 })
 
 const makerForm = reactive({
   market_id: 'manual-maker-snapshot',
+  captured_at: '',
   filled_notional_usd: '2.00',
   round_trip_spread_bps: '30',
   total_fee_bps: '5',
@@ -106,7 +106,7 @@ async function runCompleteSet() {
       '/prediction-intelligence/simulate/complete-set',
       {
         market_id: completeForm.market_id,
-        captured_at: new Date().toISOString(),
+        captured_at: toUtcTimestamp(completeForm.captured_at),
         requested_quantity: completeForm.requested_quantity,
         budget_usd: completeForm.budget_usd,
         yes_asks: [{ price: completeForm.yes_price, size: completeForm.yes_size }],
@@ -115,8 +115,6 @@ async function runCompleteSet() {
         no_fill_ratio: completeForm.no_fill_ratio,
         fee_rate_bps: completeForm.fee_rate_bps,
         gas_usd: completeForm.gas_usd,
-        fee_schedule_verified: completeForm.fee_schedule_verified,
-        gas_estimate_verified: completeForm.gas_estimate_verified,
       },
     )
     latestResult.value = response.scenario.result
@@ -137,16 +135,13 @@ async function runMarketMaking() {
       '/prediction-intelligence/simulate/market-making',
       {
         market_id: makerForm.market_id,
-        captured_at: new Date().toISOString(),
+        captured_at: toUtcTimestamp(makerForm.captured_at),
         filled_notional_usd: makerForm.filled_notional_usd,
         round_trip_spread_bps: makerForm.round_trip_spread_bps,
         total_fee_bps: makerForm.total_fee_bps,
         rebate_bps: makerForm.rebate_bps,
         adverse_selection_bps: makerForm.adverse_selection_bps,
         gas_usd: makerForm.gas_usd,
-        fee_schedule_verified: false,
-        rebate_schedule_verified: false,
-        gas_estimate_verified: false,
         evidence_kind: 'ASSUMPTION',
         evidence_reference: '',
       },
@@ -168,6 +163,14 @@ function resultValue(key: string): string {
 function formatDate(value: string): string {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
+}
+
+function toUtcTimestamp(value: string): string {
+  const date = new Date(value)
+  if (!value || Number.isNaN(date.getTime())) {
+    throw new Error('Ingresá la fecha y hora real del snapshot del libro de órdenes.')
+  }
+  return date.toISOString()
 }
 
 onMounted(refresh)
@@ -266,6 +269,10 @@ onMounted(refresh)
               ID / referencia del mercado
               <input v-model="completeForm.market_id" required maxlength="160" class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
             </label>
+            <label class="space-y-1 text-xs text-muted-foreground sm:col-span-2">
+              Fecha y hora real del snapshot (hora local)
+              <input v-model="completeForm.captured_at" type="datetime-local" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
             <label class="space-y-1 text-xs text-muted-foreground">
               YES ask (0–1)
               <input v-model="completeForm.yes_price" type="number" min="0.000001" max="0.999999" step="0.000001" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
@@ -307,10 +314,7 @@ onMounted(refresh)
               <input v-model="completeForm.gas_usd" type="number" min="0" max="5" step="0.0001" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
             </label>
           </div>
-          <div class="mt-4 space-y-2 text-sm text-muted-foreground">
-            <label class="flex items-center gap-2"><input v-model="completeForm.fee_schedule_verified" type="checkbox" /> Fee schedule verificado independientemente</label>
-            <label class="flex items-center gap-2"><input v-model="completeForm.gas_estimate_verified" type="checkbox" /> Gas verificado independientemente</label>
-          </div>
+          <p class="mt-4 text-xs text-muted-foreground">Las comisiones y el gas quedan como no verificados en esta fase. El resultado no puede aprobarse como edge de backtest hasta conectar una fuente verificadora.</p>
           <button :disabled="submitting" class="mt-5 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">
             {{ submitting ? 'Calculando…' : 'Calcular escenario paper' }}
           </button>
@@ -337,6 +341,10 @@ onMounted(refresh)
             <label class="space-y-1 text-xs text-muted-foreground sm:col-span-2">
               ID / referencia del mercado
               <input v-model="makerForm.market_id" required maxlength="160" class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+            <label class="space-y-1 text-xs text-muted-foreground sm:col-span-2">
+              Fecha y hora real del snapshot (hora local)
+              <input v-model="makerForm.captured_at" type="datetime-local" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
             </label>
             <label class="space-y-1 text-xs text-muted-foreground">
               Notional paper (USD, máx. 5)
