@@ -29,6 +29,27 @@ type Scenario = {
   result: Record<string, unknown>
 }
 
+type LimitlessMarket = {
+  slug: string
+  title: string
+  status?: string
+  volume?: string
+  liquidity?: string
+  url: string
+}
+
+type LimitlessSnapshot = {
+  market_slug: string
+  captured_at: string
+  source_timestamp_status: string
+  source_freshness: string
+  yes_asks: Array<{ price: string; size: string }>
+  yes_bids: Array<{ price: string; size: string }>
+  no_asks: Array<{ price: string; size: string }>
+  no_bids: Array<{ price: string; size: string }>
+  raw_response_sha256: string
+}
+
 type LabStatus = {
   mode: string
   live_order_enabled: boolean
@@ -40,6 +61,15 @@ type LabStatus = {
   automated_bots_running: number
   bots: Bot[]
   providers: ProviderPolicy[]
+  limitless_read_only: {
+    enabled: boolean
+    mode: string
+    legal_review_approved: boolean
+    permission_mode: string
+    public_data_read_enabled: boolean
+    live_orders_enabled: false
+    reason: string
+  }
   disclaimer: string
 }
 
@@ -48,6 +78,11 @@ const submitting = ref(false)
 const error = ref('')
 const status = ref<LabStatus | null>(null)
 const scenarios = ref<Scenario[]>([])
+const limitlessMarkets = ref<LimitlessMarket[]>([])
+const capturedBook = ref<LimitlessSnapshot | null>(null)
+const limitlessLoading = ref(false)
+const capturingSlug = ref('')
+const limitlessError = ref('')
 const activeStrategy = ref<'complete-set' | 'market-making'>('complete-set')
 const latestResult = ref<Record<string, unknown> | null>(null)
 
@@ -171,6 +206,43 @@ function toUtcTimestamp(value: string): string {
     throw new Error('Ingresá la fecha y hora real del snapshot del libro de órdenes.')
   }
   return date.toISOString()
+}
+
+async function loadLimitlessMarkets() {
+  limitlessError.value = ''
+  capturedBook.value = null
+  if (!status.value?.limitless_read_only?.enabled) {
+    limitlessError.value = status.value?.limitless_read_only?.reason || 'Limitless permanece bloqueado.'
+    return
+  }
+  limitlessLoading.value = true
+  try {
+    const response = await api.get<{ success: boolean; markets: LimitlessMarket[] }>(
+      '/prediction-intelligence/providers/limitless/markets?limit=10&page=1',
+    )
+    limitlessMarkets.value = response.markets ?? []
+  } catch (e: unknown) {
+    limitlessError.value = e instanceof Error ? e.message : 'No se pudieron consultar los mercados CLOB.'
+  } finally {
+    limitlessLoading.value = false
+  }
+}
+
+async function captureLimitlessBook(slug: string) {
+  limitlessError.value = ''
+  capturingSlug.value = slug
+  capturedBook.value = null
+  try {
+    const response = await api.post<{ success: boolean; snapshot: LimitlessSnapshot }>(
+      `/prediction-intelligence/providers/limitless/capture/${encodeURIComponent(slug)}`,
+      {},
+    )
+    capturedBook.value = response.snapshot
+  } catch (e: unknown) {
+    limitlessError.value = e instanceof Error ? e.message : 'No se pudo guardar el snapshot del libro.'
+  } finally {
+    capturingSlug.value = ''
+  }
 }
 
 onMounted(refresh)
@@ -456,6 +528,70 @@ onMounted(refresh)
           </div>
           <p class="mt-2 text-xs text-muted-foreground">{{ provider.reason }}</p>
         </div>
+      </div>
+    </section>
+
+    <section class="space-y-4 rounded-xl border border-white/10 bg-white/[0.02] p-4">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 class="font-semibold text-white">Limitless · datos CLOB de solo lectura</h2>
+          <p class="mt-1 max-w-3xl text-xs text-muted-foreground">
+            Conector preparado, bloqueado por defecto. Necesita revisión legal argentina y permiso READ_ONLY/PUBLIC_DATA_READ.
+            No conecta wallets ni permite órdenes, transferencias o retiros.
+          </p>
+        </div>
+        <span class="rounded-full bg-white/10 px-3 py-1 text-xs text-muted-foreground">
+          {{ status?.limitless_read_only?.mode ?? 'READ_ONLY_PENDING_REVIEW' }}
+        </span>
+      </div>
+      <p class="text-sm text-muted-foreground">{{ status?.limitless_read_only?.reason }}</p>
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          :disabled="!status?.limitless_read_only?.enabled || limitlessLoading"
+          class="rounded-lg border border-white/10 px-3 py-2 text-sm text-white disabled:cursor-not-allowed disabled:opacity-40"
+          @click="loadLimitlessMarkets"
+        >
+          {{ limitlessLoading ? 'Consultando…' : 'Consultar mercados CLOB' }}
+        </button>
+        <span class="text-xs text-muted-foreground">Permiso de lectura: {{ status?.limitless_read_only?.public_data_read_enabled ? 'habilitado' : 'bloqueado' }}</span>
+      </div>
+      <div v-if="limitlessError" class="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-sm text-amber-200">
+        {{ limitlessError }}
+      </div>
+      <div v-if="limitlessMarkets.length" class="space-y-2">
+        <article v-for="market in limitlessMarkets" :key="market.slug" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 p-3">
+          <div class="min-w-0">
+            <p class="text-sm font-medium text-white">{{ market.title }}</p>
+            <p class="mt-1 break-all text-xs text-muted-foreground">{{ market.slug }} · {{ market.status || 'Estado no informado' }}</p>
+            <p class="mt-1 text-xs text-muted-foreground">Volumen: {{ market.volume ?? '—' }} · Liquidez: {{ market.liquidity ?? '—' }}</p>
+          </div>
+          <button
+            :disabled="!status?.limitless_read_only?.enabled || !!capturingSlug"
+            class="rounded-lg border border-white/10 px-3 py-2 text-xs text-white disabled:opacity-40"
+            @click="captureLimitlessBook(market.slug)"
+          >
+            {{ capturingSlug === market.slug ? 'Capturando…' : 'Capturar libro' }}
+          </button>
+        </article>
+      </div>
+      <div v-if="capturedBook" class="rounded-lg border border-white/10 bg-black/20 p-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="text-sm font-medium text-white">Snapshot guardado: {{ capturedBook.market_slug }}</p>
+          <span class="rounded bg-white/10 px-2 py-1 text-[10px] text-muted-foreground">READ ONLY</span>
+        </div>
+        <p class="mt-1 text-xs text-muted-foreground">Capturado localmente: {{ formatDate(capturedBook.captured_at) }}</p>
+        <p class="mt-1 text-xs text-amber-200">Frescura del origen: {{ capturedBook.source_freshness }} · {{ capturedBook.source_timestamp_status }}</p>
+        <div class="mt-3 grid gap-2 sm:grid-cols-2">
+          <div class="rounded bg-white/[0.03] p-2">
+            <p class="text-xs text-muted-foreground">YES asks / NO asks</p>
+            <p class="mt-1 text-sm text-white">{{ capturedBook.yes_asks.length }} / {{ capturedBook.no_asks.length }} niveles</p>
+          </div>
+          <div class="rounded bg-white/[0.03] p-2">
+            <p class="text-xs text-muted-foreground">SHA-256 del raw snapshot</p>
+            <p class="mt-1 break-all font-mono text-[10px] text-white">{{ capturedBook.raw_response_sha256 }}</p>
+          </div>
+        </div>
+        <p class="mt-2 text-xs text-muted-foreground">El API no informa timestamp del libro. La hora mostrada es la recepción local y no certifica la antigüedad de la cotización.</p>
       </div>
     </section>
 
