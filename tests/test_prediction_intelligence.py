@@ -54,7 +54,7 @@ def test_complete_set_never_qualifies_with_unverified_costs():
 
 def test_complete_set_rejects_stale_snapshot():
     result = simulate_complete_set(
-        _complete_payload(captured_at=datetime.now(timezone.utc) - timedelta(minutes=10))
+        _complete_payload(captured_at=datetime.now(UTC) - timedelta(minutes=10))
     )
     assert result["status"] == "STALE_SNAPSHOT"
     assert result["eligible_for_paper_backtest"] is False
@@ -68,7 +68,7 @@ def test_complete_set_respects_hard_five_dollar_cap():
 def _maker_payload(**overrides):
     payload = {
         "market_id": "manual-maker-market",
-        "captured_at": datetime.now(timezone.utc),
+        "captured_at": datetime.now(UTC),
         "filled_notional_usd": Decimal("2"),
         "round_trip_spread_bps": Decimal("30"),
         "total_fee_bps": Decimal("5"),
