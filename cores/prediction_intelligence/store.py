@@ -96,6 +96,35 @@ class PredictionScenarioStore:
         """Read at most 200 newest raw market snapshots."""
         return self._recent(self.snapshots_path, limit)
 
+    def find_market_snapshot(self, snapshot_id: str) -> dict[str, Any] | None:
+        """Resolve an exact immutable local snapshot ID for paper simulation."""
+        if not snapshot_id or len(snapshot_id) > 64:
+            return None
+        path = self.snapshots_path
+        if not path.exists():
+            return None
+        found: dict[str, Any] | None = None
+        with self._lock:
+            try:
+                with path.open(encoding="utf-8") as handle:
+                    for line in handle:
+                        try:
+                            record = json.loads(line)
+                        except json.JSONDecodeError:
+                            logger.warning("Skipping malformed prediction snapshot record")
+                            continue
+                        if (
+                            isinstance(record, dict)
+                            and record.get("snapshot_id") == snapshot_id
+                            and record.get("provider") == "limitless"
+                            and record.get("live_orders_enabled") is False
+                        ):
+                            found = record
+            except OSError:
+                logger.exception("Could not search local prediction snapshots")
+                return None
+        return found
+
 
 _default_store: PredictionScenarioStore | None = None
 
