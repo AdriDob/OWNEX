@@ -19,7 +19,7 @@ Prioritize public, actionable opportunities with a concrete reward amount or a p
 
 ## Verification contract for fixed program schedules
 
-A program is classified as `fixed_reward_schedule` only when normalized metadata contains:
+A program is classified as `fixed_reward_schedule` only when the canonical curated `LiveOpportunity.reward_terms` field contains:
 
 - `reward_terms.basis = "fixed_reward_schedule"`
 - `reward_terms.verification_status = "source_verified"`
@@ -55,4 +55,4 @@ Example:
 }
 ```
 
-This policy does not mark funds as escrowed, payouts as guaranteed, or revenue as earned.
+This policy does not mark funds as escrowed, payouts as guaranteed, or revenue as earned. Unrecognized reward-basis values fail closed and receive zero task-ranking credit.
