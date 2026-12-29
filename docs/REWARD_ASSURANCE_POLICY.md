@@ -23,8 +23,10 @@ A program is classified as `fixed_reward_schedule` only when the canonical curat
 
 - `reward_terms.basis = "fixed_reward_schedule"`
 - `reward_terms.verification_status = "source_verified"`
-- an HTTPS `reward_terms.evidence_url` pointing to the public program policy
-- a positive numeric `reward_terms.typical_reward_usd` representing a typical published finding tier, not the maximum
+- a well-formed HTTPS `reward_terms.evidence_url` with a hostname and no embedded user credentials, pointing to the public program policy
+- a finite, positive numeric `reward_terms.typical_reward_usd` representing a typical published finding tier, not the maximum
+
+Malformed URLs, non-HTTPS URLs, non-finite values (`NaN` / infinities), booleans, non-numeric values, and non-positive amounts fail closed to `program_max_payout`.
 
 A reported amount, generic funded badge, platform name, program maximum, or unverified scrape is insufficient. Missing/invalid evidence remains `program_max_payout`.
 
