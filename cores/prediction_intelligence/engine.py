@@ -7,7 +7,7 @@ All money and price calculations use Decimal.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
@@ -38,10 +38,10 @@ def _money(value: Decimal) -> str:
 def _snapshot_age(captured_at: datetime, now: datetime | None = None) -> tuple[bool, str, float]:
     if not isinstance(captured_at, datetime) or captured_at.tzinfo is None or captured_at.utcoffset() is None:
         return False, "INVALID_TIMESTAMP", 0.0
-    current = now or datetime.now(timezone.utc)
+    current = now or datetime.now(UTC)
     if current.tzinfo is None or current.utcoffset() is None:
-        current = current.replace(tzinfo=timezone.utc)
-    age = (current - captured_at.astimezone(timezone.utc)).total_seconds()
+        current = current.replace(tzinfo=UTC)
+    age = (current - captured_at.astimezone(UTC)).total_seconds()
     if age < -FUTURE_CLOCK_TOLERANCE_SECONDS:
         return False, "FUTURE_SNAPSHOT", age
     if age > MAX_SNAPSHOT_AGE_SECONDS:
