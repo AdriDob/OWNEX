@@ -97,5 +97,6 @@ The Limitless Terms of Service (last updated September 15, 2026) list certain un
 
 - `GET /api/prediction-intelligence/providers/limitless/markets?limit=10&page=1` — read-only active CLOB metadata.
 - `POST /api/prediction-intelligence/providers/limitless/capture/{slug}` — capture one orderbook, store the raw response and return its normalized snapshot.
+- `GET /api/prediction-intelligence/providers/limitless/snapshots?limit=25` — read local snapshot history only; no provider request is made. Raw provider payloads remain on disk and are excluded from the API response.
 
 No automatic polling is active. The frontend shows the provider gate and exposes read-only actions only after both activation gates pass.
