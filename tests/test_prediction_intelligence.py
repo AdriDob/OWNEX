@@ -109,8 +109,10 @@ def test_market_making_rejects_negative_edge_after_adverse_selection():
             adverse_selection_bps=Decimal("20"),
         )
     )
-    assert result["status"] == "NO_EDGE_AFTER_COSTS"
+    assert result["status"] == "REPLAY_REFERENCE_UNVERIFIED"
     assert Decimal(result["net_paper_pnl_usd"]) < 0
+    assert result["evidence_status"] == "USER_SUPPLIED_REFERENCE_NOT_VERIFIED"
+    assert result["eligible_for_paper_backtest"] is False
 
 
 def test_scenario_store_is_append_only_and_private(tmp_path):
