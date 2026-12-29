@@ -39,6 +39,7 @@ type LimitlessMarket = {
 }
 
 type LimitlessSnapshot = {
+  snapshot_id?: string
   market_slug: string
   captured_at: string
   source_timestamp_status: string
@@ -82,10 +83,9 @@ const limitlessMarkets = ref<LimitlessMarket[]>([])
 const limitlessSnapshots = ref<LimitlessSnapshot[]>([])
 const capturedBook = ref<LimitlessSnapshot | null>(null)
 const completeBookOverride = ref<{
+  snapshot_id: string
   market_id: string
   captured_at: string
-  yes_asks: Array<{ price: string; size: string }>
-  no_asks: Array<{ price: string; size: string }>
   source_provider: 'limitless'
   source_timestamp_status: string
   source_freshness: 'UNKNOWN'
@@ -157,8 +157,9 @@ async function runCompleteSet() {
         captured_at: book?.captured_at ?? toUtcTimestamp(completeForm.captured_at),
         requested_quantity: completeForm.requested_quantity,
         budget_usd: completeForm.budget_usd,
-        yes_asks: book?.yes_asks ?? [{ price: completeForm.yes_price, size: completeForm.yes_size }],
-        no_asks: book?.no_asks ?? [{ price: completeForm.no_price, size: completeForm.no_size }],
+        snapshot_id: book?.snapshot_id ?? null,
+        yes_asks: book ? [] : [{ price: completeForm.yes_price, size: completeForm.yes_size }],
+        no_asks: book ? [] : [{ price: completeForm.no_price, size: completeForm.no_size }],
         yes_fill_ratio: completeForm.yes_fill_ratio,
         no_fill_ratio: completeForm.no_fill_ratio,
         fee_rate_bps: completeForm.fee_rate_bps,
@@ -250,6 +251,10 @@ function inspectSavedSnapshot(snapshot: LimitlessSnapshot) {
 
 function loadSnapshotIntoCompleteSet(snapshot: LimitlessSnapshot) {
   limitlessError.value = ''
+  if (!snapshot.snapshot_id) {
+    limitlessError.value = 'Esta captura antigua no tiene un identificador local seguro. Capturá el libro nuevamente antes de simular.'
+    return
+  }
   if (!snapshot.yes_asks.length || !snapshot.no_asks.length) {
     limitlessError.value = 'El snapshot no tiene profundidad ask para ambas piernas; no se puede simular.'
     return
@@ -270,10 +275,9 @@ function loadSnapshotIntoCompleteSet(snapshot: LimitlessSnapshot) {
   completeForm.no_size = snapshot.no_asks[0].size
 
   completeBookOverride.value = {
+    snapshot_id: snapshot.snapshot_id,
     market_id: `limitless:${snapshot.market_slug}`,
     captured_at: snapshot.captured_at,
-    yes_asks: snapshot.yes_asks,
-    no_asks: snapshot.no_asks,
     source_provider: 'limitless',
     source_timestamp_status: snapshot.source_timestamp_status,
     source_freshness: 'UNKNOWN',
@@ -669,6 +673,7 @@ onMounted(refresh)
             </button>
             <button
               class="rounded-lg border border-white/10 px-3 py-2 text-xs text-white"
+              :disabled="!snapshot.snapshot_id"
               @click="loadSnapshotIntoCompleteSet(snapshot)"
             >
               Usar en Complete-Set
