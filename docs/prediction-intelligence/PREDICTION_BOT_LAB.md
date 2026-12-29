@@ -65,3 +65,37 @@ This release is a deterministic research and paper-calculation slice, not a cont
 6. Only then evaluate whether a separate, explicit real-money approval workflow is appropriate.
 
 No projected APY, win rate, or capital-multiplication promise is made.
+
+
+## Approved-read-only adapter scaffold: Limitless
+
+**Implementation state:** adapter and snapshot persistence are present; connection remains disabled by default.
+
+The official Limitless developer docs describe public active-market discovery and public CLOB orderbook reads. The connector only calls those GET endpoints. It filters discovery results to CLOB markets, converts position-token sizes from raw six-decimal units to shares, and derives the complementary NO book by inverting YES prices. A single YES book contains the displayed liquidity for both outcomes after the documented conversion.
+
+### Mandatory activation gates
+
+Both controls must be true before the API can contact Limitless:
+
+1. Server environment flag: `OWNEX_PREDICTION_LIMITLESS_LEGAL_REVIEW_APPROVED=1`. This is an operator attestation that the Argentina-specific legal/eligibility review has been completed; it is not set by this PR.
+2. OWNEX connection permission for provider `limitless`: `READ_ONLY` or higher, granting `PUBLIC_DATA_READ`. The permission ladder remains deny-by-default.
+
+If either gate is absent, provider status remains `READ_ONLY_PENDING_REVIEW` and market-data endpoints return HTTP 403 without contacting Limitless.
+
+The Limitless Terms of Service (last updated September 15, 2026) list certain unavailable jurisdictions and separately require the user to ensure use is permitted by applicable local law. Argentina is not named in the enumerated country list, but that absence does not establish that prediction-market use is lawful or permitted for a particular person in Argentina. The legal gate therefore remains closed until separately reviewed.
+
+### Snapshot caveats
+
+- The orderbook endpoint returns the current live GTC book for one exact active CLOB market. AMM markets do not have an orderbook.
+- The endpoint does not provide a source timestamp or a historical orderbook. OWNEX records local response-received time, sets `source_timestamp=null`, and labels source freshness `UNKNOWN`.
+- The raw provider response is stored append-only in `OWNEX_DATA_DIR/prediction_intelligence/market_snapshots.jsonl`, separate from scenarios and Financial Truth. Its SHA-256 is recorded for integrity checking; it is not a provider signature.
+- The documentation says one share is 1,000,000 raw position-token units (six decimals). The adapter normalizes sizes to shares before presenting YES/NO books.
+- Since there is no historical orderbook endpoint, a replay dataset must be collected over time. A one-off snapshot cannot establish fill probability, queue priority, realized market-making spread, or durable arbitrage.
+- Limitless documentation states that the platform has no sandbox/testnet and integrations run against production with real USDC. OWNEX therefore does not implement any write, signing, wallet, or trading endpoint in this connector.
+
+### Additional API routes
+
+- `GET /api/prediction-intelligence/providers/limitless/markets?limit=10&page=1` — read-only active CLOB metadata.
+- `POST /api/prediction-intelligence/providers/limitless/capture/{slug}` — capture one orderbook, store the raw response and return its normalized snapshot.
+
+No automatic polling is active. The frontend shows the provider gate and exposes read-only actions only after both activation gates pass.
