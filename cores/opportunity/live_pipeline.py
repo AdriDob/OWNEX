@@ -458,6 +458,17 @@ _ELIGIBILITY_RANK = {
     ELIGIBILITY_FULLY_ELIGIBLE: 3,
 }
 
+# Reward-basis multipliers for queue ordering. A contest's total pool is
+# not an individual reward; program maxima are not per-task EV.
+_REWARD_BASIS_FACTORS = {
+    "task_amount": 1.0,
+    "fixed_reward_schedule": 1.0,
+    "shared_prize_pool": 0.25,
+    "program_max_payout": 0.15,
+    "unknown": 0.35,
+    "not_task_reward": 0.0,
+}
+
 # Ranking-only nudge: better-evidenced eligibility ranks slightly higher.
 # This is a heuristic ordering factor, never an eligibility upgrade.
 _ELIGIBILITY_SORT_FACTOR = {
@@ -783,7 +794,13 @@ def autonomous_task_queue(
             entry["economics"] = econ
         if include_plans:
             entry["plan"] = build_plan(opp, meta)
-        reward_ev = meta["autonomy_score"] * max(float(opp.reward or 0.0), 0.0)
+        reward_basis_factor = _REWARD_BASIS_FACTORS.get(meta.get("reward_basis", "unknown"), 0.35)
+        reward_ev = (
+            meta["autonomy_score"]
+            * max(float(opp.reward or 0.0), 0.0)
+            * reward_basis_factor
+        )
+        entry["reward_basis_factor"] = reward_basis_factor
         entry["rank_score"] = round(
             reward_ev * _ELIGIBILITY_SORT_FACTOR.get(elig["status"], 0.7) * comp_mult,
             4,
