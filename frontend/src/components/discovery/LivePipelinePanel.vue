@@ -43,6 +43,11 @@ function oppKey(o: any): string {
   return `${o.platform}:${o.id}`
 }
 
+function formatUsdPerHour(value: unknown): string {
+  const amount = Number(value)
+  return value == null || !Number.isFinite(amount) ? 'N/D USD/h' : `USD ${amount.toFixed(2)}/h`
+}
+
 async function run(key: string, fn: () => Promise<any>) {
   busyKey.value = key
   try {
@@ -158,7 +163,10 @@ onMounted(async () => {
         >
           <span class="font-display text-xs font-bold text-primary w-8">{{ r.score.toFixed(0) }}</span>
           <span class="font-mono text-[8px] text-muted-foreground w-10">{{ (r.confidence * 100).toFixed(0) }}%</span>
-          <span class="font-mono text-[8px] text-muted-foreground w-12">${{ r.estimated_net_per_hour_usd }}/h</span>
+          <span
+            class="font-mono text-[8px] text-muted-foreground w-20"
+            :title="r.reward_value_status === 'UNCONVERTED_CURRENCY' ? 'Recompensa en moneda sin conversión respaldada a USD.' : 'USD netos por hora estimados.'"
+          >{{ formatUsdPerHour(r.estimated_net_per_hour_usd) }}</span>
           <span class="font-mono text-[9px] text-foreground truncate flex-1">{{ r.opportunity_id }}</span>
           <Badge variant="outline" class="text-[8px]" :class="statusColor(r.status)">{{ r.status }}</Badge>
         </div>
