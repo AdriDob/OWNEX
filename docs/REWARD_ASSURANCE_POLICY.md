@@ -1,0 +1,58 @@
+# OWNEX — Reward Assurance & Prioritization Policy
+
+Status: implemented as a conservative ranking contract; source-level extraction and independent verification remain incremental.
+
+## Objective
+
+Prioritize public, actionable opportunities with a concrete reward amount or a published fixed reward schedule. Do not let large headline numbers dominate the queue when they are only program ceilings or shared contest pools.
+
+## Canonical reward bases
+
+| Basis | Meaning | Ranking treatment |
+|---|---|---|
+| `task_amount` | A concrete amount attached to one issue/task | May enter per-task EV and reward/hour calculations |
+| `fixed_reward_schedule` | A public per-finding schedule with independently source-verified terms and a representative `typical_reward_usd` | Uses the representative amount, never the program maximum |
+| `program_max_payout` | Maximum payout advertised for an entire security program | Display as advertised ceiling; excluded from per-task EV and reward/hour |
+| `shared_prize_pool` | Total contest/audit prize pool shared across findings or winners | Display as pool; excluded from individual-task EV unless an individual award is independently established |
+| `unknown` | Amount or reward basis cannot be established | No per-task EV credit |
+| `not_task_reward` | Sponsorship, employment, freelance or other out-of-scope compensation | Excluded from reward-task prioritization |
+
+## Verification contract for fixed program schedules
+
+A program is classified as `fixed_reward_schedule` only when normalized metadata contains:
+
+- `reward_terms.basis = "fixed_reward_schedule"`
+- `reward_terms.verification_status = "source_verified"`
+- an HTTPS `reward_terms.evidence_url` pointing to the public program policy
+- a positive numeric `reward_terms.typical_reward_usd` representing a typical published finding tier, not the maximum
+
+A reported amount, generic funded badge, platform name, program maximum, or unverified scrape is insufficient. Missing/invalid evidence remains `program_max_payout`.
+
+## Economic and operational safeguards
+
+- Advertised amounts are not accepted rewards, payouts, or verified external income.
+- Escrow is a separate funding-evidence dimension; this change does not infer escrow from a published reward schedule.
+- Argentina eligibility and payout-rail verification remain independent gates.
+- Account/KYC, experience, interview, assessment, scope, program activity, and competition checks remain independent.
+- Security-program discovery does not authorize live-target testing. Human approval remains required for testing, submission, and any external action.
+- A contest's total prize pool must never be attributed to one researcher or one finding.
+- If no calibrated acceptance probability exists, the score is a conservative prioritization heuristic, not a claim of expected cash.
+
+## Data contract for adapters / manual verification
+
+Adapters may populate the normalized `metadata.reward_terms` object only when they can preserve the evidence URL and source verification state. Until then, security program listings remain `program_max_payout` and do not receive task-level reward credit.
+
+Example:
+
+```json
+{
+  "reward_terms": {
+    "basis": "fixed_reward_schedule",
+    "verification_status": "source_verified",
+    "evidence_url": "https://example.org/security/policy",
+    "typical_reward_usd": 250
+  }
+}
+```
+
+This policy does not mark funds as escrowed, payouts as guaranteed, or revenue as earned.
