@@ -94,11 +94,28 @@ class TestStore:
         assert store.all(status="expired")[0].id == "2"
 
     def test_persistence_roundtrip(self, store, tmp_path):
-        store.upsert(LiveOpportunity(id="1", platform="algora", adapter="a", title="t", url="u", reward=10.0))
+        reward_terms = {
+            "basis": "fixed_reward_schedule",
+            "verification_status": "source_verified",
+            "evidence_url": "https://example.org/security/policy",
+            "typical_reward_usd": 125.0,
+        }
+        store.upsert(
+            LiveOpportunity(
+                id="1",
+                platform="algora",
+                adapter="a",
+                title="t",
+                url="u",
+                reward=10.0,
+                reward_terms=reward_terms,
+            )
+        )
         store.save()
         store2 = LiveStore(tmp_path / "live.json")
         assert store2.stats()["total"] == 1
         assert store2.all()[0].reward == 10.0
+        assert store2.all()[0].reward_terms == reward_terms
 
 
 class TestScan:
