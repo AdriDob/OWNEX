@@ -257,6 +257,7 @@ def test_complete_set_uses_stored_limitless_book_and_ignores_client_book_values(
     result = scenario["result"]
     assert result["provider"] == "limitless"
     assert result["snapshot_id"] == snapshot_id
+    assert result["source_snapshot_sha256"] == "c" * 64
     assert result["market_id"] == "limitless:immutable-market"
     assert result["yes_cost_usd"] == "0.40000000"
     assert result["no_cost_usd"] == "0.70000000"
