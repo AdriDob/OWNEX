@@ -86,9 +86,6 @@ const completeBookOverride = ref<{
   snapshot_id: string
   market_id: string
   captured_at: string
-  source_provider: 'limitless'
-  source_timestamp_status: string
-  source_freshness: 'UNKNOWN'
 } | null>(null)
 const limitlessLoading = ref(false)
 const capturingSlug = ref('')
@@ -164,9 +161,6 @@ async function runCompleteSet() {
         no_fill_ratio: completeForm.no_fill_ratio,
         fee_rate_bps: completeForm.fee_rate_bps,
         gas_usd: completeForm.gas_usd,
-        source_provider: book?.source_provider ?? 'manual_snapshot',
-        source_timestamp_status: book?.source_timestamp_status ?? 'USER_SUPPLIED_TIMESTAMP',
-        source_freshness: book?.source_freshness ?? 'UNKNOWN',
       },
     )
     latestResult.value = response.scenario.result
@@ -278,9 +272,6 @@ function loadSnapshotIntoCompleteSet(snapshot: LimitlessSnapshot) {
     snapshot_id: snapshot.snapshot_id,
     market_id: `limitless:${snapshot.market_slug}`,
     captured_at: snapshot.captured_at,
-    source_provider: 'limitless',
-    source_timestamp_status: snapshot.source_timestamp_status,
-    source_freshness: 'UNKNOWN',
   }
   activeStrategy.value = 'complete-set'
   latestResult.value = null
