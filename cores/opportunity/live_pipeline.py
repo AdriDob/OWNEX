@@ -463,9 +463,10 @@ _ELIGIBILITY_RANK = {
 _REWARD_BASIS_FACTORS = {
     "task_amount": 1.0,
     "fixed_reward_schedule": 1.0,
-    "shared_prize_pool": 0.25,
-    "program_max_payout": 0.15,
-    "unknown": 0.35,
+    # Pools and program ceilings are not attributable to an individual task.
+    "shared_prize_pool": 0.0,
+    "program_max_payout": 0.0,
+    "unknown": 0.0,
     "not_task_reward": 0.0,
 }
 
