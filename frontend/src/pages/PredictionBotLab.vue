@@ -81,6 +81,15 @@ const scenarios = ref<Scenario[]>([])
 const limitlessMarkets = ref<LimitlessMarket[]>([])
 const limitlessSnapshots = ref<LimitlessSnapshot[]>([])
 const capturedBook = ref<LimitlessSnapshot | null>(null)
+const completeBookOverride = ref<{
+  market_id: string
+  captured_at: string
+  yes_asks: Array<{ price: string; size: string }>
+  no_asks: Array<{ price: string; size: string }>
+  source_provider: 'limitless'
+  source_timestamp_status: string
+  source_freshness: 'UNKNOWN'
+} | null>(null)
 const limitlessLoading = ref(false)
 const capturingSlug = ref('')
 const limitlessError = ref('')
@@ -140,19 +149,23 @@ async function runCompleteSet() {
   error.value = ''
   latestResult.value = null
   try {
+    const book = completeBookOverride.value
     const response = await api.post<{ success: boolean; scenario: Scenario }>(
       '/prediction-intelligence/simulate/complete-set',
       {
-        market_id: completeForm.market_id,
-        captured_at: toUtcTimestamp(completeForm.captured_at),
+        market_id: book?.market_id ?? completeForm.market_id,
+        captured_at: book?.captured_at ?? toUtcTimestamp(completeForm.captured_at),
         requested_quantity: completeForm.requested_quantity,
         budget_usd: completeForm.budget_usd,
-        yes_asks: [{ price: completeForm.yes_price, size: completeForm.yes_size }],
-        no_asks: [{ price: completeForm.no_price, size: completeForm.no_size }],
+        yes_asks: book?.yes_asks ?? [{ price: completeForm.yes_price, size: completeForm.yes_size }],
+        no_asks: book?.no_asks ?? [{ price: completeForm.no_price, size: completeForm.no_size }],
         yes_fill_ratio: completeForm.yes_fill_ratio,
         no_fill_ratio: completeForm.no_fill_ratio,
         fee_rate_bps: completeForm.fee_rate_bps,
         gas_usd: completeForm.gas_usd,
+        source_provider: book?.source_provider ?? 'manual_snapshot',
+        source_timestamp_status: book?.source_timestamp_status ?? 'USER_SUPPLIED_TIMESTAMP',
+        source_freshness: book?.source_freshness ?? 'UNKNOWN',
       },
     )
     latestResult.value = response.scenario.result
@@ -233,6 +246,44 @@ async function loadLimitlessMarkets() {
 
 function inspectSavedSnapshot(snapshot: LimitlessSnapshot) {
   capturedBook.value = snapshot
+}
+
+function loadSnapshotIntoCompleteSet(snapshot: LimitlessSnapshot) {
+  limitlessError.value = ''
+  if (!snapshot.yes_asks.length || !snapshot.no_asks.length) {
+    limitlessError.value = 'El snapshot no tiene profundidad ask para ambas piernas; no se puede simular.'
+    return
+  }
+
+  const capturedAt = new Date(snapshot.captured_at)
+  if (Number.isNaN(capturedAt.getTime())) {
+    limitlessError.value = 'La captura no contiene una fecha local válida.'
+    return
+  }
+
+  const localDate = new Date(capturedAt.getTime() - capturedAt.getTimezoneOffset() * 60_000)
+  completeForm.market_id = `limitless:${snapshot.market_slug}`
+  completeForm.captured_at = localDate.toISOString().slice(0, 16)
+  completeForm.yes_price = snapshot.yes_asks[0].price
+  completeForm.yes_size = snapshot.yes_asks[0].size
+  completeForm.no_price = snapshot.no_asks[0].price
+  completeForm.no_size = snapshot.no_asks[0].size
+
+  completeBookOverride.value = {
+    market_id: `limitless:${snapshot.market_slug}`,
+    captured_at: snapshot.captured_at,
+    yes_asks: snapshot.yes_asks,
+    no_asks: snapshot.no_asks,
+    source_provider: 'limitless',
+    source_timestamp_status: snapshot.source_timestamp_status,
+    source_freshness: 'UNKNOWN',
+  }
+  activeStrategy.value = 'complete-set'
+  latestResult.value = null
+}
+
+function unlinkCompleteSetSnapshot() {
+  completeBookOverride.value = null
 }
 
 async function captureLimitlessBook(slug: string) {
@@ -361,30 +412,39 @@ onMounted(refresh)
         <form class="rounded-xl border border-white/10 bg-white/[0.02] p-4" @submit.prevent="runCompleteSet">
           <h2 class="font-semibold text-white">Simular arbitraje YES + NO</h2>
           <p class="mt-1 text-sm text-muted-foreground">Introduce un snapshot observado. Los ratios de fill son hipótesis separadas para cada pierna.</p>
+          <div v-if="completeBookOverride" class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/20 p-3">
+            <div>
+              <p class="text-sm font-medium text-white">Libro Limitless cargado · profundidad completa</p>
+              <p class="mt-1 text-xs text-amber-200">Origen: UNKNOWN · costos no verificados · recepción local, no frescura del libro.</p>
+            </div>
+            <button type="button" class="rounded-lg border border-white/10 px-3 py-2 text-xs text-white" @click="unlinkCompleteSetSnapshot">
+              Desvincular y editar manualmente
+            </button>
+          </div>
           <div class="mt-4 grid gap-3 sm:grid-cols-2">
             <label class="space-y-1 text-xs text-muted-foreground sm:col-span-2">
               ID / referencia del mercado
-              <input v-model="completeForm.market_id" required maxlength="160" class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+              <input v-model="completeForm.market_id" :disabled="!!completeBookOverride" required maxlength="160" class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
             </label>
             <label class="space-y-1 text-xs text-muted-foreground sm:col-span-2">
               Fecha y hora real del snapshot (hora local)
-              <input v-model="completeForm.captured_at" type="datetime-local" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+              <input v-model="completeForm.captured_at" :disabled="!!completeBookOverride" type="datetime-local" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
             </label>
             <label class="space-y-1 text-xs text-muted-foreground">
               YES ask (0–1)
-              <input v-model="completeForm.yes_price" type="number" min="0.000001" max="0.999999" step="0.000001" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+              <input v-model="completeForm.yes_price" :disabled="!!completeBookOverride" type="number" min="0.000001" max="0.999999" step="0.000001" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
             </label>
             <label class="space-y-1 text-xs text-muted-foreground">
               YES size
-              <input v-model="completeForm.yes_size" type="number" min="0.000001" step="0.000001" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+              <input v-model="completeForm.yes_size" :disabled="!!completeBookOverride" type="number" min="0.000001" step="0.000001" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
             </label>
             <label class="space-y-1 text-xs text-muted-foreground">
               NO ask (0–1)
-              <input v-model="completeForm.no_price" type="number" min="0.000001" max="0.999999" step="0.000001" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+              <input v-model="completeForm.no_price" :disabled="!!completeBookOverride" type="number" min="0.000001" max="0.999999" step="0.000001" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
             </label>
             <label class="space-y-1 text-xs text-muted-foreground">
               NO size
-              <input v-model="completeForm.no_size" type="number" min="0.000001" step="0.000001" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+              <input v-model="completeForm.no_size" :disabled="!!completeBookOverride" type="number" min="0.000001" step="0.000001" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
             </label>
             <label class="space-y-1 text-xs text-muted-foreground">
               Cantidad deseada (sets)
@@ -600,12 +660,20 @@ onMounted(refresh)
             <p class="mt-1 text-xs text-muted-foreground">{{ formatDate(snapshot.captured_at) }} · origen: {{ snapshot.source_freshness }}</p>
             <p class="mt-1 break-all font-mono text-[10px] text-muted-foreground">{{ snapshot.raw_response_sha256 }}</p>
           </div>
-          <button
-            class="rounded-lg border border-white/10 px-3 py-2 text-xs text-white"
-            @click="inspectSavedSnapshot(snapshot)"
-          >
-            Ver snapshot
-          </button>
+          <div class="flex flex-wrap gap-2">
+            <button
+              class="rounded-lg border border-white/10 px-3 py-2 text-xs text-white"
+              @click="inspectSavedSnapshot(snapshot)"
+            >
+              Ver snapshot
+            </button>
+            <button
+              class="rounded-lg border border-white/10 px-3 py-2 text-xs text-white"
+              @click="loadSnapshotIntoCompleteSet(snapshot)"
+            >
+              Usar en Complete-Set
+            </button>
+          </div>
         </article>
       </div>
       <p v-else class="text-xs text-muted-foreground">
@@ -627,6 +695,14 @@ onMounted(refresh)
             <p class="text-xs text-muted-foreground">SHA-256 del raw snapshot</p>
             <p class="mt-1 break-all font-mono text-[10px] text-white">{{ capturedBook.raw_response_sha256 }}</p>
           </div>
+        </div>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <button class="rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black" @click="loadSnapshotIntoCompleteSet(capturedBook)">
+            Cargar libro completo en Complete-Set
+          </button>
+          <button class="rounded-lg border border-white/10 px-3 py-2 text-xs text-white" @click="inspectSavedSnapshot(capturedBook)">
+            Mantener en vista
+          </button>
         </div>
         <p class="mt-2 text-xs text-muted-foreground">El API no informa timestamp del libro. La hora mostrada es la recepción local y no certifica la antigüedad de la cotización.</p>
       </div>
