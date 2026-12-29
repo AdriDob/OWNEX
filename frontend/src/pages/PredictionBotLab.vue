@@ -79,6 +79,7 @@ const error = ref('')
 const status = ref<LabStatus | null>(null)
 const scenarios = ref<Scenario[]>([])
 const limitlessMarkets = ref<LimitlessMarket[]>([])
+const limitlessSnapshots = ref<LimitlessSnapshot[]>([])
 const capturedBook = ref<LimitlessSnapshot | null>(null)
 const limitlessLoading = ref(false)
 const capturingSlug = ref('')
@@ -119,12 +120,14 @@ async function refresh() {
   loading.value = true
   error.value = ''
   try {
-    const [statusResponse, historyResponse] = await Promise.all([
+    const [statusResponse, historyResponse, snapshotResponse] = await Promise.all([
       api.get<{ success: boolean; [key: string]: unknown }>('/prediction-intelligence/status'),
       api.get<{ success: boolean; scenarios: Scenario[] }>('/prediction-intelligence/scenarios?limit=25'),
+      api.get<{ success: boolean; snapshots: LimitlessSnapshot[] }>('/prediction-intelligence/providers/limitless/snapshots?limit=25'),
     ])
     status.value = statusResponse as unknown as LabStatus
     scenarios.value = historyResponse.scenarios ?? []
+    limitlessSnapshots.value = snapshotResponse.snapshots ?? []
   } catch (e: unknown) {
     error.value = e instanceof Error ? e.message : 'No se pudo cargar Prediction Bot Lab'
   } finally {
@@ -228,6 +231,10 @@ async function loadLimitlessMarkets() {
   }
 }
 
+function inspectSavedSnapshot(snapshot: LimitlessSnapshot) {
+  capturedBook.value = snapshot
+}
+
 async function captureLimitlessBook(slug: string) {
   limitlessError.value = ''
   capturingSlug.value = slug
@@ -238,6 +245,10 @@ async function captureLimitlessBook(slug: string) {
       {},
     )
     capturedBook.value = response.snapshot
+    const history = await api.get<{ success: boolean; snapshots: LimitlessSnapshot[] }>(
+      '/prediction-intelligence/providers/limitless/snapshots?limit=25',
+    )
+    limitlessSnapshots.value = history.snapshots ?? []
   } catch (e: unknown) {
     limitlessError.value = e instanceof Error ? e.message : 'No se pudo guardar el snapshot del libro.'
   } finally {
@@ -574,6 +585,32 @@ onMounted(refresh)
           </button>
         </article>
       </div>
+      <div v-if="limitlessSnapshots.length" class="space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="text-sm font-medium text-white">Historial local de capturas</p>
+          <span class="text-xs text-muted-foreground">{{ limitlessSnapshots.length }} snapshots</span>
+        </div>
+        <article
+          v-for="snapshot in limitlessSnapshots"
+          :key="snapshot.raw_response_sha256"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 p-3"
+        >
+          <div class="min-w-0">
+            <p class="text-sm font-medium text-white">{{ snapshot.market_slug }}</p>
+            <p class="mt-1 text-xs text-muted-foreground">{{ formatDate(snapshot.captured_at) }} · origen: {{ snapshot.source_freshness }}</p>
+            <p class="mt-1 break-all font-mono text-[10px] text-muted-foreground">{{ snapshot.raw_response_sha256 }}</p>
+          </div>
+          <button
+            class="rounded-lg border border-white/10 px-3 py-2 text-xs text-white"
+            @click="inspectSavedSnapshot(snapshot)"
+          >
+            Ver snapshot
+          </button>
+        </article>
+      </div>
+      <p v-else class="text-xs text-muted-foreground">
+        No hay capturas guardadas. El historial se lee desde el almacenamiento local de OWNEX y no consulta el proveedor.
+      </p>
       <div v-if="capturedBook" class="rounded-lg border border-white/10 bg-black/20 p-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <p class="text-sm font-medium text-white">Snapshot guardado: {{ capturedBook.market_slug }}</p>
