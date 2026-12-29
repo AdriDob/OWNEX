@@ -114,6 +114,48 @@ class TestClassify:
         )
         assert classify(program)["reward_basis"] == "program_max_payout"
 
+    @pytest.mark.parametrize("invalid_reward", [float("nan"), float("inf"), float("-inf")])
+    def test_non_finite_typical_reward_is_not_verified(self, invalid_reward):
+        program = _opp(
+            platform="hackerone",
+            adapter="hackerone",
+            category="bug_bounty",
+            url="https://hackerone.com/programs/acme",
+            reward=10000.0,
+            reward_terms={
+                "basis": "fixed_reward_schedule",
+                "verification_status": "source_verified",
+                "evidence_url": "https://hackerone.com/acme/policy",
+                "typical_reward_usd": invalid_reward,
+            },
+        )
+        assert classify(program)["reward_basis"] == "program_max_payout"
+
+    @pytest.mark.parametrize(
+        "evidence_url",
+        [
+            "http://hackerone.com/acme/policy",
+            "https:///missing-host",
+            "https://user:password@hackerone.com/acme/policy",
+            "https://hackerone.com/acme/policy with-space",
+        ],
+    )
+    def test_malformed_or_non_https_evidence_url_is_not_verified(self, evidence_url):
+        program = _opp(
+            platform="hackerone",
+            adapter="hackerone",
+            category="bug_bounty",
+            url="https://hackerone.com/programs/acme",
+            reward=10000.0,
+            reward_terms={
+                "basis": "fixed_reward_schedule",
+                "verification_status": "source_verified",
+                "evidence_url": evidence_url,
+                "typical_reward_usd": 250.0,
+            },
+        )
+        assert classify(program)["reward_basis"] == "program_max_payout"
+
     def test_sponsors_out_of_scope(self):
         meta = classify(_opp(platform="github_sponsors", adapter="github_sponsors", category="dev_bounty", url="https://github.com/sponsors/foo"))
         assert meta["kind"] == "out_of_scope"
