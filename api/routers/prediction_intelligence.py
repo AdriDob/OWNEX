@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from datetime import UTC, datetime
+from datetime import datetime, UTC
 from decimal import Decimal
 from typing import Literal
 from uuid import uuid4
