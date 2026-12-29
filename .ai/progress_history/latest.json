@@ -1,8 +1,8 @@
 {
   "schema": 3,
-  "ts": "2026-12-12T20:07:24.605664+00:00",
-  "commit": "b7feee26",
-  "product_completeness": 53.3,
+  "ts": "2026-12-29T18:10:58.207438+00:00",
+  "commit": "200bd6d7",
+  "product_completeness": 53.4,
   "operational_readiness": 0.0,
   "revenue_pipeline_progress": 53.8,
   "revenue_validation": 53.8,
@@ -14,7 +14,7 @@
       "test-item-001",
       "test-evidence-integration"
     ],
-    "reward_realization_rate": 0.0,
+    "reward_realization_rate": null,
     "time_to_first_payout": null
   },
   "modules": {
@@ -130,6 +130,12 @@
       "pct": 65,
       "state": "IMPLEMENTED",
       "evidence": "1460+ tests focalizados verdes; suite completa rota por WIP paralelo",
+      "regression_justified": false
+    },
+    "Prediction Intelligence (proveedores read-only)": {
+      "pct": 55,
+      "state": "TESTED",
+      "evidence": "Cat\u00e1logo con 3 dimensiones (estado, categor\u00eda, capacidades) y metadata de elegibilidad; Polymarket en `EXECUTION_RESTRICTED` (solo GET p\u00fablicos), Manifold `PLAY_MONEY`, Metaculus `READ_ONLY` con revisi\u00f3n de licencia; `/api/prediction/providers` con mercados y orderbook; Connection Manager 403 a proveedores bloqueados; ejecutor legacy neutralizado; 42 tests en `tests/test_prediction_providers.py`; suites 199+218 verdes, `make check` verde, Ruff limpio, build+tsc frontend OK; sin commit a\u00fan (`feat/prediction-remediation-f1`)",
       "regression_justified": false
     },
     "Investment Hub": {
