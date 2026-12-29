@@ -1151,6 +1151,43 @@ class TestAutonomousQueueV5:
         assert sol_entry["reward_value_status"] == "UNCONVERTED_CURRENCY"
         assert sol_entry["rank_score"] == 0.0
 
+    def test_verified_fixed_schedule_queue_uses_typical_tier_not_program_max(self, store, monkeypatch):
+        from cores.opportunity import task_classifier
+        from cores.opportunity.live_pipeline import autonomous_task_queue
+
+        monkeypatch.setattr(
+            task_classifier,
+            "classify",
+            lambda _opp: {
+                "kind": "security_program",
+                "reward_class": "PROGRAM_LISTING",
+                "reward_basis": "fixed_reward_schedule",
+                "typical_reward_usd": 250.0,
+                "autonomy_score": 0.6,
+                "queue_category": "AUTONOMOUS_READY",
+                "autonomy_blockers": [],
+                "onboarding_required": False,
+                "in_scope": True,
+            },
+        )
+        monkeypatch.setattr(task_classifier, "is_autonomous", lambda _meta: True)
+
+        program = self._opp(
+            "fixed-schedule",
+            platform="hackerone",
+            adapter="hackerone",
+            category="bug_bounty",
+            reward=10000.0,
+        )
+        store.upsert(program)
+
+        result = autonomous_task_queue(store=store, include_plans=False)
+        entry = next(item for item in result["queue"] if item["key"] == "hackerone:fixed-schedule")
+        assert entry["advertised_reward_usd"] == 10000.0
+        assert entry["ranking_reward_usd"] == 250.0
+        assert entry["reward_value_status"] == "VERIFIED_FIXED_SCHEDULE_USD"
+        assert entry["rank_score"] < 10000.0
+
     def test_high_reward_ineligible_never_beats_eligible(self, store, monkeypatch):
         """A $10k ineligible item must not outrank an eligible $10 item."""
         import cores.opportunity.live_pipeline as lp
