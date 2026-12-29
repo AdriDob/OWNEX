@@ -235,6 +235,15 @@ def earn_workbank(
     for item in items:
         state = str(item.get("status", "unknown"))
         counts[state] = counts.get(state, 0) + 1
+    # A program page is not a deliverable: split ready items by record type.
+    from cores.direct_work_engine.workbank import classify_record_type
+
+    ready_by_type: dict[str, int] = {}
+    for item in items:
+        if item.get("status") != "ready_to_deliver":
+            continue
+        rtype = item.get("record_type") or classify_record_type(item.get("platform"), item.get("url"))
+        ready_by_type[rtype] = ready_by_type.get(rtype, 0) + 1
     pending_payout = [
         {
             "id": i.get("id"),
@@ -256,6 +265,7 @@ def earn_workbank(
         "persistence_error": data.get("persistence_error"),
         "total": len(items),
         "counts_by_status": counts,
+        "ready_to_deliver_by_record_type": ready_by_type,
         "pending_payout": {"count": len(pending_payout), "items": pending_payout[:50]},
         "progress": data.get("targets"),
         "items": items[:limit],

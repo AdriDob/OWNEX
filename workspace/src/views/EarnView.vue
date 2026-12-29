@@ -69,6 +69,7 @@ interface Workbank {
     access_requirement?: string
     access_status?: string
     ready_to_deliver?: boolean
+    record_type?: string
     created_at?: string
   }>
   items_truncated?: boolean
@@ -311,10 +312,14 @@ watch(wbView, (v) => {
 // workbank.TERMINAL_ITEM_STATES — keep in sync).
 const TERMINAL_STATUSES = new Set(['delivered', 'unpaid_evidence', 'expired', 'blocked'])
 const isTerminal = (status?: string) => TERMINAL_STATUSES.has(status ?? '')
+// Only a single claimable task is executable work. A program scope page is
+// catalog, never a deliverable (mirrors workbank.is_executable_item).
+const isExecutable = (i: { ready_to_deliver?: boolean; record_type?: string; status?: string }) =>
+  i.ready_to_deliver === true && i.record_type === 'task' && !isTerminal(i.status)
 
 const visibleWorkbankItems = computed(() => {
   let items = workbank.value?.items ?? []
-  if (readyOnly.value) items = items.filter((i) => i.ready_to_deliver && !isTerminal(i.status))
+  if (readyOnly.value) items = items.filter((i) => isExecutable(i))
   if (wbStatusFilter.value) items = items.filter((i) => i.status === wbStatusFilter.value)
   const q = wbSearch.value.trim().toLowerCase()
   if (q) {
@@ -591,7 +596,7 @@ onMounted(() => loadForTab(tab.value))
           :class="readyOnly ? 'bg-success/20 text-success' : 'bg-surface-hover text-muted-foreground'"
           @click="readyOnly = !readyOnly"
         >
-          Solo listos para entregar ({{ (workbank.items ?? []).filter((i) => i.ready_to_deliver && !isTerminal(i.status)).length }})
+          Solo listos para entregar ({{ (workbank.items ?? []).filter((i) => isExecutable(i)).length }})
         </button>
       </div>
       <div v-if="workbank.persistence_error" class="rounded bg-destructive/10 p-3 text-sm text-destructive">
@@ -752,7 +757,8 @@ onMounted(() => loadForTab(tab.value))
           <div class="mt-1 flex gap-2 text-xs text-muted-foreground">
             <span v-if="item.platform">{{ item.platform }}</span>
             <span v-if="item.category">· {{ item.category }}</span>
-            <span v-if="item.ready_to_deliver" class="text-success">· listo para entregar</span>
+            <span v-if="item.ready_to_deliver && item.record_type === 'task'" class="text-success">· listo para entregar</span>
+            <span v-else-if="item.record_type === 'program'" class="text-muted-foreground">· programa</span>
           </div>
           <div v-if="item.reward != null" class="mt-1 text-xs text-success">Recompensa: {{ item.reward }} {{ item.currency ?? '' }}</div>
           <div

@@ -34,6 +34,7 @@ interface Income {
 interface Workbank {
   total?: number
   counts_by_status?: Record<string, number>
+  ready_to_deliver_by_record_type?: Record<string, number>
 }
 
 interface Jobs {
@@ -171,10 +172,11 @@ async function load() {
       const waiting = pipe.by_state?.WAITING_HUMAN ?? 0
       const submitted = pipe.by_state?.SUBMITTED ?? 0
       const ready = pipe.by_state?.READY ?? 0
+      const discovered = pipe.by_state?.DISCOVERED ?? 0
       next.push({
         label: 'Pipeline de entregas',
         value: pipe.in_progress ?? pipe.total ?? 0,
-        hint: `${ready} listas · ${submitted} enviadas · ${waiting} esperan humano`,
+        hint: `${ready} listas · ${submitted} enviadas · ${waiting} esperan humano · ${discovered} descubiertas`,
         tone: waiting > 0 ? 'warn' : 'neutral',
         to: '/entregas',
       })
@@ -191,10 +193,13 @@ async function load() {
     const wb = workbank.status === 'fulfilled' ? workbank.value : null
     if (wb) {
       const readyDeliver = wb.counts_by_status?.ready_to_deliver ?? 0
+      const readyTypes = wb.ready_to_deliver_by_record_type ?? {}
+      const readyPrograms = readyTypes.program ?? 0
+      const readyTasks = readyTypes.task ?? 0
       next.push({
         label: 'WorkBank',
         value: wb.total ?? 0,
-        hint: `${readyDeliver} listas para entregar`,
+        hint: `${readyDeliver} listas para trabajar: ${readyPrograms} programas · ${readyTasks} trabajos · ${readyDeliver - readyPrograms - readyTasks} sin clasificar`,
         tone: 'neutral',
         to: '/trabajo',
       })
