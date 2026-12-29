@@ -215,7 +215,7 @@ def test_complete_set_uses_stored_limitless_book_and_ignores_client_book_values(
     client: TestClient,
 ) -> None:
     store = prediction_intelligence.get_prediction_scenario_store()
-    snapshot_id = "snapshot-id-123456789012345678901234567890"
+    snapshot_id = "12345678-1234-4234-9234-123456789abc"
     store.append_market_snapshot(
         {
             "snapshot_id": snapshot_id,
@@ -276,7 +276,7 @@ def test_complete_set_rejects_unknown_local_limitless_snapshot_id(client: TestCl
             "market_id": "unknown",
             "captured_at": datetime.now(UTC).isoformat(),
             "requested_quantity": "1",
-            "snapshot_id": "snapshot-id-unknown-123456789012345",
+            "snapshot_id": "12345678-1234-4234-9234-123456789abd",
             "yes_fill_ratio": "1",
             "no_fill_ratio": "1",
             "fee_rate_bps": "100",
@@ -291,6 +291,7 @@ def test_saved_limitless_snapshots_are_read_from_local_store_without_provider_ga
 ) -> None:
     monkeypatch.setenv("OWNEX_PREDICTION_LIMITLESS_LEGAL_REVIEW_APPROVED", "0")
     snapshot = {
+        "snapshot_id": "22345678-1234-4234-9234-123456789abc",
         "provider": "limitless",
         "market_slug": "saved-market",
         "captured_at": datetime.now(UTC).isoformat(),
