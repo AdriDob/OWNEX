@@ -107,7 +107,7 @@ def classify(opp: Any) -> dict[str, Any]:
     # prize pool is not an individual payout.
     metadata = get("metadata") or {}
     raw = get("raw") or {}
-    reward_terms = (
+    reward_terms = get("reward_terms") or (
         metadata.get("reward_terms")
         if isinstance(metadata, dict)
         else None
