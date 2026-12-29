@@ -52,6 +52,25 @@ def test_complete_set_never_qualifies_with_unverified_costs():
     assert result["eligible_for_paper_backtest"] is False
 
 
+def test_complete_set_preserves_limitless_snapshot_provenance_without_claiming_freshness():
+    result = simulate_complete_set(
+        _complete_payload(
+            source_provider="limitless",
+            snapshot_id="snapshot-id-123456789012345678901234567890",
+            source_timestamp_status="NOT_PROVIDED_BY_ORDERBOOK_ENDPOINT",
+            source_freshness="UNKNOWN",
+            fee_schedule_verified=False,
+            gas_estimate_verified=False,
+        )
+    )
+    assert result["provider"] == "limitless"
+    assert result["snapshot_id"] == "snapshot-id-123456789012345678901234567890"
+    assert result["source_timestamp_status"] == "NOT_PROVIDED_BY_ORDERBOOK_ENDPOINT"
+    assert result["source_freshness"] == "UNKNOWN"
+    assert result["status"] == "UNVERIFIED_COSTS"
+    assert result["eligible_for_paper_backtest"] is False
+
+
 def test_complete_set_rejects_stale_snapshot():
     result = simulate_complete_set(
         _complete_payload(captured_at=datetime.now(UTC) - timedelta(minutes=10))
