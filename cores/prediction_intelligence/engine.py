@@ -177,7 +177,9 @@ def simulate_complete_set(payload: dict[str, Any], now: datetime | None = None) 
     return {
         "strategy": "complete_set_arbitrage",
         "status": status,
-        "provider": "manual_snapshot",
+        "provider": str(payload.get("source_provider", "manual_snapshot")),
+        "source_timestamp_status": str(payload.get("source_timestamp_status", "USER_SUPPLIED_TIMESTAMP")),
+        "source_freshness": str(payload.get("source_freshness", "UNKNOWN")),
         "market_id": str(payload.get("market_id", "")),
         "captured_at": captured_at.isoformat(),
         "snapshot_age_seconds": round(age, 3),
