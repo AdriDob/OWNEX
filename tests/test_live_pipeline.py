@@ -1136,6 +1136,35 @@ class TestAutonomousQueueV5:
         assert entry["reward_basis"] == "shared_prize_pool"
         assert entry["reward_basis_factor"] == 0.0
 
+    @pytest.mark.parametrize(
+        "stored_economics",
+        [
+            {},
+            {"kind": "AUDIT_CONTEST", "total_prize_pool_usd": 5000.0},
+        ],
+    )
+    def test_non_usd_contest_pool_is_not_reused_as_usd(self, stored_economics):
+        from cores.opportunity.live_pipeline import _audit_contest_economics
+
+        opp = LiveOpportunity(
+            id="non-usd-contest",
+            platform="code4rena",
+            adapter="code4rena",
+            title="Audit contest",
+            url="https://code4rena.com/audits/contest",
+            reward=5000.0,
+            currency="SOL",
+            category="bug_bounty",
+            raw={"economics": stored_economics} if stored_economics else {},
+        )
+
+        economics = _audit_contest_economics(opp, "audit_contest")
+        assert economics is not None
+        assert economics["total_prize_pool_usd"] is None
+        assert economics["total_prize_pool_amount"] == 5000.0
+        assert economics["total_prize_pool_currency"] == "SOL"
+        assert economics["reward_value_status"] == "UNCONVERTED_CURRENCY"
+
     def test_unconverted_currency_cannot_dominate_usd_queue_ranking(self, store):
         from cores.opportunity.live_pipeline import autonomous_task_queue
 
