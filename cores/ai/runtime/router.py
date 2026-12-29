@@ -160,6 +160,12 @@ class SmartRouter:
             if missing:
                 score -= 0.1 * len(missing)
 
+        # Prefer explicitly code-specialized models for engineering tasks
+        # when capability and provider scores otherwise tie.
+        code_tasks = {TaskType.CODE, TaskType.DEBUG, TaskType.REFACTOR, TaskType.TEST}
+        if context.task_type in code_tasks and "coder" in model_id.lower():
+            score += 0.05
+
         # Privacy preference
         if context.privacy_required:
             if provider_id in ["ollama", "lmstudio"]:
