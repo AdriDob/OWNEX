@@ -592,7 +592,7 @@ onMounted(refresh)
         </div>
         <article
           v-for="snapshot in limitlessSnapshots"
-          :key="snapshot.raw_response_sha256"
+          :key="snapshot.raw_response_sha256 + snapshot.captured_at"
           class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 p-3"
         >
           <div class="min-w-0">
