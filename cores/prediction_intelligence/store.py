@@ -90,6 +90,8 @@ class PredictionScenarioStore:
             raise ValueError("Only read-only market snapshots may be persisted")
         if not item.get("raw_response_sha256"):
             raise ValueError("Market snapshots require a raw response SHA-256")
+        if not item.get("snapshot_id"):
+            raise ValueError("Market snapshots require an immutable local snapshot ID")
         self._append(self.snapshots_path, item)
 
     def recent_market_snapshots(self, limit: int = 50) -> list[dict[str, Any]]:
