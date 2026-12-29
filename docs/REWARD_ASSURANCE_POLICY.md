@@ -73,7 +73,7 @@ This policy does not mark funds as escrowed, payouts as guaranteed, or revenue a
 Reward assurance and payout readiness are separate dimensions. A source-backed reward schedule does not prove that a researcher in Argentina can receive payment. Only independently curated payout_terms are trusted; adapter payloads and scraped metadata cannot self-assert source verification.
 
 - VERIFIED: Argentina is explicitly supported and method, currency, network when relevant, KYC requirement, minimum payout, fee disclosure, HTTPS policy evidence and verification timestamp are present.
-- CONDITIONAL: Argentina is listed but one or more payout details are missing or not source-verified.
+- CONDITIONAL: Argentina is listed but one or more payout details are missing or not source-verified. Verification timestamps must include an explicit UTC offset; timezone-naive timestamps are insufficient.
 - INELIGIBLE: Argentina is explicitly excluded or absent from an authoritative supported-country list.
 - UNKNOWN: country support itself has not been verified.
 
