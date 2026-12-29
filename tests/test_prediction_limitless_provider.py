@@ -123,7 +123,7 @@ def test_complete_set_orderbook_size_is_in_shares_not_raw_token_units():
             200,
             json={
                 "asks": [{"price": "0.41", "size": "5000000", "side": "SELL"}],
-                "bids": [{"price": Decimal("0.58"), "size": "6000000", "side": "BUY"}],
+                "bids": [{"price": "0.58", "size": "6000000", "side": "BUY"}],
             },
         )
 
