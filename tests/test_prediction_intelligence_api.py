@@ -94,6 +94,35 @@ def test_market_making_input_is_always_labeled_as_assumption_by_ui_default(clien
     assert result["live_order_enabled"] is False
 
 
+def test_market_making_replay_claim_and_client_cost_flags_are_not_trusted(client: TestClient) -> None:
+    response = client.post(
+        "/api/prediction-intelligence/simulate/market-making",
+        json={
+            "market_id": "unverified-replay-claim",
+            "captured_at": datetime.now(timezone.utc).isoformat(),
+            "filled_notional_usd": "2",
+            "round_trip_spread_bps": "30",
+            "total_fee_bps": "5",
+            "rebate_bps": "1",
+            "adverse_selection_bps": "10",
+            "gas_usd": "0",
+            "evidence_kind": "REPLAY_OBSERVED",
+            "evidence_reference": "invented-reference",
+            "fee_schedule_verified": True,
+            "rebate_schedule_verified": True,
+            "gas_estimate_verified": True,
+        },
+    )
+    assert response.status_code == 200
+    result = response.json()["scenario"]["result"]
+    assert result["status"] == "UNVERIFIED_COSTS"
+    assert result["eligible_for_paper_backtest"] is False
+    assert result["fee_schedule_verified"] is False
+    assert result["rebate_schedule_verified"] is False
+    assert result["gas_estimate_verified"] is False
+    assert result["evidence_status"] == "USER_SUPPLIED_REFERENCE_NOT_VERIFIED"
+
+
 def test_scenario_budget_over_hard_cap_is_rejected(client: TestClient) -> None:
     response = client.post(
         "/api/prediction-intelligence/simulate/complete-set",
