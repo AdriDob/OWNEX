@@ -148,6 +148,9 @@ class LiveOpportunity:
     # are verified money states; advertised/awarded NEVER emit
     # PAYMENT_CONFIRMED nor count as income.
     payment_state: str = "advertised"
+    # Curated reward terms. Never populated from an unverified badge or
+    # arbitrary scraped claim; source verification is required by policy.
+    reward_terms: dict[str, Any] | None = None
     fetched_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     last_seen_at: str = ""
     evidence_url: str = ""
@@ -202,6 +205,8 @@ class LiveStore:
         existing.reward = opp.reward or existing.reward
         existing.description = opp.description or existing.description
         existing.tags = opp.tags or existing.tags
+        if opp.reward_terms:
+            existing.reward_terms = opp.reward_terms
         # Reappeared in a fresh fetch → live evidence again.
         if existing.status == "expired":
             existing.status = "discovered"
