@@ -15,7 +15,7 @@ from cores.prediction_intelligence.store import PredictionScenarioStore
 
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    store = PredictionScenarioStore(tmp_path / "prediction" / "scenarios.jsonl")
+    store = PredictionScenarioStore(\n        tmp_path / "prediction" / "scenarios.jsonl",\n        tmp_path / "prediction" / "market_snapshots.jsonl",\n    )
     monkeypatch.setattr(prediction_intelligence, "get_prediction_scenario_store", lambda: store)
     app = FastAPI()
     app.include_router(prediction_intelligence.router)
@@ -140,3 +140,68 @@ def test_scenario_budget_over_hard_cap_is_rejected(client: TestClient) -> None:
         },
     )
     assert response.status_code == 422
+
+
+
+def test_limitless_public_data_is_blocked_until_both_gates_are_enabled(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OWNEX_PREDICTION_LIMITLESS_LEGAL_REVIEW_APPROVED", "0")
+    status = client.get("/api/prediction-intelligence/status")
+    assert status.status_code == 200
+    provider = status.json()["limitless_read_only"]
+    assert provider["enabled"] is False
+    assert provider["live_orders_enabled"] is False
+    assert provider["funds_transfer_enabled"] is False
+
+    response = client.get("/api/prediction-intelligence/providers/limitless/markets")
+    assert response.status_code == 403
+
+
+def test_limitless_stays_blocked_when_legal_flag_exists_but_connection_permission_is_missing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OWNEX_PREDICTION_LIMITLESS_LEGAL_REVIEW_APPROVED", "1")
+    monkeypatch.setattr(prediction_intelligence.permissions, "allows", lambda *_args: False)
+    response = client.get("/api/prediction-intelligence/providers/limitless/markets")
+    assert response.status_code == 403
+
+
+def test_limitless_capture_is_read_only_and_persists_raw_snapshot(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OWNEX_PREDICTION_LIMITLESS_LEGAL_REVIEW_APPROVED", "1")
+    monkeypatch.setattr(prediction_intelligence.permissions, "allows", lambda *_args: True)
+
+    class FakeLimitlessClient:
+        def get_orderbook(self, slug: str):
+            assert slug == "sample-market"
+            return {
+                "provider": "limitless",
+                "market_slug": slug,
+                "captured_at": datetime.now(UTC).isoformat(),
+                "source_timestamp": None,
+                "source_timestamp_status": "NOT_PROVIDED_BY_ORDERBOOK_ENDPOINT",
+                "source_freshness": "UNKNOWN",
+                "yes_asks": [{"price": "0.4", "size": "2"}],
+                "yes_bids": [{"price": "0.3", "size": "3"}],
+                "no_asks": [{"price": "0.7", "size": "3"}],
+                "no_bids": [{"price": "0.6", "size": "2"}],
+                "raw_response_sha256": "a" * 64,
+                "raw_payload": {"asks": [], "bids": []},
+                "read_only": True,
+                "live_orders_enabled": False,
+            }
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr(prediction_intelligence, "_limitless_client", FakeLimitlessClient)
+    response = client.post("/api/prediction-intelligence/providers/limitless/capture/sample-market")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["live_orders_enabled"] is False
+    assert "raw_payload" not in payload["snapshot"]
+
+    store = prediction_intelligence.get_prediction_scenario_store()
+    snapshots = store.recent_market_snapshots(10)
+    assert len(snapshots) == 1
+    assert snapshots[0]["raw_response_sha256"] == "a" * 64
