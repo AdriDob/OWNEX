@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import pytest
 from types import SimpleNamespace
+
+import pytest
 
 from cores.opportunity.live_pipeline import LiveOpportunity, LiveStore, autonomous_task_queue
 from cores.opportunity.task_classifier import build_plan, classify, is_autonomous
