@@ -105,13 +105,9 @@ def classify(opp: Any) -> dict[str, Any]:
     # Reward terms are trusted only when explicitly source-verified. A
     # program ceiling is not an expected per-finding reward, and a contest
     # prize pool is not an individual payout.
-    metadata = get("metadata") or {}
-    raw = get("raw") or {}
-    reward_terms = get("reward_terms") or (
-        metadata.get("reward_terms")
-        if isinstance(metadata, dict)
-        else None
-    ) or (raw.get("reward_terms") if isinstance(raw, dict) else None) or {}
+    # Only the canonical curated field is trusted. Adapter metadata/raw
+    # payloads are untrusted input and cannot self-assert source verification.
+    reward_terms = get("reward_terms") or {}
     if not isinstance(reward_terms, dict):
         reward_terms = {}
     schedule_evidence = str(reward_terms.get("evidence_url") or "")
