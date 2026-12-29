@@ -1,0 +1,446 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { Activity, RefreshCw, ShieldCheck, TrendingUp } from '@lucide/vue'
+import { api } from '@/lib/api'
+
+type Bot = {
+  id: string
+  label: string
+  state: string
+  automated: boolean
+  live_orders_enabled: boolean
+  input_mode: string
+}
+
+type ProviderPolicy = {
+  id: string
+  mode: string
+  public_data_read: boolean
+  live_orders_enabled: boolean
+  legal_review_required: boolean
+  reason: string
+}
+
+type Scenario = {
+  scenario_id: string
+  created_at: string
+  strategy: string
+  mode: string
+  result: Record<string, unknown>
+}
+
+type LabStatus = {
+  mode: string
+  live_order_enabled: boolean
+  funds_transfer_enabled: boolean
+  withdraw_enabled: boolean
+  default_paper_budget_usd: string
+  max_paper_capital_usd: string
+  connected_market_data_providers: string[]
+  automated_bots_running: number
+  bots: Bot[]
+  providers: ProviderPolicy[]
+  disclaimer: string
+}
+
+const loading = ref(true)
+const submitting = ref(false)
+const error = ref('')
+const status = ref<LabStatus | null>(null)
+const scenarios = ref<Scenario[]>([])
+const activeStrategy = ref<'complete-set' | 'market-making'>('complete-set')
+const latestResult = ref<Record<string, unknown> | null>(null)
+
+const completeForm = reactive({
+  market_id: 'manual-market-snapshot',
+  requested_quantity: '1',
+  budget_usd: '2.00',
+  yes_price: '0.45',
+  yes_size: '10',
+  no_price: '0.45',
+  no_size: '10',
+  yes_fill_ratio: '1',
+  no_fill_ratio: '1',
+  fee_rate_bps: '100',
+  gas_usd: '0.01',
+  fee_schedule_verified: false,
+  gas_estimate_verified: false,
+})
+
+const makerForm = reactive({
+  market_id: 'manual-maker-snapshot',
+  filled_notional_usd: '2.00',
+  round_trip_spread_bps: '30',
+  total_fee_bps: '5',
+  rebate_bps: '0',
+  adverse_selection_bps: '15',
+  gas_usd: '0',
+})
+
+const bots = computed(() => status.value?.bots ?? [])
+const providers = computed(() => status.value?.providers ?? [])
+
+async function refresh() {
+  loading.value = true
+  error.value = ''
+  try {
+    const [statusResponse, historyResponse] = await Promise.all([
+      api.get<{ success: boolean; [key: string]: unknown }>('/prediction-intelligence/status'),
+      api.get<{ success: boolean; scenarios: Scenario[] }>('/prediction-intelligence/scenarios?limit=25'),
+    ])
+    status.value = statusResponse as unknown as LabStatus
+    scenarios.value = historyResponse.scenarios ?? []
+  } catch (e: unknown) {
+    error.value = e instanceof Error ? e.message : 'No se pudo cargar Prediction Bot Lab'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function runCompleteSet() {
+  submitting.value = true
+  error.value = ''
+  latestResult.value = null
+  try {
+    const response = await api.post<{ success: boolean; scenario: Scenario }>(
+      '/prediction-intelligence/simulate/complete-set',
+      {
+        market_id: completeForm.market_id,
+        captured_at: new Date().toISOString(),
+        requested_quantity: completeForm.requested_quantity,
+        budget_usd: completeForm.budget_usd,
+        yes_asks: [{ price: completeForm.yes_price, size: completeForm.yes_size }],
+        no_asks: [{ price: completeForm.no_price, size: completeForm.no_size }],
+        yes_fill_ratio: completeForm.yes_fill_ratio,
+        no_fill_ratio: completeForm.no_fill_ratio,
+        fee_rate_bps: completeForm.fee_rate_bps,
+        gas_usd: completeForm.gas_usd,
+        fee_schedule_verified: completeForm.fee_schedule_verified,
+        gas_estimate_verified: completeForm.gas_estimate_verified,
+      },
+    )
+    latestResult.value = response.scenario.result
+    await refresh()
+  } catch (e: unknown) {
+    error.value = e instanceof Error ? e.message : 'No se pudo calcular el escenario'
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function runMarketMaking() {
+  submitting.value = true
+  error.value = ''
+  latestResult.value = null
+  try {
+    const response = await api.post<{ success: boolean; scenario: Scenario }>(
+      '/prediction-intelligence/simulate/market-making',
+      {
+        market_id: makerForm.market_id,
+        captured_at: new Date().toISOString(),
+        filled_notional_usd: makerForm.filled_notional_usd,
+        round_trip_spread_bps: makerForm.round_trip_spread_bps,
+        total_fee_bps: makerForm.total_fee_bps,
+        rebate_bps: makerForm.rebate_bps,
+        adverse_selection_bps: makerForm.adverse_selection_bps,
+        gas_usd: makerForm.gas_usd,
+        fee_schedule_verified: false,
+        rebate_schedule_verified: false,
+        gas_estimate_verified: false,
+        evidence_kind: 'ASSUMPTION',
+        evidence_reference: '',
+      },
+    )
+    latestResult.value = response.scenario.result
+    await refresh()
+  } catch (e: unknown) {
+    error.value = e instanceof Error ? e.message : 'No se pudo calcular el escenario'
+  } finally {
+    submitting.value = false
+  }
+}
+
+function resultValue(key: string): string {
+  const value = latestResult.value?.[key]
+  return value === undefined || value === null ? '—' : String(value)
+}
+
+function formatDate(value: string): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
+}
+
+onMounted(refresh)
+</script>
+
+<template>
+  <main class="mx-auto max-w-7xl space-y-6 px-4 py-6">
+    <header class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <div class="mb-2 flex items-center gap-2 text-sm text-muted-foreground">
+          <Activity class="h-4 w-4" />
+          <span>OWNEX / Investment Hub / Prediction Intelligence</span>
+        </div>
+        <h1 class="text-2xl font-semibold tracking-tight text-white">Prediction Bot Lab</h1>
+        <p class="mt-1 max-w-3xl text-sm text-muted-foreground">
+          Laboratorio de dos estrategias: arbitraje de conjuntos completos y market making.
+          En esta fase solo calcula escenarios; no conecta cuentas ni envía órdenes.
+        </p>
+      </div>
+      <button
+        class="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm text-white hover:bg-white/5 disabled:opacity-50"
+        :disabled="loading"
+        @click="refresh"
+      >
+        <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': loading }" />
+        Actualizar
+      </button>
+    </header>
+
+    <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+        <p class="text-xs uppercase tracking-wide text-muted-foreground">Modo</p>
+        <p class="mt-2 text-lg font-semibold text-white">{{ status?.mode ?? '—' }}</p>
+        <p class="mt-1 text-xs text-muted-foreground">Solo simulación</p>
+      </div>
+      <div class="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+        <p class="text-xs uppercase tracking-wide text-muted-foreground">Presupuesto virtual inicial</p>
+        <p class="mt-2 text-lg font-semibold text-white">USD {{ status?.default_paper_budget_usd ?? '2.00' }}</p>
+        <p class="mt-1 text-xs text-muted-foreground">No representa fondos reales</p>
+      </div>
+      <div class="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+        <p class="text-xs uppercase tracking-wide text-muted-foreground">Límite por escenario</p>
+        <p class="mt-2 text-lg font-semibold text-white">USD {{ status?.max_paper_capital_usd ?? '5.00' }}</p>
+        <p class="mt-1 text-xs text-muted-foreground">Límite de simulación</p>
+      </div>
+      <div class="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+        <p class="text-xs uppercase tracking-wide text-muted-foreground">Bots automáticos activos</p>
+        <p class="mt-2 text-lg font-semibold text-white">{{ status?.automated_bots_running ?? 0 }}</p>
+        <p class="mt-1 text-xs text-muted-foreground">Aún no hay scheduler de bots</p>
+      </div>
+    </section>
+
+    <div v-if="error" class="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">
+      {{ error }}
+    </div>
+
+    <section class="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] p-4">
+      <div class="flex items-center gap-2 text-emerald-300">
+        <ShieldCheck class="h-4 w-4" />
+        <h2 class="font-medium">Restricciones activas</h2>
+      </div>
+      <div class="mt-3 grid gap-2 text-sm text-muted-foreground sm:grid-cols-3">
+        <p>Órdenes reales: <strong class="text-white">{{ status?.live_order_enabled ? 'habilitadas' : 'bloqueadas' }}</strong></p>
+        <p>Transferencias: <strong class="text-white">{{ status?.funds_transfer_enabled ? 'habilitadas' : 'bloqueadas' }}</strong></p>
+        <p>Retiros: <strong class="text-white">{{ status?.withdraw_enabled ? 'habilitados' : 'bloqueados' }}</strong></p>
+      </div>
+      <p class="mt-3 text-xs text-muted-foreground">{{ status?.disclaimer }}</p>
+    </section>
+
+    <section class="space-y-4">
+      <div class="flex flex-wrap gap-2 border-b border-white/10 pb-3">
+        <button
+          class="rounded-lg px-4 py-2 text-sm"
+          :class="activeStrategy === 'complete-set' ? 'bg-white/10 text-white' : 'text-muted-foreground hover:bg-white/5'"
+          @click="activeStrategy = 'complete-set'; latestResult = null"
+        >
+          <TrendingUp class="mr-1 inline h-4 w-4" />
+          Complete-Set Arbitrage
+        </button>
+        <button
+          class="rounded-lg px-4 py-2 text-sm"
+          :class="activeStrategy === 'market-making' ? 'bg-white/10 text-white' : 'text-muted-foreground hover:bg-white/5'"
+          @click="activeStrategy = 'market-making'; latestResult = null"
+        >
+          <Activity class="mr-1 inline h-4 w-4" />
+          Market Making
+        </button>
+      </div>
+
+      <div v-if="activeStrategy === 'complete-set'" class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.8fr)]">
+        <form class="rounded-xl border border-white/10 bg-white/[0.02] p-4" @submit.prevent="runCompleteSet">
+          <h2 class="font-semibold text-white">Simular arbitraje YES + NO</h2>
+          <p class="mt-1 text-sm text-muted-foreground">Introduce un snapshot observado. Los ratios de fill son hipótesis separadas para cada pierna.</p>
+          <div class="mt-4 grid gap-3 sm:grid-cols-2">
+            <label class="space-y-1 text-xs text-muted-foreground sm:col-span-2">
+              ID / referencia del mercado
+              <input v-model="completeForm.market_id" required maxlength="160" class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+            <label class="space-y-1 text-xs text-muted-foreground">
+              YES ask (0–1)
+              <input v-model="completeForm.yes_price" type="number" min="0.000001" max="0.999999" step="0.000001" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+            <label class="space-y-1 text-xs text-muted-foreground">
+              YES size
+              <input v-model="completeForm.yes_size" type="number" min="0.000001" step="0.000001" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+            <label class="space-y-1 text-xs text-muted-foreground">
+              NO ask (0–1)
+              <input v-model="completeForm.no_price" type="number" min="0.000001" max="0.999999" step="0.000001" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+            <label class="space-y-1 text-xs text-muted-foreground">
+              NO size
+              <input v-model="completeForm.no_size" type="number" min="0.000001" step="0.000001" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+            <label class="space-y-1 text-xs text-muted-foreground">
+              Cantidad deseada (sets)
+              <input v-model="completeForm.requested_quantity" type="number" min="0.000001" step="0.000001" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+            <label class="space-y-1 text-xs text-muted-foreground">
+              Presupuesto virtual (máx. USD 5)
+              <input v-model="completeForm.budget_usd" type="number" min="0.01" max="5" step="0.01" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+            <label class="space-y-1 text-xs text-muted-foreground">
+              Ratio de fill YES (0–1)
+              <input v-model="completeForm.yes_fill_ratio" type="number" min="0" max="1" step="0.01" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+            <label class="space-y-1 text-xs text-muted-foreground">
+              Ratio de fill NO (0–1)
+              <input v-model="completeForm.no_fill_ratio" type="number" min="0" max="1" step="0.01" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+            <label class="space-y-1 text-xs text-muted-foreground">
+              Fees (basis points)
+              <input v-model="completeForm.fee_rate_bps" type="number" min="0" max="5000" step="0.01" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+            <label class="space-y-1 text-xs text-muted-foreground">
+              Gas estimado (USD)
+              <input v-model="completeForm.gas_usd" type="number" min="0" max="5" step="0.0001" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+          </div>
+          <div class="mt-4 space-y-2 text-sm text-muted-foreground">
+            <label class="flex items-center gap-2"><input v-model="completeForm.fee_schedule_verified" type="checkbox" /> Fee schedule verificado independientemente</label>
+            <label class="flex items-center gap-2"><input v-model="completeForm.gas_estimate_verified" type="checkbox" /> Gas verificado independientemente</label>
+          </div>
+          <button :disabled="submitting" class="mt-5 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">
+            {{ submitting ? 'Calculando…' : 'Calcular escenario paper' }}
+          </button>
+        </form>
+
+        <aside class="rounded-xl border border-white/10 bg-white/[0.02] p-4">
+          <h3 class="font-semibold text-white">Qué comprueba</h3>
+          <ul class="mt-3 space-y-2 text-sm text-muted-foreground">
+            <li>Consume profundidad ask por separado para YES y NO.</li>
+            <li>Modela fills independientes; no asume atomicidad entre piernas.</li>
+            <li>Aplica fees y gas al coste total.</li>
+            <li>El inventario no cubierto recibe valor cero en el cálculo neto.</li>
+            <li>Solo los sets completos reciben el payout asumido de USD 1.</li>
+          </ul>
+          <p class="mt-4 text-xs text-muted-foreground">Un resultado positivo no implica que exista una plataforma legalmente disponible ni que los fills simulados puedan ejecutarse.</p>
+        </aside>
+      </div>
+
+      <div v-else class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.8fr)]">
+        <form class="rounded-xl border border-white/10 bg-white/[0.02] p-4" @submit.prevent="runMarketMaking">
+          <h2 class="font-semibold text-white">Estimar economía de market making</h2>
+          <p class="mt-1 text-sm text-muted-foreground">Esta primera versión trabaja con hipótesis manuales y las marca como ASSUMPTION_ONLY.</p>
+          <div class="mt-4 grid gap-3 sm:grid-cols-2">
+            <label class="space-y-1 text-xs text-muted-foreground sm:col-span-2">
+              ID / referencia del mercado
+              <input v-model="makerForm.market_id" required maxlength="160" class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+            <label class="space-y-1 text-xs text-muted-foreground">
+              Notional paper (USD, máx. 5)
+              <input v-model="makerForm.filled_notional_usd" type="number" min="0.01" max="5" step="0.01" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+            <label class="space-y-1 text-xs text-muted-foreground">
+              Spread capturado (bps)
+              <input v-model="makerForm.round_trip_spread_bps" type="number" min="0" max="5000" step="0.1" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+            <label class="space-y-1 text-xs text-muted-foreground">
+              Fees totales (bps)
+              <input v-model="makerForm.total_fee_bps" type="number" min="0" max="5000" step="0.1" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+            <label class="space-y-1 text-xs text-muted-foreground">
+              Rebates (bps)
+              <input v-model="makerForm.rebate_bps" type="number" min="0" max="5000" step="0.1" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+            <label class="space-y-1 text-xs text-muted-foreground">
+              Adverse selection (bps)
+              <input v-model="makerForm.adverse_selection_bps" type="number" min="0" max="5000" step="0.1" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+            <label class="space-y-1 text-xs text-muted-foreground">
+              Gas / costes extra (USD)
+              <input v-model="makerForm.gas_usd" type="number" min="0" max="5" step="0.0001" required class="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white" />
+            </label>
+          </div>
+          <button :disabled="submitting" class="mt-5 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">
+            {{ submitting ? 'Calculando…' : 'Calcular estimación' }}
+          </button>
+        </form>
+
+        <aside class="rounded-xl border border-white/10 bg-white/[0.02] p-4">
+          <h3 class="font-semibold text-white">Qué comprueba</h3>
+          <ul class="mt-3 space-y-2 text-sm text-muted-foreground">
+            <li>Spread bruto capturado por los fills introducidos.</li>
+            <li>Fees, rebates, adverse selection y gas/costes.</li>
+            <li>Resultado neto del escenario, sin anualizar.</li>
+            <li>Las hipótesis no se consideran datos observados ni rendimiento histórico.</li>
+          </ul>
+          <p class="mt-4 text-xs text-muted-foreground">No hay integración de colas, probability-of-fill ni proveedor de datos en vivo en esta versión.</p>
+        </aside>
+      </div>
+    </section>
+
+    <section v-if="latestResult" class="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+      <h2 class="font-semibold text-white">Resultado de la simulación</h2>
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <span class="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white">{{ resultValue('status') }}</span>
+        <span class="text-xs text-muted-foreground">PAPER ONLY · Sin órdenes reales</span>
+      </div>
+      <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div v-for="field in (activeStrategy === 'complete-set'
+          ? ['total_cash_outlay_usd', 'matched_complete_sets', 'unhedged_quantity', 'net_if_complete_sets_redeem_usd']
+          : ['filled_notional_usd', 'gross_spread_capture_usd', 'fees_usd', 'net_paper_pnl_usd'])"
+          :key="field" class="rounded-lg bg-black/20 p-3">
+          <p class="text-xs text-muted-foreground">{{ field.replaceAll('_', ' ') }}</p>
+          <p class="mt-1 font-semibold text-white">{{ resultValue(field) }}</p>
+        </div>
+      </div>
+      <p class="mt-3 text-sm text-muted-foreground">{{ resultValue('note') }}</p>
+    </section>
+
+    <section class="rounded-xl border border-white/10 bg-white/[0.02] p-4">
+      <div class="mb-3 flex items-center justify-between gap-3">
+        <div>
+          <h2 class="font-semibold text-white">Registro de escenarios</h2>
+          <p class="text-xs text-muted-foreground">Persistencia local separada del ledger financiero.</p>
+        </div>
+        <span class="text-xs text-muted-foreground">{{ scenarios.length }} registros</span>
+      </div>
+      <div v-if="scenarios.length === 0" class="py-6 text-center text-sm text-muted-foreground">
+        Todavía no hay escenarios guardados.
+      </div>
+      <div v-else class="divide-y divide-white/10">
+        <div v-for="scenario in scenarios" :key="scenario.scenario_id" class="flex flex-wrap items-center justify-between gap-3 py-3">
+          <div>
+            <p class="text-sm font-medium text-white">{{ scenario.strategy.replaceAll('_', ' ') }}</p>
+            <p class="text-xs text-muted-foreground">{{ formatDate(scenario.created_at) }}</p>
+          </div>
+          <span class="rounded-full bg-white/10 px-2 py-1 text-xs text-muted-foreground">
+            {{ String(scenario.result.status ?? 'PAPER_ONLY') }}
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <section class="rounded-xl border border-white/10 bg-white/[0.02] p-4">
+      <h2 class="font-semibold text-white">Política de proveedores</h2>
+      <p class="mt-1 text-xs text-muted-foreground">Un proveedor no aparece conectado por figurar en este catálogo.</p>
+      <div class="mt-3 grid gap-2 md:grid-cols-2">
+        <div v-for="provider in providers" :key="provider.id" class="rounded-lg border border-white/10 p-3">
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-sm font-medium text-white">{{ provider.id }}</p>
+            <span class="rounded bg-white/10 px-2 py-1 text-[10px] text-muted-foreground">{{ provider.mode }}</span>
+          </div>
+          <p class="mt-2 text-xs text-muted-foreground">{{ provider.reason }}</p>
+        </div>
+      </div>
+    </section>
+
+    <p class="text-xs leading-relaxed text-muted-foreground">
+      El presupuesto de USD 2–5 es exclusivamente un límite de escenario virtual. No es capital depositado,
+      una recomendación de inversión, una rentabilidad esperada ni una promesa de multiplicación. No conectes
+      una wallet para esta fase: no existe un flujo de órdenes reales en este módulo.
+    </p>
+  </main>
+</template>
