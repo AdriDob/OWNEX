@@ -15,11 +15,11 @@ from cores.opportunity.live_pipeline import (
     LiveStore,
     _platform_for,
     _to_live,
+    estimate_task,
     get_live_opportunities,
     live_opportunity_stats,
     platform_track_record,
     run_live_scan,
-    estimate_task,
     score_opportunity,
 )
 
