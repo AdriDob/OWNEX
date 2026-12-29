@@ -7,7 +7,7 @@ All money and price calculations use Decimal.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime, UTC
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
