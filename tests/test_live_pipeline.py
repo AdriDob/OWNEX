@@ -948,6 +948,45 @@ class TestFundingState:
         s = score_opportunity(opp)
         assert s["funding"]["funding_state"] == "FUNDING_BADGE_DETECTED"
 
+    def test_program_maximum_is_not_scored_as_task_reward(self):
+        opp = LiveOpportunity(
+            id="program-max",
+            platform="hackerone",
+            adapter="hackerone",
+            title="Security program",
+            url="https://hackerone.com/programs/acme",
+            reward=10000.0,
+            category="bug_bounty",
+        )
+        score = score_opportunity(opp)
+        assert score["reward_basis"] == "program_max_payout"
+        assert score["advertised_reward_usd"] == 10000.0
+        assert score["estimated_reward_usd"] == 0.0
+        assert score["estimated_gross_per_hour_usd"] == 0.0
+
+    def test_source_verified_fixed_schedule_uses_typical_reward_not_maximum(self):
+        opp = LiveOpportunity(
+            id="fixed-schedule",
+            platform="hackerone",
+            adapter="hackerone",
+            title="Security program",
+            url="https://hackerone.com/programs/acme",
+            reward=10000.0,
+            category="bug_bounty",
+            raw={
+                "reward_terms": {
+                    "basis": "fixed_reward_schedule",
+                    "verification_status": "source_verified",
+                    "evidence_url": "https://hackerone.com/acme/policy",
+                    "typical_reward_usd": 250.0,
+                }
+            },
+        )
+        score = score_opportunity(opp)
+        assert score["reward_basis"] == "fixed_reward_schedule"
+        assert score["advertised_reward_usd"] == 10000.0
+        assert score["estimated_reward_usd"] == 250.0
+
 
 class TestIssueFreshness:
     def test_old_issue_penalized(self):
