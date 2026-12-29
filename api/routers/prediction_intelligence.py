@@ -214,6 +214,7 @@ def simulate_complete_set_route(request: CompleteSetSimulationRequest) -> dict[s
         data["yes_asks"] = yes_levels
         data["no_asks"] = no_levels
         data["source_provider"] = "limitless"
+        data["snapshot_id"] = request.snapshot_id
         data["source_timestamp_status"] = "NOT_PROVIDED_BY_ORDERBOOK_ENDPOINT"
         data["source_freshness"] = "UNKNOWN"
     else:
