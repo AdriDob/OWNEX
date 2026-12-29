@@ -17,8 +17,10 @@ Honesty rules:
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
+from urllib.parse import urlsplit
 
 # Platforms whose fetchers emit per-task rewards (issue/PR/contest bounty).
 _TASK_REWARD_PLATFORMS = {
@@ -112,13 +114,29 @@ def classify(opp: Any) -> dict[str, Any]:
         reward_terms = {}
     schedule_evidence = str(reward_terms.get("evidence_url") or "")
     typical_reward = reward_terms.get("typical_reward_usd")
+    try:
+        parsed_evidence = urlsplit(schedule_evidence)
+        normalized_typical_reward = float(typical_reward)
+    except (TypeError, ValueError, OverflowError):
+        parsed_evidence = None
+        normalized_typical_reward = 0.0
+
+    valid_schedule_evidence = (
+        parsed_evidence is not None
+        and parsed_evidence.scheme.lower() == "https"
+        and bool(parsed_evidence.hostname)
+        and parsed_evidence.username is None
+        and parsed_evidence.password is None
+        and not any(char.isspace() for char in schedule_evidence)
+    )
     fixed_schedule_verified = (
         reward_terms.get("basis") == "fixed_reward_schedule"
         and reward_terms.get("verification_status") == "source_verified"
-        and schedule_evidence.startswith("https://")
+        and valid_schedule_evidence
         and isinstance(typical_reward, (int, float))
         and not isinstance(typical_reward, bool)
-        and typical_reward > 0
+        and math.isfinite(normalized_typical_reward)
+        and normalized_typical_reward > 0
     )
 
     if kind == "out_of_scope":
@@ -144,7 +162,7 @@ def classify(opp: Any) -> dict[str, Any]:
             "out_of_scope": "NOT_A_REWARD",
         }.get(kind, "UNKNOWN"),
         "reward_basis": reward_basis,
-        "typical_reward_usd": float(typical_reward) if fixed_schedule_verified else None,
+        "typical_reward_usd": normalized_typical_reward if fixed_schedule_verified else None,
         "reward_terms_evidence_url": schedule_evidence if fixed_schedule_verified else None,
         "autonomy_score": score,
         "autonomy_blockers": blockers,
