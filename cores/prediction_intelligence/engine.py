@@ -179,6 +179,7 @@ def simulate_complete_set(payload: dict[str, Any], now: datetime | None = None) 
         "status": status,
         "provider": str(payload.get("source_provider", "manual_snapshot")),
         "snapshot_id": str(payload.get("snapshot_id", "")),
+        "source_snapshot_sha256": str(payload.get("source_snapshot_sha256", "")),
         "source_timestamp_status": str(payload.get("source_timestamp_status", "USER_SUPPLIED_TIMESTAMP")),
         "source_freshness": str(payload.get("source_freshness", "UNKNOWN")),
         "market_id": str(payload.get("market_id", "")),
