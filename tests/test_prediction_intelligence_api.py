@@ -208,3 +208,39 @@ def test_limitless_capture_is_read_only_and_persists_raw_snapshot(
     snapshots = store.recent_market_snapshots(10)
     assert len(snapshots) == 1
     assert snapshots[0]["raw_response_sha256"] == "a" * 64
+
+
+def test_saved_limitless_snapshots_are_read_from_local_store_without_provider_gate(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OWNEX_PREDICTION_LIMITLESS_LEGAL_REVIEW_APPROVED", "0")
+    snapshot = {
+        "provider": "limitless",
+        "market_slug": "saved-market",
+        "captured_at": datetime.now(UTC).isoformat(),
+        "source_timestamp": None,
+        "source_timestamp_status": "NOT_PROVIDED_BY_ORDERBOOK_ENDPOINT",
+        "source_freshness": "UNKNOWN",
+        "yes_asks": [{"price": "0.4", "size": "2"}],
+        "yes_bids": [{"price": "0.3", "size": "3"}],
+        "no_asks": [{"price": "0.7", "size": "3"}],
+        "no_bids": [{"price": "0.6", "size": "2"}],
+        "raw_response_sha256": "b" * 64,
+        "raw_payload": {"secretly_large_raw_book": True},
+        "read_only": True,
+        "live_orders_enabled": False,
+    }
+    store = prediction_intelligence.get_prediction_scenario_store()
+    store.append_market_snapshot(snapshot)
+
+    response = client.get("/api/prediction-intelligence/providers/limitless/snapshots?limit=10")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["provider_contacted"] is False
+    assert payload["live_orders_enabled"] is False
+    assert payload["count"] == 1
+    saved = payload["snapshots"][0]
+    assert saved["market_slug"] == "saved-market"
+    assert saved["source_freshness"] == "UNKNOWN"
+    assert saved["raw_response_sha256"] == "b" * 64
+    assert "raw_payload" not in saved
