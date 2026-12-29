@@ -58,6 +58,16 @@ class TestNormalization:
         assert opp.evidence_url == "https://algora.io/bounties/123"
         assert opp.dedup_key() == "algora:algora_123"
 
+    def test_to_live_does_not_trust_adapter_payout_terms(self):
+        raw_terms = {
+            "verification_status": "source_verified",
+            "supported_countries": ["AR"],
+            "method": "USDC",
+        }
+        opp = _to_live("algora", _raw(payout_terms=raw_terms))
+        assert opp is not None
+        assert opp.payout_terms is None
+
     def test_to_live_skips_missing_id(self):
         assert _to_live("algora", {"name": "x"}) is None
 
@@ -82,6 +92,21 @@ class TestStore:
         assert len(items) == 1
         assert items[0].reward == 75.0  # refreshed mutable field
 
+    def test_refresh_does_not_erase_curated_payout_terms(self, store):
+        curated = {"verification_status": "SOURCE_VERIFIED", "supported_countries": ["AR"]}
+        store.upsert(
+            LiveOpportunity(
+                id="curated",
+                platform="algora",
+                adapter="a",
+                title="t",
+                url="u",
+                payout_terms=curated,
+            )
+        )
+        store.upsert(LiveOpportunity(id="curated", platform="algora", adapter="a", title="new", url="u"))
+        assert store.all()[0].payout_terms == curated
+
     def test_dedup_key_isolation(self, store):
         store.upsert(LiveOpportunity(id="1", platform="algora", adapter="a", title="t", url="u"))
         store.upsert(LiveOpportunity(id="1", platform="opire", adapter="a", title="t", url="u"))
@@ -101,6 +126,18 @@ class TestStore:
             "evidence_url": "https://example.org/security/policy",
             "typical_reward_usd": 125.0,
         }
+        payout_terms = {
+            "verification_status": "SOURCE_VERIFIED",
+            "supported_countries": ["AR"],
+            "method": "USDC",
+            "currency": "USDC",
+            "network": "Ethereum",
+            "kyc_required": False,
+            "minimum_payout": 25,
+            "fee_disclosure": "Recipient pays network fee.",
+            "evidence_url": "https://example.org/payout",
+            "verified_at": "2026-12-29T12:00:00Z",
+        }
         store.upsert(
             LiveOpportunity(
                 id="1",
@@ -110,6 +147,7 @@ class TestStore:
                 url="u",
                 reward=10.0,
                 reward_terms=reward_terms,
+                payout_terms=payout_terms,
             )
         )
         store.save()
@@ -117,6 +155,7 @@ class TestStore:
         assert store2.stats()["total"] == 1
         assert store2.all()[0].reward == 10.0
         assert store2.all()[0].reward_terms == reward_terms
+        assert store2.all()[0].payout_terms == payout_terms
 
 
 class TestScan:
