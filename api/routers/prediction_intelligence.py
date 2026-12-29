@@ -43,15 +43,13 @@ class CompleteSetSimulationRequest(BaseModel):
     captured_at: datetime
     requested_quantity: Decimal = Field(gt=Decimal("0"))
     budget_usd: Decimal = Field(default=DEFAULT_PAPER_BUDGET_USD, gt=Decimal("0"), le=MAX_PAPER_CAPITAL_USD)
-    yes_asks: list[BookLevel]
-    no_asks: list[BookLevel]
+    yes_asks: list[BookLevel] = Field(default_factory=list)
+    no_asks: list[BookLevel] = Field(default_factory=list)
+    snapshot_id: str | None = Field(default=None, min_length=36, max_length=36)
     yes_fill_ratio: Decimal = Field(ge=Decimal("0"), le=Decimal("1"))
     no_fill_ratio: Decimal = Field(ge=Decimal("0"), le=Decimal("1"))
     fee_rate_bps: Decimal = Field(ge=Decimal("0"), le=Decimal("5000"))
     gas_usd: Decimal = Field(ge=Decimal("0"), le=MAX_PAPER_CAPITAL_USD)
-    source_provider: Literal["manual_snapshot", "limitless"] = "manual_snapshot"
-    source_timestamp_status: str = Field(default="USER_SUPPLIED_TIMESTAMP", max_length=100)
-    source_freshness: Literal["UNKNOWN"] = "UNKNOWN"
 
 
 class MarketMakingSimulationRequest(BaseModel):
@@ -185,8 +183,48 @@ def list_prediction_scenarios(limit: int = 50) -> dict[str, object]:
 @router.post("/simulate/complete-set")
 def simulate_complete_set_route(request: CompleteSetSimulationRequest) -> dict[str, object]:
     data = request.model_dump()
-    data["yes_asks"] = [item.model_dump() for item in request.yes_asks]
-    data["no_asks"] = [item.model_dump() for item in request.no_asks]
+    store = get_prediction_scenario_store()
+
+    if request.snapshot_id:
+        # A Limitless snapshot must be resolved from OWNEX's private append-only
+        # store. Client-provided book levels, market id and captured timestamp
+        # are deliberately ignored for this path.
+        snapshot = store.find_market_snapshot(request.snapshot_id)
+        if snapshot is None:
+            raise HTTPException(status_code=404, detail="El snapshot local no existe o no es elegible para simulación.")
+        raw_hash = snapshot.get("raw_response_sha256")
+        if (
+            not isinstance(raw_hash, str)
+            or len(raw_hash) != 64
+            or snapshot.get("source_freshness") != "UNKNOWN"
+            or snapshot.get("source_timestamp_status") != "NOT_PROVIDED_BY_ORDERBOOK_ENDPOINT"
+        ):
+            raise HTTPException(status_code=422, detail="La procedencia del snapshot guardado no supera la validación.")
+        try:
+            yes_levels = [BookLevel.model_validate(item).model_dump() for item in snapshot.get("yes_asks", [])]
+            no_levels = [BookLevel.model_validate(item).model_dump() for item in snapshot.get("no_asks", [])]
+            captured_at = datetime.fromisoformat(str(snapshot["captured_at"]))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail="El snapshot guardado está incompleto o dañado.") from exc
+        if not yes_levels or not no_levels:
+            raise HTTPException(status_code=422, detail="El snapshot guardado no contiene profundidad ask en ambas piernas.")
+
+        data["market_id"] = f"limitless:{snapshot.get('market_slug', '')}"
+        data["captured_at"] = captured_at
+        data["yes_asks"] = yes_levels
+        data["no_asks"] = no_levels
+        data["source_provider"] = "limitless"
+        data["source_timestamp_status"] = "NOT_PROVIDED_BY_ORDERBOOK_ENDPOINT"
+        data["source_freshness"] = "UNKNOWN"
+    else:
+        if not request.yes_asks or not request.no_asks:
+            raise HTTPException(status_code=422, detail="Ingresá profundidad YES y NO o elegí un snapshot local guardado.")
+        data["yes_asks"] = [item.model_dump() for item in request.yes_asks]
+        data["no_asks"] = [item.model_dump() for item in request.no_asks]
+        data["source_provider"] = "manual_snapshot"
+        data["source_timestamp_status"] = "USER_SUPPLIED_TIMESTAMP"
+        data["source_freshness"] = "UNKNOWN"
+
     data["fee_schedule_verified"] = False
     data["gas_estimate_verified"] = False
     try:
@@ -248,6 +286,7 @@ def capture_limitless_clob_snapshot(slug: str) -> dict[str, object]:
     client = _limitless_client()
     try:
         snapshot = client.get_orderbook(slug)
+        snapshot["snapshot_id"] = str(uuid4())
         get_prediction_scenario_store().append_market_snapshot(snapshot)
         public_snapshot = {key: value for key, value in snapshot.items() if key != "raw_payload"}
         return {"success": True, "snapshot": public_snapshot, "live_orders_enabled": False}
