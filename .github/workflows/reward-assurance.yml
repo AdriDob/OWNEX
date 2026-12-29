@@ -8,6 +8,8 @@ on:
       - "cores/opportunity/task_classifier.py"
       - "tests/test_live_pipeline.py"
       - "tests/test_task_classifier.py"
+      - "tests/test_payout_readiness.py"
+      - "cores/opportunity/payout_readiness.py"
       - "docs/REWARD_ASSURANCE_POLICY.md"
       - ".github/workflows/reward-assurance.yml"
 permissions:
@@ -43,6 +45,8 @@ jobs:
       - name: Run reward assurance regression suites
         run: |
           python -m pytest \
+            cores/opportunity/payout_readiness.py \
             tests/test_task_classifier.py \
             tests/test_live_pipeline.py \
+            tests/test_payout_readiness.py \
             -q --tb=short -m "not network and not integration"
