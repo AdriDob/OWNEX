@@ -72,15 +72,22 @@ The architecture is extensible across exchanges, brokers, market-data services a
 
 ### 4. Prediction Intelligence
 
-A dedicated intelligence area researches prediction markets and event probabilities, including providers such as Polymarket and Manifold where access is permitted.
+A multi-provider intelligence area researches prediction markets, event probabilities and forecasting quality without depending on a single trading venue. Its provider catalog and research inputs include:
 
-It separates:
-- Public/read-only market information.
-- Probability estimates, research and historical analysis.
-- Play-money environments.
-- Any execution capability, which remains separately gated and may be unavailable due to provider, geography, policy or legal restrictions.
+- **Limitless, Predict.fun and Opinion.trade:** alternative prediction-market venues. Availability, account eligibility and permitted capabilities must be verified independently for each provider and jurisdiction before any integration is enabled.
+- **Manifold Markets:** play-money forecasting using Mana; useful for probability research and calibration, not as real-money capital or realized profit.
+- **Metaculus:** forecasting questions, tournaments and calibration research. API use, licensing and any prize conditions must be checked against the applicable terms.
+- **Good Judgment Open:** forecasting practice and benchmark signals, not a real-money execution venue.
+- **WagerLab Prediction Market API:** market-data infrastructure for research; it is not treated as a broker or execution layer.
+- **OWNEX Forecast Engine:** a native provider-independent layer for probability estimation, model evaluation, calibration, historical analysis and strategy research.
 
-Prediction-market data is not automatically treated as an investment position or a financial-ledger transaction.
+The architecture keeps these capabilities separate:
+- Public/read-only market information and historical data.
+- Probability estimates, research, model evaluation and calibration.
+- Play-money environments and their non-cash balances.
+- Provider-specific execution, which remains disabled unless legal/geographic eligibility, provider permissions, risk controls and explicit user authorization are all independently established.
+
+Argentina eligibility is a separate gate, not inferred from API availability or a provider appearing in the catalog. No provider is assumed to support live execution for an Argentine user. Prediction-market data, simulated positions and play-money balances are never automatically treated as investment holdings, withdrawable funds or financial-ledger transactions.
 
 ### 5. Security Research & Evidence Pipeline
 
