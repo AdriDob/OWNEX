@@ -22,6 +22,8 @@ import re
 from typing import Any
 from urllib.parse import urlsplit
 
+from cores.opportunity.payout_readiness import assess_payout_readiness
+
 # Platforms whose fetchers emit per-task rewards (issue/PR/contest bounty).
 _TASK_REWARD_PLATFORMS = {
     "algora",
@@ -150,6 +152,7 @@ def classify(opp: Any) -> dict[str, Any]:
     else:
         reward_basis = "unknown"
 
+    payout_readiness = assess_payout_readiness(get("payout_terms"))
     score, blockers = _autonomy_score(kind, platform, adapter, github_task, github_repo, url)
     queue_category = _queue_category(kind, platform, adapter, score, blockers)
     return {
@@ -164,6 +167,12 @@ def classify(opp: Any) -> dict[str, Any]:
         "reward_basis": reward_basis,
         "typical_reward_usd": normalized_typical_reward if fixed_schedule_verified else None,
         "reward_terms_evidence_url": schedule_evidence if fixed_schedule_verified else None,
+        "payout_readiness": payout_readiness["status"],
+        "payout_readiness_reasons": payout_readiness["reasons"],
+        "payout_method": payout_readiness["method"],
+        "payout_currency": payout_readiness["currency"],
+        "payout_network": payout_readiness["network"],
+        "payout_kyc_required": payout_readiness["kyc_required"],
         "autonomy_score": score,
         "autonomy_blockers": blockers,
         "queue_category": queue_category,
