@@ -211,6 +211,7 @@ def simulate_complete_set_route(request: CompleteSetSimulationRequest) -> dict[s
 
         data["market_id"] = f"limitless:{snapshot.get('market_slug', '')}"
         data["captured_at"] = captured_at
+        data["source_snapshot_sha256"] = raw_hash
         data["yes_asks"] = yes_levels
         data["no_asks"] = no_levels
         data["source_provider"] = "limitless"
