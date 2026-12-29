@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -14,7 +14,7 @@ from cores.prediction_intelligence.store import PredictionScenarioStore
 def _complete_payload(**overrides):
     payload = {
         "market_id": "manual-test-market",
-        "captured_at": datetime.now(timezone.utc),
+        "captured_at": datetime.now(UTC),
         "requested_quantity": Decimal("1"),
         "budget_usd": Decimal("2"),
         "yes_asks": [{"price": Decimal("0.45"), "size": Decimal("10")}],
