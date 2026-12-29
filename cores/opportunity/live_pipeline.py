@@ -49,6 +49,7 @@ def _usd_native_amount(amount: Any, currency: str | None) -> float | None:
         return None
     return value
 
+
 # Module-path fetchers that hit real public APIs. Each returns
 # ``list[dict]`` in the forge RawOpportunity-dict shape. Credential-gated
 # fetchers already degrade to [] when keys are absent.
