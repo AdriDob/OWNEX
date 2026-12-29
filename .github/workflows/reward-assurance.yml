@@ -10,16 +10,6 @@ on:
       - "tests/test_task_classifier.py"
       - "docs/REWARD_ASSURANCE_POLICY.md"
       - ".github/workflows/reward-assurance.yml"
-  push:
-    branches: [feat/reward-assurance-prioritization]
-    paths:
-      - "cores/opportunity/live_pipeline.py"
-      - "cores/opportunity/task_classifier.py"
-      - "tests/test_live_pipeline.py"
-      - "tests/test_task_classifier.py"
-      - "docs/REWARD_ASSURANCE_POLICY.md"
-      - ".github/workflows/reward-assurance.yml"
-
 permissions:
   contents: read
 
