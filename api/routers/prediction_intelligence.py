@@ -208,6 +208,22 @@ def simulate_market_making_route(request: MarketMakingSimulationRequest) -> dict
     return {"success": True, "scenario": scenario}
 
 
+@router.get("/providers/limitless/snapshots")
+def list_limitless_saved_snapshots(limit: int = 25) -> dict[str, object]:
+    """Read locally persisted provider snapshots without contacting the venue."""
+    if limit < 1 or limit > 200:
+        raise HTTPException(status_code=400, detail="limit must be between 1 and 200")
+    items = get_prediction_scenario_store().recent_market_snapshots(limit)
+    snapshots = [{key: value for key, value in item.items() if key != "raw_payload"} for item in items]
+    return {
+        "success": True,
+        "count": len(snapshots),
+        "snapshots": snapshots,
+        "provider_contacted": False,
+        "live_orders_enabled": False,
+    }
+
+
 @router.get("/providers/limitless/markets")
 def list_limitless_active_clob_markets(limit: int = 10, page: int = 1) -> dict[str, object]:
     """Fetch public CLOB metadata only after both external and OWNEX gates pass."""
