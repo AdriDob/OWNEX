@@ -49,6 +49,9 @@ class CompleteSetSimulationRequest(BaseModel):
     no_fill_ratio: Decimal = Field(ge=Decimal("0"), le=Decimal("1"))
     fee_rate_bps: Decimal = Field(ge=Decimal("0"), le=Decimal("5000"))
     gas_usd: Decimal = Field(ge=Decimal("0"), le=MAX_PAPER_CAPITAL_USD)
+    source_provider: Literal["manual_snapshot", "limitless"] = "manual_snapshot"
+    source_timestamp_status: str = Field(default="USER_SUPPLIED_TIMESTAMP", max_length=100)
+    source_freshness: Literal["UNKNOWN"] = "UNKNOWN"
 
 
 class MarketMakingSimulationRequest(BaseModel):
