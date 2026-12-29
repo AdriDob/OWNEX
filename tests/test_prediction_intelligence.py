@@ -85,11 +85,12 @@ def _maker_payload(**overrides):
     return payload
 
 
-def test_market_making_uses_fees_rebates_adverse_selection_and_gas():
+def test_market_making_models_net_edge_but_does_not_trust_user_supplied_replay_reference():
     result = simulate_market_making(_maker_payload())
-    assert result["status"] == "POSITIVE_NET_REPLAY_PAPER_ONLY"
+    assert result["status"] == "REPLAY_REFERENCE_UNVERIFIED"
     assert Decimal(result["net_paper_pnl_usd"]) > 0
-    assert result["eligible_for_paper_backtest"] is True
+    assert result["eligible_for_paper_backtest"] is False
+    assert result["evidence_status"] == "USER_SUPPLIED_REFERENCE_NOT_VERIFIED"
     assert result["live_order_enabled"] is False
 
 
