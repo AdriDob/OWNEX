@@ -725,7 +725,24 @@ def _audit_contest_economics(opp: LiveOpportunity, kind: str) -> dict[str, Any] 
     est = (raw.get("execution") or {}).get("estimate") or raw.get("estimate") or {}
     econ = est.get("economics") or raw.get("economics")
     if isinstance(econ, dict) and econ:
-        return econ
+        normalized_econ = dict(econ)
+        pool_currency = str(
+            normalized_econ.get("total_prize_pool_currency") or opp.currency or "USD"
+        ).strip().upper()
+        if pool_currency != "USD":
+            # Older prepared workspaces may have mislabeled a nominal pool
+            # as USD. Preserve the nominal amount, but fail closed on USD.
+            pool_amount = (
+                _positive_finite_amount(normalized_econ.get("total_prize_pool_amount"))
+                or _positive_finite_amount(opp.reward)
+            )
+            normalized_econ["total_prize_pool_amount"] = pool_amount
+            normalized_econ["total_prize_pool_currency"] = pool_currency
+            normalized_econ["total_prize_pool_usd"] = None
+            normalized_econ["reward_value_status"] = (
+                "UNCONVERTED_CURRENCY" if pool_amount is not None else "AMOUNT_UNKNOWN"
+            )
+        return normalized_econ
     pool_amount = _positive_finite_amount(opp.reward) or _positive_finite_amount(est.get("effective_reward_amount"))
     pool_usd = _usd_native_amount(pool_amount, opp.currency)
     pool_currency = str(opp.currency or "").strip().upper() or None
@@ -1789,10 +1806,15 @@ async def prepare_execution(
         # ETAPA 8 (V4.3): prize pool is NOT an individual reward. Without
         # grounded win/acceptance probabilities EV stays UNKNOWN — the pool
         # only ranks relative attractiveness, never expected payout.
-        pool = estimate.get("effective_reward_usd") or opp.reward
+        pool_amount = _positive_finite_amount(estimate.get("effective_reward_amount")) or _positive_finite_amount(opp.reward)
+        pool_usd = _usd_native_amount(pool_amount, opp.currency)
+        pool_currency = str(opp.currency or "").strip().upper() or None
         estimate["economics"] = {
             "kind": "AUDIT_CONTEST",
-            "total_prize_pool_usd": pool,
+            "total_prize_pool_usd": pool_usd,
+            "total_prize_pool_amount": pool_amount,
+            "total_prize_pool_currency": pool_currency,
+            "reward_value_status": "USD_NATIVE" if pool_usd is not None else "UNCONVERTED_CURRENCY" if pool_amount is not None else "AMOUNT_UNKNOWN",
             "individual_reward_range_usd": None,
             "entry_fee_usd": contest_scope.get("entry_fee_usd"),
             "entry_fee_currency": contest_scope.get("entry_fee_currency"),
