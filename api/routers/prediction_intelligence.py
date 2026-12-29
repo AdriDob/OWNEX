@@ -65,7 +65,7 @@ class MarketMakingSimulationRequest(BaseModel):
 
 
 def _serialized_input(model: BaseModel) -> dict[str, object]:
-    return model.dict()
+    return model.model_dump()
 
 
 def _persist(strategy: str, request: BaseModel, result: dict[str, object]) -> dict[str, object]:
@@ -181,9 +181,9 @@ def list_prediction_scenarios(limit: int = 50) -> dict[str, object]:
 
 @router.post("/simulate/complete-set")
 def simulate_complete_set_route(request: CompleteSetSimulationRequest) -> dict[str, object]:
-    data = request.dict()
-    data["yes_asks"] = [item.dict() for item in request.yes_asks]
-    data["no_asks"] = [item.dict() for item in request.no_asks]
+    data = request.model_dump()
+    data["yes_asks"] = [item.model_dump() for item in request.yes_asks]
+    data["no_asks"] = [item.model_dump() for item in request.no_asks]
     data["fee_schedule_verified"] = False
     data["gas_estimate_verified"] = False
     try:
