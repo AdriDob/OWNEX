@@ -804,6 +804,10 @@ class TestBugBountyDweAdapter:
         with (
             patch.object(adapter, "_load_json", new=AsyncMock(return_value=sample)),
             patch.object(adapter, "_credentials_for", return_value={}),
+            patch.object(adapter, "_fetch_immunefi", new=AsyncMock(return_value=[])),
+            patch.object(adapter, "_fetch_sherlock", new=AsyncMock(return_value=[])),
+            patch.object(adapter, "_fetch_cantina", new=AsyncMock(return_value=[])),
+            patch.object(adapter, "_fetch_hackenproof", new=AsyncMock(return_value=[])),
         ):
             opps = asyncio.run(adapter.fetch_opportunities())
 
@@ -820,7 +824,13 @@ class TestBugBountyDweAdapter:
         from api.adapters.direct_work_bugbounty import BugBountyDweAdapter
 
         adapter = BugBountyDweAdapter()
-        with patch.object(adapter, "_load_json", new=AsyncMock(return_value=[])):
+        with (
+            patch.object(adapter, "_load_json", new=AsyncMock(return_value=[])),
+            patch.object(adapter, "_fetch_immunefi", new=AsyncMock(return_value=[])),
+            patch.object(adapter, "_fetch_sherlock", new=AsyncMock(return_value=[])),
+            patch.object(adapter, "_fetch_cantina", new=AsyncMock(return_value=[])),
+            patch.object(adapter, "_fetch_hackenproof", new=AsyncMock(return_value=[])),
+        ):
             opps = asyncio.run(adapter.fetch_opportunities())
         assert opps == []
 
