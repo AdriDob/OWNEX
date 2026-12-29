@@ -13,7 +13,7 @@ Prioritize public, actionable opportunities with a concrete reward amount or a p
 | `task_amount` | A concrete amount attached to one issue/task | May enter per-task EV and reward/hour calculations |
 | `fixed_reward_schedule` | A public per-finding schedule with independently source-verified terms and a representative `typical_reward_usd` | Uses the representative amount, never the program maximum |
 | `program_max_payout` | Maximum payout advertised for an entire security program | Display as advertised ceiling; excluded from per-task EV and reward/hour |
-| `shared_prize_pool` | Total contest/audit prize pool shared across findings or winners | Display as pool; excluded from individual-task EV unless an individual award is independently established |
+| `shared_prize_pool` | Total contest/audit prize pool shared across findings or winners | Display as pool; receives only a 0.25 ranking multiplier and is excluded from per-task EV unless an individual award is independently established |
 | `unknown` | Amount or reward basis cannot be established | No per-task EV credit |
 | `not_task_reward` | Sponsorship, employment, freelance or other out-of-scope compensation | Excluded from reward-task prioritization |
 
