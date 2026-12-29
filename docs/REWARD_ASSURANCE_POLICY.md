@@ -30,6 +30,14 @@ Malformed URLs, non-HTTPS URLs, non-finite values (`NaN` / infinities), booleans
 
 A reported amount, generic funded badge, platform name, program maximum, or unverified scrape is insufficient. Missing/invalid evidence remains `program_max_payout`.
 
+## Currency normalization and USD ranking
+
+- Nominal reward amount and currency are retained separately.
+- Only amounts natively denominated in USD receive USD reward-ranking credit in this implementation.
+- EUR, SOL, USDC, USDT and other non-USD currencies remain visible as nominal amounts with `reward_value_status=UNCONVERTED_CURRENCY`; they receive zero USD reward-ranking credit.
+- OWNEX does not infer a 1:1 USD peg for stablecoins or invent an FX conversion. A future conversion layer must provide a dated rate, source and evidence independently of the task reward.
+- When a task reward is unconverted, USD gross/net-per-hour and profitability status remain unknown (`null`), not a fabricated USD loss or gain.
+
 ## Economic and operational safeguards
 
 - Advertised amounts are not accepted rewards, payouts, or verified external income.
@@ -57,4 +65,4 @@ Example:
 }
 ```
 
-This policy does not mark funds as escrowed, payouts as guaranteed, or revenue as earned. Unrecognized reward-basis values fail closed and receive zero task-ranking credit.
+This policy does not mark funds as escrowed, payouts as guaranteed, or revenue as earned. Unrecognized reward-basis values fail closed and receive zero task-ranking credit. Non-USD rewards are preserved as nominal amounts but are not converted into USD ranking or profitability metrics without a separately evidenced FX mechanism.
