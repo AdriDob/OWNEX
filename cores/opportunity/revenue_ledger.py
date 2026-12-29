@@ -335,6 +335,17 @@ class _LazyRevenueLedger:
             self._instance = RevenueLedger()
         return self._instance
 
+    @property
+    def _store(self) -> ExecutionQueueStore:
+        """Expose the backing store as a real descriptor for test isolation.
+
+        The proxy's generic ``__getattr__`` is sufficient for ordinary method
+        delegation, but monkeypatch/introspection callers need ``_store`` to
+        exist on the proxy type before they can replace and restore it.
+        Keep writes delegated through ``__setattr__`` below.
+        """
+        return self._get()._store
+
     def __getattr__(self, name: str):
         return getattr(self._get(), name)
 
