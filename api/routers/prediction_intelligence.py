@@ -130,6 +130,13 @@ def _limitless_client() -> LimitlessPublicDataClient:
 
 @router.get("/status")
 def prediction_intelligence_status() -> dict[str, object]:
+    limitless_status = _limitless_runtime_status()
+    provider_policies = list_provider_policies()
+    for provider in provider_policies:
+        if provider.get("id") == "limitless":
+            provider["mode"] = limitless_status["mode"]
+            provider["public_data_read"] = limitless_status["public_data_read_enabled"]
+            provider["reason"] = limitless_status["reason"]
     return {
         "success": True,
         "mode": "PAPER_ONLY",
@@ -140,7 +147,7 @@ def prediction_intelligence_status() -> dict[str, object]:
         "max_paper_capital_usd": str(MAX_PAPER_CAPITAL_USD),
         "connected_market_data_providers": [],
         "automated_bots_running": 0,
-        "limitless_read_only": _limitless_runtime_status(),
+        "limitless_read_only": limitless_status,
         "bots": [
             {
                 "id": "complete_set_arbitrage",
@@ -159,7 +166,7 @@ def prediction_intelligence_status() -> dict[str, object]:
                 "input_mode": "MANUAL_OR_APPROVED_READ_ONLY_SNAPSHOT",
             },
         ],
-        "providers": list_provider_policies(),
+        "providers": provider_policies,
         "disclaimer": "El presupuesto indicado es un límite de simulación, no saldo real, depósito ni capital conectado.",
     }
 
