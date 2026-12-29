@@ -15,7 +15,10 @@ from cores.prediction_intelligence.store import PredictionScenarioStore
 
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    store = PredictionScenarioStore(\n        tmp_path / "prediction" / "scenarios.jsonl",\n        tmp_path / "prediction" / "market_snapshots.jsonl",\n    )
+    store = PredictionScenarioStore(
+        tmp_path / "prediction" / "scenarios.jsonl",
+        tmp_path / "prediction" / "market_snapshots.jsonl",
+    )
     monkeypatch.setattr(prediction_intelligence, "get_prediction_scenario_store", lambda: store)
     app = FastAPI()
     app.include_router(prediction_intelligence.router)
