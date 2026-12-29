@@ -40,7 +40,7 @@ A reported amount, generic funded badge, platform name, program maximum, or unve
 
 ## Data contract for adapters / manual verification
 
-Adapters may populate the normalized `metadata.reward_terms` object only when they can preserve the evidence URL and source verification state. Until then, security program listings remain `program_max_payout` and do not receive task-level reward credit.
+Only a trusted verification step may populate `LiveOpportunity.reward_terms`; raw adapter payloads must not self-assert `source_verified`. The field is persisted separately from untrusted feed text. Until independent verification is recorded, security program listings remain `program_max_payout` and do not receive task-level reward credit.
 
 Example:
 
