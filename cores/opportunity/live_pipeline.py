@@ -726,8 +726,10 @@ def _audit_contest_economics(opp: LiveOpportunity, kind: str) -> dict[str, Any] 
     econ = est.get("economics") or raw.get("economics")
     if isinstance(econ, dict) and econ:
         normalized_econ = dict(econ)
+        # The canonical opportunity currency is authoritative. A stale
+        # derived economics payload cannot relabel a non-USD source as USD.
         pool_currency = str(
-            normalized_econ.get("total_prize_pool_currency") or opp.currency or "USD"
+            opp.currency or normalized_econ.get("total_prize_pool_currency") or "USD"
         ).strip().upper()
         if pool_currency != "USD":
             # Older prepared workspaces may have mislabeled a nominal pool
