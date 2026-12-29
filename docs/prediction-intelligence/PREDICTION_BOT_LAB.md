@@ -42,7 +42,8 @@ The generic connection permission ladder remains a separate system. This module 
 
 - Caller supplies filled notional, round-trip spread, total fees, rebates, adverse-selection markout, and gas.
 - An ASSUMPTION can produce an estimate but never qualify as observed paper performance.
-- REPLAY_OBSERVED needs an evidence reference and verified fee/rebate/gas inputs to qualify for later paper backtesting.
+- A caller-supplied REPLAY_OBSERVED flag or text reference is not accepted as proof. This release labels it REPLAY_REFERENCE_UNVERIFIED and never qualifies it for paper backtesting.
+- A future replay verifier must validate immutable raw fills, timestamps, venue/source, fee/rebate schedules and markout before any sample can qualify.
 - No queue position, fill probability, incentives, or rebate is invented by the engine.
 
 ## API
