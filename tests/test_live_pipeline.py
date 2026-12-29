@@ -19,6 +19,7 @@ from cores.opportunity.live_pipeline import (
     live_opportunity_stats,
     platform_track_record,
     run_live_scan,
+    estimate_task,
     score_opportunity,
 )
 
@@ -947,6 +948,44 @@ class TestAiCostScoring:
         assert s["estimated_net_reward_usd"] < 0
         assert s["breakdown"]["reward_per_hour_fit"] == 3.0
 
+    @pytest.mark.parametrize("currency", ["EUR", "SOL", "USDC", "USDT"])
+    def test_non_usd_amount_is_not_assumed_to_be_usd(self, currency):
+        opp = LiveOpportunity(
+            id=f"non-usd-{currency.lower()}",
+            platform="algora",
+            adapter="algora",
+            title="Issue bounty",
+            url="https://github.com/example/project/issues/1",
+            reward=500.0,
+            currency=currency,
+            category="dev_bounty",
+        )
+
+        estimate = estimate_task(opp)
+        assert estimate["effective_reward_amount"] == 500.0
+        assert estimate["effective_reward_usd"] is None
+        assert estimate["reward_value_status"] == "UNCONVERTED_CURRENCY"
+
+        # A caller-supplied estimate cannot turn a non-USD nominal amount
+        # into USD merely by populating the legacy effective_reward_usd field.
+        score = score_opportunity(
+            opp,
+            estimate={
+                "effective_reward_usd": 500.0,
+                "effective_reward_amount": 500.0,
+                "estimated_effort_hours": 4.0,
+            },
+        )
+        assert score["advertised_reward_amount"] == 500.0
+        assert score["advertised_reward_currency"] == currency
+        assert score["advertised_reward_usd"] is None
+        assert score["reward_value_status"] == "UNCONVERTED_CURRENCY"
+        assert score["estimated_reward_usd"] == 0.0
+        assert score["estimated_net_reward_usd"] is None
+        assert score["estimated_net_per_hour_usd"] is None
+        assert score["estimated_gross_per_hour_usd"] is None
+        assert score["within_ai_budget"] is None
+
 
 class TestFundingState:
     def test_badge_detected_not_authorized(self):
@@ -1096,6 +1135,21 @@ class TestAutonomousQueueV5:
         entry = next(item for item in result["queue"] if item["key"] == "code4rena:contest-pool")
         assert entry["reward_basis"] == "shared_prize_pool"
         assert entry["reward_basis_factor"] == 0.0
+
+    def test_unconverted_currency_cannot_dominate_usd_queue_ranking(self, store):
+        from cores.opportunity.live_pipeline import autonomous_task_queue
+
+        non_usd = self._opp("large-sol", reward=5000.0, currency="SOL")
+        usd = self._opp("small-usd", reward=20.0, currency="USD")
+        store.upsert(non_usd)
+        store.upsert(usd)
+
+        queue = autonomous_task_queue(store=store)["queue"]
+        assert queue[0]["key"] == "algora:small-usd"
+        sol_entry = next(item for item in queue if item["key"] == "algora:large-sol")
+        assert sol_entry["advertised_reward_usd"] is None
+        assert sol_entry["reward_value_status"] == "UNCONVERTED_CURRENCY"
+        assert sol_entry["rank_score"] == 0.0
 
     def test_high_reward_ineligible_never_beats_eligible(self, store, monkeypatch):
         """A $10k ineligible item must not outrank an eligible $10 item."""
