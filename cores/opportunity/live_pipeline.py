@@ -34,6 +34,17 @@ from typing import Any
 logger = logging.getLogger("ownex.opportunity.live_pipeline")
 
 
+def _positive_finite_amount(amount: Any) -> float | None:
+    """Normalize a finite positive numeric amount without accepting booleans."""
+    if isinstance(amount, bool) or not isinstance(amount, (int, float)):
+        return None
+    try:
+        value = float(amount)
+    except (OverflowError, TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) and value > 0 else None
+
+
 def _usd_native_amount(amount: Any, currency: str | None) -> float | None:
     """Return a comparable USD amount only for native USD-denominated values.
 
@@ -42,12 +53,7 @@ def _usd_native_amount(amount: Any, currency: str | None) -> float | None:
     """
     if str(currency or "").strip().upper() != "USD":
         return None
-    if isinstance(amount, bool) or not isinstance(amount, (int, float)):
-        return None
-    value = float(amount)
-    if not math.isfinite(value) or value <= 0:
-        return None
-    return value
+    return _positive_finite_amount(amount)
 
 
 # Module-path fetchers that hit real public APIs. Each returns
@@ -720,7 +726,7 @@ def _audit_contest_economics(opp: LiveOpportunity, kind: str) -> dict[str, Any] 
     econ = est.get("economics") or raw.get("economics")
     if isinstance(econ, dict) and econ:
         return econ
-    pool_amount = opp.reward if isinstance(opp.reward, (int, float)) and not isinstance(opp.reward, bool) and opp.reward > 0 else est.get("effective_reward_amount")
+    pool_amount = _positive_finite_amount(opp.reward) or _positive_finite_amount(est.get("effective_reward_amount"))
     pool_usd = _usd_native_amount(pool_amount, opp.currency)
     pool_currency = str(opp.currency or "").strip().upper() or None
     return {
@@ -820,7 +826,7 @@ def autonomous_task_queue(
             entry["plan"] = build_plan(opp, meta)
         reward_basis_factor = _REWARD_BASIS_FACTORS.get(meta.get("reward_basis", "unknown"), 0.0)
         advertised_reward_usd = _usd_native_amount(opp.reward, opp.currency)
-        nominal_reward = opp.reward if isinstance(opp.reward, (int, float)) and not isinstance(opp.reward, bool) else None
+        nominal_reward = _positive_finite_amount(opp.reward)
         entry["advertised_reward_usd"] = advertised_reward_usd
         entry["reward_value_status"] = (
             "USD_NATIVE" if advertised_reward_usd is not None
@@ -1453,14 +1459,14 @@ def estimate_task(opp: LiveOpportunity, issue: dict[str, Any] | None = None) -> 
     else:
         difficulty = "medium"
     effort_hours = {"easy": 1.0, "medium": 4.0, "hard": 12.0}[difficulty]
-    reward = opp.reward if isinstance(opp.reward, (int, float)) and not isinstance(opp.reward, bool) else None
+    reward = _positive_finite_amount(opp.reward)
     bounty = (issue or {}).get("bounty_hint")
-    effective_reward_amount = bounty if isinstance(bounty, (int, float)) and not isinstance(bounty, bool) else reward
+    effective_reward_amount = _positive_finite_amount(bounty) or reward
     currency = str(opp.currency or "USD").strip().upper()
     effective_reward_usd = _usd_native_amount(effective_reward_amount, currency)
     reward_value_status = (
         "USD_NATIVE" if effective_reward_usd is not None
-        else "UNCONVERTED_CURRENCY" if effective_reward_amount is not None and effective_reward_amount > 0
+        else "UNCONVERTED_CURRENCY" if effective_reward_amount is not None
         else "AMOUNT_UNKNOWN"
     )
     return {
@@ -2420,27 +2426,18 @@ def score_opportunity(
     reward_classification = classify(opp)
     reward_basis = reward_classification.get("reward_basis", "unknown")
     advertised_currency = str(opp.currency or "USD").strip().upper()
-    advertised_reward_amount = estimate.get("effective_reward_amount")
-    if (
-        isinstance(advertised_reward_amount, bool)
-        or not isinstance(advertised_reward_amount, (int, float))
-        or not math.isfinite(float(advertised_reward_amount))
-        or advertised_reward_amount <= 0
-    ):
+    advertised_reward_amount = _positive_finite_amount(estimate.get("effective_reward_amount"))
+    if advertised_reward_amount is None:
         # Backward-compatible custom estimates may expose only the USD field.
         # It is accepted only when the canonical opportunity currency is USD.
-        advertised_reward_amount = (
+        legacy_estimate_amount = (
             estimate.get("effective_reward_usd")
             if advertised_currency == "USD"
             else opp.reward
         )
-    if (
-        isinstance(advertised_reward_amount, bool)
-        or not isinstance(advertised_reward_amount, (int, float))
-        or not math.isfinite(float(advertised_reward_amount))
-        or advertised_reward_amount <= 0
-    ):
-        advertised_reward_amount = opp.reward if isinstance(opp.reward, (int, float)) and not isinstance(opp.reward, bool) else None
+        advertised_reward_amount = _positive_finite_amount(legacy_estimate_amount)
+    if advertised_reward_amount is None:
+        advertised_reward_amount = _positive_finite_amount(opp.reward)
 
     advertised_reward_usd = _usd_native_amount(advertised_reward_amount, advertised_currency)
     if reward_basis == "fixed_reward_schedule":
