@@ -638,12 +638,8 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/pages/PredictionBotLab.vue'),
     meta: { title: 'Prediction Bot Lab' },
   },
-  {
-    path: '/polymarket',
-    name: 'polymarket-trading',
-    component: () => import('@/pages/PolymarketTrading.vue'),
-    meta: { title: 'Polymarket Trading' },
-  },
+  // Legacy Polymarket page redirects to the paper-only provider-neutral lab.
+  { path: '/polymarket', redirect: '/prediction-bots' },
   {
     path: '/trading',
     name: 'trading',
