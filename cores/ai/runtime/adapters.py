@@ -43,7 +43,7 @@ class OllamaAdapter(AIProviderProtocol):
 
     @property
     def supported_models(self) -> list[str]:
-        return [self._model, "qwen2.5:3b-instruct", "llama3.1:8b", "codellama:7b", "mistral:7b"]
+        return [self._model, "qwen3-coder:8b", "qwen2.5:3b-instruct", "llama3.1:8b", "codellama:7b", "mistral:7b"]
 
     def get_model_capabilities(self, model_id: str) -> ModelCapabilities | None:
         caps = {
