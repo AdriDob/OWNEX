@@ -633,6 +633,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: 'Configuración AEGIS' },
   },
   {
+    path: '/prediction-bots',
+    name: 'prediction-bot-lab',
+    component: () => import('@/pages/PredictionBotLab.vue'),
+    meta: { title: 'Prediction Bot Lab' },
+  },
+  {
     path: '/polymarket',
     name: 'polymarket-trading',
     component: () => import('@/pages/PolymarketTrading.vue'),
