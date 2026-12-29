@@ -35,7 +35,7 @@ The generic connection permission ladder remains a separate system. This module 
 - YES and NO asks are consumed independently.
 - The caller supplies independent fill ratios; they are assumptions, not guarantees.
 - Any unmatched leg is reported as unhedged inventory and receives zero recovery value in the conservative net calculation.
-- Fee schedule and gas assumptions must both be marked verified before a scenario can qualify for paper backtesting.
+- The API has no trusted fee/gas oracle yet; it forcibly marks both cost sources unverified even if a client tries to submit verification flags. No API-generated scenario can qualify for paper backtesting in this release.
 - Redemption at USD 1 per matched set is an explicit model assumption, not proof that a venue permits or supports redemption.
 
 ### Market making
@@ -43,7 +43,7 @@ The generic connection permission ladder remains a separate system. This module 
 - Caller supplies filled notional, round-trip spread, total fees, rebates, adverse-selection markout, and gas.
 - An ASSUMPTION can produce an estimate but never qualify as observed paper performance.
 - A caller-supplied REPLAY_OBSERVED flag or text reference is not accepted as proof. This release labels it REPLAY_REFERENCE_UNVERIFIED and never qualifies it for paper backtesting.
-- A future replay verifier must validate immutable raw fills, timestamps, venue/source, fee/rebate schedules and markout before any sample can qualify.
+- The API forcibly marks fee, rebate and gas sources unverified. A future replay verifier must validate immutable raw fills, timestamps, venue/source, fee/rebate schedules and markout before any sample can qualify.
 - No queue position, fill probability, incentives, or rebate is invented by the engine.
 
 ## API
