@@ -1,0 +1,58 @@
+name: Reward Assurance
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "cores/opportunity/live_pipeline.py"
+      - "cores/opportunity/task_classifier.py"
+      - "tests/test_live_pipeline.py"
+      - "tests/test_task_classifier.py"
+      - "docs/REWARD_ASSURANCE_POLICY.md"
+      - ".github/workflows/reward-assurance.yml"
+  push:
+    branches: [feat/reward-assurance-prioritization]
+    paths:
+      - "cores/opportunity/live_pipeline.py"
+      - "cores/opportunity/task_classifier.py"
+      - "tests/test_live_pipeline.py"
+      - "tests/test_task_classifier.py"
+      - "docs/REWARD_ASSURANCE_POLICY.md"
+      - ".github/workflows/reward-assurance.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reward-assurance-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reward-assurance-tests:
+    name: Reward Assurance tests + targeted Ruff
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install project dependencies
+        run: pip install -r requirements.txt -q
+      - name: Lint changed Python files
+        run: |
+          python -m pip install "ruff==0.15.20"
+          python -m ruff check \
+            cores/opportunity/live_pipeline.py \
+            cores/opportunity/task_classifier.py \
+            tests/test_live_pipeline.py \
+            tests/test_task_classifier.py
+      - name: Run reward assurance regression suites
+        run: |
+          python -m pytest \
+            tests/test_task_classifier.py \
+            tests/test_live_pipeline.py \
+            -q --tb=short -m "not network and not integration"
