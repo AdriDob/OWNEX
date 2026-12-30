@@ -1,21 +1,32 @@
 # NEXT ACTIONS — OWNEX WORKBANK INTEGRITY GATE
 
 1. Verificar OpenAI Security vs Safety split (openai_0, openai_1)
-   - openai_0 ($10,000): asignar a tabla Safety o Security según tipo de vulnerabilidad
-   - openai_1 ($1,500): mismo proceso, documentar cual cuál
-   - Revisar: openai.com security bounty rules vs safety bounty rules
-   - Archivo: data/openai_program_split.md
+   - openai_0 ($10,000 asignado en fields, no USD confirmado): asignar a tabla Safety
+     o Security según tipo de vulnerabilidad reportada. Revisar:
+     openai.com security bounty rules vs safety bounty rules.
+   - openai_1 ($1,500 asignado en fields, no USD confirmado): mismo proceso,
+     documentar cual cuál. NOTA: Estos valores están en fields del JSON pero
+     no representan ingresos cobrados. Documentar como "valores nominales no
+     reconciliados", no como recompensas USD.
+   - Archivo: data/openai_program_split.md — verificar evidencia individual
 
 2. Reconciliar Microsoft Copilot páginas (microsoft_ai_0)
-   - Página general: hasta USD 30,000 (anuncio público)
-   - Página detallada Copilot: USD 250-20,000, requisitos Critical/Important
-   - microsoft_ai_0: documentar reconciliación, determinar recompensa aplicable
+   - Página general: evento público con anuncio de recompensa hasta USD 30,000
+   - Página detallada Copilot: documentar rangos reales USD 250-20,000,
+     requisitos Critical/Important, métodos pago disponibles
+   - microsoft_ai_0: documentar reconciliación entre evento Zero Day Quest
+     expirado (USD 30,000) y programa Copilot activo (USD 250-20,000)
+   - Determinar recompensa aplicable basándose en evidencia de página,
+   no atribuir USD 30,000 por defecto
    - Archivo: data/microsoft_copilot_reconciliation.md
 
 3. Verificar métodos pago Argentina
-   - HackerOne: identidad Veriff + formulario fiscal, métodos disponibles en cuenta Argentina
-   - Bugcrowd: configurar método pago + formulario fiscal, disponibilidad efectiva transferencia/PayPal
-   - Documentar: qué métodos funcionan realmente desde Argentina, umbrales, comisiones
+   - HackerOne: identidad Veriff + formulario fiscal, métodos disponibles en
+     cuenta Argentina (transferencia bancaria, PayPal con restricciones)
+   - Bugcrowd: configurar método pago + formulario fiscal, disponibilidad
+     efectiva transferencia/PayPal desde Argentina, umbrales y comisiones
+   - Documentar: qué métodos funcionan realmente desde Argentina, umbrales,
+     comisiones sobre premios. Esto es verificación externa completada.
    - Archivo: data/argentina_payment_methods.md
 
 4. Verificar servicios Azure AI exactos (microsoft_ai_1)
@@ -23,11 +34,15 @@
    - Revisar: documentación oficial Azure AI bounties, rangos USD 300-40,000
    - Archivo: data/azure_ai_service_verification.md
 
-5. Verificar individual bounties Superteam (superteam_ear_001)
+5. Recuperar JSON original de discovery y resolver superteam_ear_001
    - Verificar cada oportunidad en página regional Argentina
    - Fechas, condiciones, requisitos por bounty individual
+   - NO atribuir el pool de USD 5.000 de MultiHopper como recompensa individual
+   - Cada bounty tiene su propio importe y condiciones; documentar individualmente
    - Archivo: data/superteam_individual_verification.md
 
-6. Ejecutar tests automatizados (validación de consistencia, recuento 6/4/3, sumas reproducibles)
+6. Ejecutar tests automatizados en entorno temporal (ver step 8)
 
-**No modificar main, no enviar reportes a programas, conservar candidatos como provisionales.**
+**No modificar main, no enviar reportes a programas, conservar candidatos como provisionales.
+Los valores en fields son nominales (registrados), no monetarios confirmados.
+Ingresos externos: USD 0 hasta confirmar cobro con evidencia URL.**
