@@ -20,7 +20,7 @@ Mindrift, Outlier and similar platforms remain available for user-requested pers
 
 ## Filtering contract
 
-The default profile excludes `OpportunityKind.JOB`, classic employment types and personal AI-evaluation categories. It preserves `BOUNTY`, `TASK` and `COMPETITION` opportunities unless their category is explicitly excluded.
+The default profile excludes `OpportunityKind.JOB`, classic employment types and personal AI-evaluation categories. Explicit `BOUNTY`, `TASK` and `COMPETITION` kinds take precedence over stale legacy employment labels, so a funded issue is not dropped merely because an older adapter labeled it as a contract. These outcome-based opportunities remain eligible unless their category is explicitly excluded.
 
 Both the recommendation engine and WorkBank daily cycle must apply the same profile exclusions. User-supplied profile fields override defaults so the policy remains configurable.
 
