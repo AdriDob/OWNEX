@@ -290,8 +290,17 @@ class AutoSubmitPipeline:
                 should_auto_submit = True
                 submit_reason = "elite_bypass"
             elif passes_elite and auto_approve_elite and not never_submit:
-                should_auto_submit = True
-                submit_reason = "elite_auto_approve"
+                logger.warning(
+                    "[AUTO-SUBMIT] Automatic elite submission disabled pending report-bound approval (finding=%s)",
+                    finding_id,
+                )
+                return self._queue_for_review(
+                    finding,
+                    platform,
+                    total,
+                    classification,
+                    "automatic_submission_disabled_until_report_bound_approval",
+                )
             elif passes_elite and auto_approve_elite and never_submit:
                 # Elite finding but global approval blocks it
                 logger.warning(
@@ -301,6 +310,20 @@ class AutoSubmitPipeline:
                 return self._queue_for_review(finding, platform, total, classification, "blocked_by_global_setting")
 
             if should_auto_submit:
+                logger.warning(
+                    "[AUTO-SUBMIT] Submission action '%s' for finding %s queued: "
+                    "a report-bound approval record is not implemented",
+                    submit_reason,
+                    finding_id,
+                )
+                return self._queue_for_review(
+                    finding,
+                    platform,
+                    total,
+                    classification,
+                    "submission_disabled_until_report_bound_approval",
+                )
+
                 # Check rate limit
                 max_per_hour = thresholds.get("max_submissions_per_hour", _MAX_SUBMISSIONS_PER_HOUR)
                 within_limit, rate_msg = _check_rate_limit(max_per_hour)
@@ -369,96 +392,16 @@ class AutoSubmitPipeline:
         payload: dict[str, Any] | None = None,
         submit_reason: str = "auto",
     ) -> dict[str, Any]:
-        """Auto-submit an elite-quality finding."""
-        finding_id = finding.id
-        logger.info(
-            "[AUTO-SUBMIT] Elite finding %s → auto-submitting to %s (reason: %s)",
-            finding_id,
-            platform,
-            submit_reason,
+        """Fail closed: external submission requires a persistent report-bound approval."""
+        logger.warning(
+            "[AUTO-SUBMIT] Blocked direct submission for Finding %s: "
+            "report-bound approval is not implemented",
+            finding.id,
         )
-
-        api_key = self._get_api_key(platform)
-        if not api_key:
-            logger.warning("[AUTO-SUBMIT] No API key for %s, queueing for review", platform)
-            # Notify user about missing API key
-            try:
-                from cores.notifications.action_required import notify_credentials_missing
-
-                notify_credentials_missing(
-                    platform=platform,
-                    credential_name=f"{platform.upper()}_API_KEY",
-                    impact=f"Finding #{finding_id} ready for submission but no API key configured",
-                )
-            except Exception:
-                pass
-            return self._queue_for_review(finding, platform, quality_score.score, None)
-
-        target_name = ""
-        program = ""
-        if finding.target_id:
-            session = db.SessionLocal()
-            try:
-                target = session.query(models.Target).filter(models.Target.id == finding.target_id).first()
-                if target:
-                    target_name = target.name or target.domain or ""
-                    if target.name and "_" in target.name:
-                        program = target.name.split("_", 1)[1] if "_" in target.name else target.name
-            finally:
-                session.close()
-
-        evidence_dict = {
-            "vulnerability_type": finding.vulnerability_type or "generic",
-            "summary": (finding.description or "")[:500],
-            "severity": finding.severity or "medium",
-            "target": target_name,
-            "cvss_score": 0.0,
-        }
-
-        pipeline = get_revenue_pipeline()
-        result = pipeline.submit_report(
-            finding_id=finding_id,
-            platform_id=platform,
-            program=program,
-            evidence=evidence_dict,
-            api_key=api_key,
-        )
-
-        if result.success:
-            logger.info(
-                "[AUTO-SUBMIT] Finding %s submitted to %s (ext_id=%s)",
-                finding_id,
-                platform,
-                result.submission_id,
-            )
-        else:
-            logger.warning(
-                "[AUTO-SUBMIT] Submission failed for finding %s: %s",
-                finding_id,
-                result.error,
-            )
-
-        bus = get_bus()
-        event_type = Events.AUTO_SUBMIT_EXECUTED if result.success else Events.AUTO_SUBMIT_FAILED
-        bus.publish(
-            event_type,
-            finding_id=finding_id,
-            platform=platform,
-            score=quality_score.score,
-            success=result.success,
-            submission_id=result.submission_id if result.success else None,
-            error=result.error if not result.success else None,
-            submit_reason=submit_reason,
-        )
-
         return {
-            "action": "auto_submitted" if result.success else "submit_failed",
-            "score": quality_score.score,
-            "platform": platform,
-            "finding_id": finding_id,
-            "submission_id": result.submission_id if result.success else None,
-            "error": result.error if not result.success else None,
-            "submit_reason": submit_reason,
+            "action": "blocked",
+            "finding_id": finding.id,
+            "reason": "submission_disabled_until_report_bound_approval",
         }
 
     def _queue_for_review(
