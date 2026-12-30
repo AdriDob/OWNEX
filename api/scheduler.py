@@ -843,84 +843,11 @@ class ScanScheduler:
             session.close()
 
     async def _stage_validate(self):
-        logger.info("[VALIDATE] Running scope-aware validation...")
-        session = db.SessionLocal()
-        try:
-            from cores.validation.loop_engine import ValidationLoopEngine
-            from cores.validation.replayer import AuthContext
-            from cores.validation.verdict_handler import VerdictHandler
-
-            findings = (
-                session.query(models.Finding).filter(models.Finding.status == "open").filter(models.Finding.severity.in_(["high", "critical"])).limit(20).all()
-            )
-            engine = ValidationLoopEngine()
-            handler = VerdictHandler(session)
-            for f in findings:
-                pipeline_id = None  # Inicializar pipeline_id
-                if f.target_id:
-                    pipeline_id = self._target_pipelines.get(f.target_id)  # OBTENER pipeline_id
-
-                if not pipeline_id:
-                    logger.warning(
-                        "[VALIDATE] No pipeline_id found for finding %d (target %d), skipping validation.",
-                        f.id,
-                        f.target_id,
-                    )
-                    continue
-
-                try:
-                    ep = session.query(models.Endpoint).filter(models.Endpoint.id == f.endpoint_id).first() if f.endpoint_id else None
-                    if not ep:
-                        self._copilot_hook(
-                            "validate",
-                            "failed",
-                            pipeline_id=pipeline_id,
-                            error_message=f"Endpoint not found for finding {f.id}",
-                        )
-                        continue
-                    vt = getattr(f, "vulnerability_type", None) or "unknown"
-                    endpoint_details = {
-                        "url": getattr(ep, "url", ""),
-                        "method": getattr(ep, "method", "GET"),
-                        "headers": {},
-                        "params": {},
-                    }
-                    baseline_ctx, probe_ctx = await self._resolve_auth_pair(session, f.target_id)
-                    auth_baseline = AuthContext(
-                        token=(baseline_ctx or {}).get("token"),
-                        cookies=(baseline_ctx or {}).get("cookies", {}),
-                        headers=(baseline_ctx or {}).get("headers", {}),
-                        label="baseline",
-                    )
-                    auth_probe = AuthContext(
-                        token=(probe_ctx or {}).get("token"),
-                        cookies=(probe_ctx or {}).get("cookies", {}),
-                        headers=(probe_ctx or {}).get("headers", {}),
-                        label="probe",
-                    )
-                    verdict = engine.evaluate(
-                        hot_path_id=f"finding_{f.id}",
-                        endpoint_details=endpoint_details,
-                        endpoint_signals={},
-                        auth_baseline=auth_baseline,
-                        auth_probe=auth_probe,
-                        vulnerability_type=vt,
-                    )
-                    handler.process_verdict(
-                        verdict=verdict,
-                        endpoint_id=ep.id,
-                        target_id=f.target_id,
-                        evidence_records=[],
-                        comparison_summary={"vulnerability_type": vt},
-                    )
-                    # Si la validación fue exitosa (el handler procesó el veredicto sin error)
-                    self._copilot_hook("validate", "completed", pipeline_id=pipeline_id)
-                except Exception as e:
-                    logger.debug("Validation failed for finding %d: %s", f.id, e)
-                    self._copilot_hook("validate", "failed", pipeline_id=pipeline_id, error_message=str(e))
-            self._last_run["validate"] = datetime.now(UTC).timestamp()
-        finally:
-            session.close()
+        """Fail closed until this scheduler has verified per-program scope."""
+        logger.warning(
+            "[VALIDATE] Stage skipped: verified program scope and evidence provenance are not integrated."
+        )
+        self._last_run["validate"] = datetime.now(UTC).timestamp()
 
     async def _stage_report(self):
         logger.info("[REPORT] Generating reports...")
