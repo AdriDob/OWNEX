@@ -633,11 +633,13 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: 'Configuración AEGIS' },
   },
   {
-    path: '/polymarket',
-    name: 'polymarket-trading',
-    component: () => import('@/pages/PolymarketTrading.vue'),
-    meta: { title: 'Polymarket Trading' },
+    path: '/prediction-bots',
+    name: 'prediction-bot-lab',
+    component: () => import('@/pages/PredictionBotLab.vue'),
+    meta: { title: 'Prediction Bot Lab' },
   },
+  // Legacy Polymarket page redirects to the paper-only provider-neutral lab.
+  { path: '/polymarket', redirect: '/prediction-bots' },
   {
     path: '/trading',
     name: 'trading',
