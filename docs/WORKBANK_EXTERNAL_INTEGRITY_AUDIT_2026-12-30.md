@@ -109,30 +109,94 @@ Sources:
 - [Bugcrowd — Setting Up Bank Transfer](https://docs.bugcrowd.com/researchers/payments/setting-up-payment-methods/setting-up-bank-transfer-payment-method/)
 - [Bugcrowd — W-8BEN substitute for non-US individuals](https://docs.bugcrowd.com/researchers/payments/setting-up-payment-methods/submitting-tax-form-for-non-us-person-individual/)
 
-## 4. Azure AI: identify the resource before deciding scope
+## 4. Azure AI / Foundry: service taxonomy verified, bounty membership still conditional
 
-The Azure bounty requires a vulnerability in an eligible in-scope Azure service, a qualifying severity, reproduction on the latest fully patched version, and a report with enough information for Microsoft to reproduce and fix the issue. The authoritative scope is the program's **Discover Services** list; the public page indicates that the scope view requires an Azure sign-in. Partner services, Marketplace services and services owned by another Microsoft bounty program must not be assumed in scope.
+### What Microsoft has renamed
 
-The product naming is changing:
+Microsoft's current terminology separates the platform from the individual tools:
 
-- **Azure AI Services / Azure Cognitive Services** is now referred to as **Foundry Tools** in current Microsoft documentation.
-- Foundry Tools continue to use the Azure resource type `Microsoft.CognitiveServices/accounts`; the `AIServices` kind covers relevant Foundry services and capabilities.
-- **Azure AI Search** was renamed **Foundry IQ** in November 2026. Its resource provider/type remains `Microsoft.Search/searchServices`.
+- **Microsoft Foundry** is the current AI platform name (formerly Azure AI Foundry / Azure AI Studio).
+- **Foundry Tools** is the current portfolio name for the former Azure Cognitive Services / Azure AI Services family.
+- **Foundry IQ** is the November 2026 name for Azure AI Search. It remains a separate Azure service and resource provider; it is not merely another Foundry Tools name.
 
-Therefore “Azure AI” is not a sufficiently precise scope label. Before upgrading `microsoft_ai_1`, record:
-1. The exact service/product name shown in the candidate source.
-2. The resource provider and resource type, where applicable.
-3. The target hostname or endpoint.
-4. The matching entry in the signed-in Azure bounty scope list.
-5. The vulnerability class and qualifying impact.
-6. Whether the service is covered by a different Microsoft program.
+### Exact Azure resource/provider distinctions
 
-**Treatment for `microsoft_ai_1`:** remain `CONDITIONAL_GO` until those fields are attached to the candidate. Do not assume that Azure OpenAI, Foundry Tools, Foundry IQ and every service integrated into the Foundry portal share one bounty scope.
+| Product / workload | Azure resource provider and type | Kind / technical identifier | Notes |
+|---|---|---|---|
+| Microsoft Foundry resource | `Microsoft.CognitiveServices/accounts` | `AIServices` | Platform resource; Microsoft documents Agents, Evaluations, Azure OpenAI, Speech, Vision, Language and Content Understanding capabilities. |
+| Foundry project | `Microsoft.CognitiveServices/accounts/projects` | Child resource of `AIServices` | Subresource under a Foundry account, not a separate top-level account. |
+| Standalone Azure OpenAI | `Microsoft.CognitiveServices/accounts` | `OpenAI` in Microsoft's resource abbreviation guidance | Separate deployment shape from a Foundry project endpoint; endpoint pattern `https://<resource>.openai.azure.com/openai/v1`. |
+| Foundry Tools multi-service account | `Microsoft.CognitiveServices/accounts` | `CognitiveServices` in Microsoft's resource abbreviation guidance | Can expose multiple prebuilt AI tools through a Cognitive Services endpoint. |
+| Foundry Tools individual services | `Microsoft.CognitiveServices/accounts` | Service-specific; examples in current docs include Speech, Language and Vision | Product-specific services include Vision, Speech, Language, Content Safety, Document Intelligence and Translation. The exact ARM `kind` must be read from the actual resource, not inferred from the marketing family name. |
+| Foundry IQ (formerly Azure AI Search) | `Microsoft.Search/searchServices` | Search service resource | Separate provider and governance boundary. Endpoint remains `https://{service-name}.search.windows.net`. |
+| Legacy Foundry hub / project | `Microsoft.MachineLearningServices/workspaces` | `Hub` / `Project` | Older hub-based architecture; do not confuse with current `AIServices` Foundry resource. |
+
+Microsoft's current Foundry architecture documentation maps `Microsoft.CognitiveServices` to Foundry, Azure OpenAI, Speech, Language and Vision, and `Microsoft.Search` to Foundry IQ. The current portal/SDK reference identifies service endpoint families:
+- Foundry project: `https://<resource-name>.services.ai.azure.com/api/projects/<project-name>`
+- Azure OpenAI: `https://<resource-name>.openai.azure.com/openai/v1`
+- Foundry Tools: `https://<resource-name>.cognitiveservices.azure.com/`
+
+The same `Microsoft.CognitiveServices/accounts` type can represent different services and kinds. The current architecture article and resource-abbreviation guidance do not use identical kind labels for every individual tool; consequently, the resource ID, exact `kind`, endpoint host and service-specific API are required evidence. Do not normalize every Azure AI candidate to `AIServices`.
+
+### What the Azure bounty actually covers
+
+The current [Microsoft Azure Bounty Program](https://www.microsoft.com/en-us/msrc/bounty-microsoft-azure) states awards of **$300–$40,000 USD**. A bounty submission must:
+1. Affect a service included in the program's **Discover services – Microsoft Azure** scope list.
+2. Be a previously unknown vulnerability of **Critical or Important** severity.
+3. Reproduce on the latest fully patched version.
+4. Demonstrate qualifying security impact on the specified service and include enough information for Microsoft to reproduce and fix it.
+5. Be submitted through the MSRC Researcher Portal and comply with Microsoft's Rules of Engagement.
+
+The Discover Services link opens the Azure portal and requires an authenticated Azure account to view the actual service list. This public audit session cannot authenticate into the user's portal or inspect that private scope list.
+
+The November 30, 2026 MSRC scope update adds an important distinction: **a service appearing in the Azure portal does not, by itself, make the finding eligible for an Azure bounty**. The researcher must check the Azure bounty page's scope and exclusions and prove qualifying impact on that specified service. Partner services, Marketplace services and services covered by another program are excluded from the Azure program. Microsoft Entra ID, for example, belongs to the Identity Program.
+
+### Award schedule is not an opportunity amount
+
+The current Azure bounty table is organized by vulnerability root cause, severity and report completeness. Examples for a complete report:
+
+| Vulnerability category | Critical | Important |
+|---|---:|---:|
+| Deserialization of untrusted data | $40,000 | $20,000 |
+| Code injection | $40,000 | $20,000 |
+| Authentication issues | $30,000 | $15,000 |
+| SQL / command injection | $20,000 | $10,000 |
+| Improper access control | $12,000 | $7,500 |
+| SSRF | $12,000 | $7,500 |
+| Information disclosure | $12,000 | $7,500 |
+| Other listed categories (e.g. input validation, XSS, CSRF, path traversal) | $6,000 | $3,000 |
+
+Not-complete reports receive lower amounts in the table; Moderate and Low are $0 in this Azure bounty schedule. These are conditional program award values, not a fixed task payment or expected income. A WorkBank record must treat the headline program ceiling as `program_max_payout`, not `task_amount`.
+
+### Candidate decision: `microsoft_ai_1`
+
+**External taxonomy research: complete. Candidate-level bounty scope verification: blocked / not complete.**
+
+The Hermes record currently provides only the broad label “Azure AI Services” / Foundry Tools. It does not provide the original source URL, exact service, target hostname, Azure ARM resource ID/type/kind or a matching entry from the authenticated Discover Services list.
+
+Therefore:
+- Keep `microsoft_ai_1` as **`CONDITIONAL_GO`**.
+- Do not promote it based solely on Foundry Tools being part of the Microsoft AI family.
+- Do not merge Foundry IQ / `Microsoft.Search` or legacy `Microsoft.MachineLearningServices/workspaces` into a generic Cognitive Services target.
+- Do not set a vulnerability category or bounty amount until a target-specific issue class and qualifying impact are established.
+- No candidate state or WorkBank payout figure was changed by this research.
+
+**Evidence required to close the candidate gate:**
+1. Original WorkBank source URL and exact service/product name.
+2. Target host / endpoint and any affected API path.
+3. Azure ARM resource ID, `type`, `kind`, provider namespace and relevant child resource (redact subscription/resource identifiers before sharing outside the account).
+4. Proof that the exact service appears in the signed-in MSRC Discover Services scope list.
+5. Confirmation it is not partner/Marketplace scope or owned by a different bounty program.
+6. Vulnerability root cause, Critical/Important severity, reproducibility on the latest fully patched service and demonstrable security impact.
 
 Sources:
 - [Microsoft Azure Bounty Program](https://www.microsoft.com/en-us/msrc/bounty-microsoft-azure)
-- [Microsoft Foundry — migrate from the classic portal / terminology mapping](https://learn.microsoft.com/en-us/azure/foundry/how-to/navigate-from-classic)
-- [Microsoft Learn — Foundry IQ (formerly Azure AI Search) naming and resource provider](https://learn.microsoft.com/en-us/azure/search/whats-new)
+- [MSRC: Evolving the Azure and Identity Bounty Programs — November 30, 2026](https://www.microsoft.com/en-us/msrc/blog/2026/11/evolving-the-microsoft-azure-identity-bounty-programs)
+- [Microsoft Foundry architecture and Azure resource providers](https://learn.microsoft.com/en-us/azure/foundry/concepts/architecture)
+- [Microsoft Foundry terminology migration: Azure AI Services → Foundry Tools](https://learn.microsoft.com/en-us/azure/foundry/how-to/navigate-from-classic)
+- [Microsoft Foundry SDKs and endpoints](https://learn.microsoft.com/en-us/azure/foundry/how-to/develop/sdk-overview)
+- [Azure resource abbreviations and resource-provider mappings](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/resource-abbreviations)
+- [Foundry IQ / Azure AI Search rename and resource type](https://learn.microsoft.com/en-us/azure/search/whats-new)
 
 ## 5. Superteam Earn: shared pools and content campaigns are not individual bounties
 
