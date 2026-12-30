@@ -4,7 +4,6 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from cores.reporting.severity import risk_to_severity
 from cores.validation.gate import Verdict
 from database import models
 
