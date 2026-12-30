@@ -12,6 +12,8 @@ from api.routers.scans import launch_scan as api_launch_scan
 from api.routers.scans import run_nuclei_scan, run_unified_scan
 from api.routers.targets import trigger_target_scan
 from api.scheduler import ScanScheduler
+from apps.aegis.engines.scanner import ScannerEngine
+from core.ai_bounty.engine import AIBountyEngine
 from core.cycles.security import SecurityCycle
 from core.cycles.tasks import advance_security_pipeline
 from cores.orchestrator.scan_service import launch_scan as service_launch_scan
@@ -85,3 +87,36 @@ def test_legacy_scheduler_recon_stage_is_noop() -> None:
     asyncio.run(scheduler._stage_recon())
 
     assert "recon" in scheduler._last_run
+
+
+
+def test_ai_bounty_scan_challenge_is_blocked_without_scope() -> None:
+    engine = AIBountyEngine.__new__(AIBountyEngine)
+
+    result = engine.scan_challenge("openai", "openai_program")
+
+    assert result["scan_blocked"] is True
+    assert result["findings"] == []
+    assert result["targets"] == []
+
+
+def test_ai_bounty_private_target_scanner_is_also_blocked() -> None:
+    engine = AIBountyEngine.__new__(AIBountyEngine)
+
+    result = engine._run_scan_on_target("https://example.invalid", [])
+
+    assert result["scan_blocked"] is True
+    assert result["findings"] == []
+
+
+def test_aegis_full_scan_is_blocked_before_database_access() -> None:
+    _assert_service_unavailable(lambda: asyncio.run(ScannerEngine().run_full(123)))
+
+
+def test_scheduled_ai_bounty_stage_is_noop() -> None:
+    scheduler = ScanScheduler.__new__(ScanScheduler)
+    scheduler._last_run = {}
+
+    asyncio.run(scheduler._stage_ai_bounty())
+
+    assert "ai_bounty" in scheduler._last_run
