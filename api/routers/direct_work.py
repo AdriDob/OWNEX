@@ -27,6 +27,7 @@ from cores.direct_work_engine.models import (
     GameDevSpecialization,
     Opportunity,
     OpportunityCategory,
+    OpportunityKind,
     PaymentMethod,
     RankedOpportunity,
     UserProfile,
@@ -99,7 +100,9 @@ _PROFILE_ENUM_FIELDS: dict[str, type[StrEnum]] = {
 _PROFILE_LIST_ENUM_FIELDS: dict[str, type[StrEnum]] = {
     "preferred_payment_methods": PaymentMethod,
     "preferred_employment_types": EmploymentType,
+    "excluded_employment_types": EmploymentType,
     "preferred_categories": OpportunityCategory,
+    "excluded_kinds": OpportunityKind,
 }
 
 
@@ -169,10 +172,9 @@ def _profile_to_dict(profile: UserProfile) -> dict[str, Any]:
     return out
 
 
-# Income-maximizing default profile for the daily surfaces (public reward work):
-# outcome-based employment (bounties/microtasks/challenges/prizes, no hiring
-# funnel), public reward categories, no interview/portfolio/experience, and a
-# minimum credible reward floor. Selection-world work is excluded by preference.
+# OWNEX's default income lane is outcome-based reward work, not hiring or client services.
+# Personal AI-evaluation platforms are deliberately excluded from OWNEX's revenue
+# engine; the user may still request assistance with those tasks outside this profile.
 _INCOME_MAX_DEFAULT_PROFILE: dict[str, Any] = {
     "name": "Adriel",
     "country": "Argentina",
@@ -188,12 +190,40 @@ _INCOME_MAX_DEFAULT_PROFILE: dict[str, Any] = {
         "dev_bounty",
         "security_research",
         "oss_bounties",
-        "ai_evaluation",
-        "data_annotation",
-        "synthetic_data",
+        "open_source",
+        "blockchain_development",
+        "smart_contracts",
+        "competitions",
+        "code_review",
+        "reverse_engineering",
+        "api_development",
+        "sdk_development",
+        "backend",
+        "devops",
+        "cloud",
+        "infrastructure",
+        "qa_automation",
+        "browser_automation",
+        "data_engineering",
         "web_scraping",
+        "technical_writing",
+        "documentation",
+        "embedded",
+        "iot",
+        "game_development",
+        "mobile_development",
+        "desktop_development",
     ],
-    "excluded_categories": ["full_stack", "frontend", "backend", "cloud", "devops"],
+    "excluded_categories": ["ai_evaluation", "data_annotation", "synthetic_data"],
+    "excluded_kinds": ["job"],
+    "excluded_employment_types": [
+        "full_time",
+        "part_time",
+        "contract",
+        "freelance",
+        "project",
+        "retainer",
+    ],
     "min_payment": 10.0,
 }
 
