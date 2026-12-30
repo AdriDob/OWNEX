@@ -57,6 +57,15 @@ def test_execution_package_refuses_unverified_workbank_item(tmp_path) -> None:
     assert store.get("wb-test-1") is None
 
 
+def test_execution_package_refuses_personal_ai_assistance_item(tmp_path) -> None:
+    store = ExecutionPackageStore(tmp_path / "pkg.json")
+
+    with pytest.raises(ValueError, match="personal assistance lane"):
+        build_execution_package(_item(platform="outlier", category="ai_evaluation"), store=store)
+
+    assert store.get("wb-test-1") is None
+
+
 def test_package_contains_validation_plan_and_checklist() -> None:
     pkg = build_package(_item())
     val = pkg["opportunity_validation"]
