@@ -134,6 +134,11 @@ async def scans_today():
 
 @router.post("/scans/recon")
 async def run_recon(target_id: int):
+    raise HTTPException(
+        status_code=503,
+        detail="Aegis reconnaissance is disabled until verified program scope and authorization are enforced.",
+    )
+
     engine = ReconEngine()
     result = await engine.run(target_id)
     return result
@@ -141,6 +146,11 @@ async def run_recon(target_id: int):
 
 @router.post("/scans/full")
 async def run_full_scan(target_id: int):
+    raise HTTPException(
+        status_code=503,
+        detail="Aegis scanning is disabled until verified program scope and authorization are enforced.",
+    )
+
     engine = ScannerEngine()
     result = await engine.run_full(target_id)
     return result
