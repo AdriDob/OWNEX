@@ -89,7 +89,7 @@ class RevenuePipeline:
         evidence: dict[str, Any] | None = None,
         api_key: str = "",
     ) -> PipelineResult:
-        """Fail closed until approval is persisted against the exact report."""
+        """Fail closed: submission requires persistent report-bound approval."""
         return PipelineResult(
             success=False,
             error=(
