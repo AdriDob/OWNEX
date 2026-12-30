@@ -1,0 +1,103 @@
+{
+  "artifact_type": "ownex_income_lab_strategy_spec_draft",
+  "status": "PROPOSED_NOT_READY_FOR_EXPERIMENT",
+  "strategy": {
+    "strategy_id": "tsmom-binance-spot-long-flat",
+    "version": "0.1.0",
+    "family": "TREND",
+    "market_scope": {
+      "venue": "binance_spot",
+      "instrument_type": "spot",
+      "side": "long_flat",
+      "quote_currency": "USDT",
+      "symbols": ["BTC/USDT", "ETH/USDT"],
+      "symbols_status": "PROPOSED_PENDING_HUMAN_DECISION",
+      "timeframe": "1d",
+      "leverage": "none",
+      "shorting": "not_allowed"
+    },
+    "hypothesis": {
+      "statement": "Assets with a positive trailing 12-month return tend to keep positive returns on average; staying long on that signal and flat otherwise can capture part of that persistence on Spot without short selling.",
+      "invalid_conditions": [
+        "Net out-of-sample return is not positive after realistic Binance Spot costs",
+        "Walk-forward windows or DSR fail the TREND profile",
+        "Performance depends on a few trades under the adversarial critic",
+        "The edge disappears under cost stress or parameter perturbation"
+      ],
+      "source_paper": "Moskowitz, Ooi, Pedersen (2012), Time Series Momentum, Journal of Financial Economics 104(2), 228-250"
+    },
+    "data_requirements": {
+      "provider": "OWNEX Data Lab dataset (F2, not built yet)",
+      "dataset_status": "PENDING",
+      "dataset_id": "",
+      "dataset_hash": "",
+      "columns": ["open_time_utc", "close_time_utc", "open", "high", "low", "close", "volume", "quote_volume"],
+      "timeframe": "1d",
+      "timezone": "UTC",
+      "candles": "closed_only",
+      "minimum_history_days": 730,
+      "lookback_days": 365,
+      "timestamp_rules": [
+        "Monotonic UTC timestamps",
+        "No forward fill",
+        "Gaps and duplicate timestamps reported in the dataset manifest"
+      ],
+      "universe_snapshot_required": true,
+      "market_type_note": "Crypto spot data only; the 16 ETF stand-ins of the external source are not usable as crypto evidence"
+    },
+    "entry_exit_rules": {
+      "signal": "trailing_return_365d = close[t] / close[t-365] - 1 on closed daily UTC candles",
+      "long_entry": "trailing_return_365d > 0",
+      "flat_exit": "trailing_return_365d <= 0",
+      "position": "equal weight across assets with a positive signal; flat assets get zero weight",
+      "max_gross_exposure": 1.0,
+      "leverage": "none",
+      "shorting": "not_allowed",
+      "rebalance_frequency": "month_end",
+      "execution_timing": "signal uses candles closed up to month-end close (d); simulated order fills at next candle open (d+1)",
+      "sizing_note": "The 40% volatility target and ETF long/short sizing of the external source are NOT adopted. Position size comes from OWNEX risk limits and CapitalPolicy, not from the strategy."
+    },
+    "cost_model_id": "pending:binance-spot-cost-model-v0",
+    "risk_profile_id": "directional_liquid",
+    "execution_adapter": {
+      "adapter": "quant_research_adapter",
+      "requested_mode": "backtest",
+      "paper_trading": false,
+      "live_order": false,
+      "status": "PENDING_F3_ADAPTER_INTEGRATION"
+    },
+    "source_provenance": {
+      "external_repo": "https://github.com/Carm1ne6/quant-strategies",
+      "external_commit": "0338f66b88e6244a773ae98d2e17332cb0e8c92e",
+      "external_path": "strategies/aqr-tsmom/SKILL.md",
+      "external_strategy": "aqr-tsmom",
+      "license": "External repo code is MIT; formulas attributed to the published paper",
+      "variant": "binance_spot_long_flat",
+      "variant_is_not_original": true,
+      "deviations_from_source": [
+        "Spot long/flat only: short leg removed, no leverage, no margin",
+        "Crypto spot USDT pairs replace the 16 ETF stand-ins",
+        "Daily annualization uses 365 periods instead of 261 sessions",
+        "Vol-target sizing is not adopted: size comes from OWNEX risk limits",
+        "Simulated fills move to the next candle open to avoid lookahead",
+        "Cost model, fill model and dataset are pending and must be approved before any experiment",
+        "OWNEX implementation commit is not recorded yet; it must be fixed in the ExperimentRun"
+      ]
+    },
+    "created_by": "ownex-research-proposal (pending human review)"
+  },
+  "blockers": [
+    "Reproducible dataset with provider, coverage, universe snapshot and hash (F2 Data Lab)",
+    "Approved Binance Spot cost model: fee tier, spread, slippage, impact and minimum notional",
+    "Verified fill model and latency assumptions",
+    "Human approval of the provisional directional_liquid gate thresholds",
+    "Human approval of the initial universe (BTC/USDT and ETH/USDT are only proposed)",
+    "F3 adapter integration is not done; only an isolated backtest adapter is requested"
+  ],
+  "pending_human_decisions": [
+    "Approve initial symbols and timeframe",
+    "Approve the provisional directional_liquid thresholds for TREND",
+    "Approve crypto data provider and license",
+    "Approve cost model and fill model"
+  ]
+}
