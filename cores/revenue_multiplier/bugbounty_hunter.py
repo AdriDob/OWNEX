@@ -23,24 +23,20 @@ class BugBountyHunter:
         return list(self._findings)
 
     def run_full_pipeline(self, domain: str) -> list[Finding]:
-        logger.info("Bug bounty pipeline starting for %s", domain)
-        session_id = uuid.uuid4().hex[:12]
+        """Refuse active scans until the domain has authoritative program scope."""
+        logger.warning(
+            "Bug bounty pipeline blocked for %s: verified program scope and request authorization are not integrated",
+            domain,
+        )
+        self._pipeline = {
+            "status": "blocked",
+            "reason": "verified_program_scope_required_before_active_scanning",
+            "target": domain,
+        }
         self._findings.clear()
-
-        try:
-            self._stage_subdomains(domain)
-            self._stage_urls(domain)
-            self._stage_crawl(domain)
-            self._stage_scan(domain)
-            self._stage_fuzz(domain)
-            self._stage_exploit(domain)
-            self._stage_secrets(domain)
-            self._deduplicate()
-        except Exception as e:
-            logger.exception("Pipeline failed for %s: %s", domain, e)
-
-        self._log_summary(domain, session_id)
-        return self._findings
+        raise RuntimeError(
+            "Bug bounty scanning is disabled until verified program scope and per-request authorization are enforced."
+        )
 
     def _stage_subdomains(self, domain: str) -> None:
         logger.info("Stage 1/7: Subdomain discovery — %s", domain)
