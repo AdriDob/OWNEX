@@ -193,8 +193,10 @@ class WorkBank:
         Strict filter runs first: opportunities with red flags (unclear payment,
         non-remote, gift-card-only payout, hiring funnel) are hard-rejected and
         reported — never prepared. When a ``profile`` is provided, the same
-        preference filters as the recommender apply (excluded categories and the
-        minimum reward floor). Quality over quantity.
+        preference filters as the recommender apply (excluded categories, work
+        kinds/employment types and the minimum reward floor). Explicit BOUNTY,
+        TASK and COMPETITION kinds take precedence over stale legacy employment
+        labels. Quality over quantity.
 
         ``success_floor`` (Success Maximizer): when a profile is provided, jobs
         whose real acceptance probability (derived from the profile's outcome
@@ -252,11 +254,14 @@ class WorkBank:
             if str(opp_category) in excluded_categories:
                 rejected[opp.id] = ["excluded_category"]
                 continue
-            if str(employment_type) in excluded_employment_types:
-                rejected[opp.id] = ["excluded_employment_type"]
-                continue
             if str(kind_value) in excluded_kinds:
                 rejected[opp.id] = ["excluded_kind"]
+                continue
+            # Explicit outcome-based tasks remain eligible even when a legacy
+            # adapter leaves a contract/freelance employment label on the item.
+            is_outcome_based = str(kind_value) in {"bounty", "task", "competition"}
+            if str(employment_type) in excluded_employment_types and not is_outcome_based:
+                rejected[opp.id] = ["excluded_employment_type"]
                 continue
             if profile is not None and profile.min_payment > 0.0 and opp.payment < profile.min_payment and opp.category != OpportunityCategory.BUG_BOUNTY:
                 # Bug bounty programs with *unknown* payout (payment == 0) are still
