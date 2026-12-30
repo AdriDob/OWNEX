@@ -18,6 +18,7 @@ import pytest
 from core.validation.adapters import HTTPAdapter, ProbeResponse
 from core.validation.economic_scorer import EconomicScorer
 from core.validation.engine import ValidationEngine
+from cores.validation.engine import ValidationEngine as DuplicateValidationEngine
 from core.validation.evidence_confidence import ConfidenceEngine
 from core.validation.models import (
     AttackCandidate,
@@ -623,3 +624,15 @@ def test_private_execute_plan_is_also_blocked(sample_candidate: AttackCandidate)
 
     with pytest.raises(RuntimeError, match="verified program scope"):
         engine._execute_plan(sample_candidate, plan)
+
+
+
+def test_duplicate_cores_validation_engine_is_also_blocked(sample_candidate: AttackCandidate):
+    engine = DuplicateValidationEngine()
+
+    result = engine.run(sample_candidate, dry_run=False)
+
+    assert result.execution_blocked is True
+    assert result.result is None
+    assert result.confidence is None
+    assert not result.promoted
