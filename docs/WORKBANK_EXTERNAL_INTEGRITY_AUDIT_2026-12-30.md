@@ -198,25 +198,67 @@ Sources:
 - [Azure resource abbreviations and resource-provider mappings](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/resource-abbreviations)
 - [Foundry IQ / Azure AI Search rename and resource type](https://learn.microsoft.com/en-us/azure/search/whats-new)
 
-## 5. Superteam Earn: shared pools and content campaigns are not individual bounties
+## 5. Superteam Earn: verify the $5,000 lead without inventing the candidate mapping
 
-The current public listings reviewed include examples that must not be ranked as fixed per-task bounty rewards:
+### Candidate record and crosswalk status
 
-### MultiHopper Build & Route Challenge
+The user-provided Hermes summary reports the following fields from `data/discovery_new/discovery_20261230_142438.json`:
 
-The listing is tagged **Global** and publishes a **$5,000 USDC total prize pool**, split across the top three places. Eligibility requires shipping a Solana product integrated with MultiHopper, completing production onboarding and generating at least **$100,000 of qualifying production volume per product** during the measurement window. The final allocation depends on verified qualifying volume and the eligible winners; the campaign terms also condition the initial pool on aggregate volume. This is a substantial product-and-adoption competition, not a small, individually payable bug bounty.
+| Field | Hermes-reported value | Verification status |
+|---|---|---|
+| Candidate ID | `superteam_ear_001` | User-provided; source JSON unavailable in this review environment |
+| Platform | `superteam` | User-provided |
+| Argentina eligible | `true` | Not independently verified at account level |
+| Payment methods | `USDC`, `PayPal` | Not independently verified in the candidate record or account UI |
+| Reward | `5,000` | User-provided; denomination/source field not verified in source JSON |
 
-### TokenPocket Holiday Creator Challenge
+The Superteam Argentina page currently exposes the **MultiHopper Build & Route Challenge | Up to $50,000 + Revenue Share** listing, whose public card shows **5,000 USDC**. This is a plausible lead because the amount matches the Hermes-reported `reward=5000` and the listing appears in the Argentina regional feed. It is **not a verified ID-to-listing match**: the original discovery JSON, title and URL for `superteam_ear_001` were not available in the repository branch or local workspace mounted for this review. Do not silently write the MultiHopper URL into the candidate record.
 
-The listing is tagged **Global** and offers a **$1,000 USDC shared pool across 30 winners**. Its stated submission deadline is **January 4, 2027 at 23:59 UTC+8**, equivalent to **January 4, 2027 at 12:59 in Buenos Aires (UTC−3)**. It requires original public content about wallet features and is judged partly on organic views and partly on quality. It is a content campaign, not a technical vulnerability bounty.
+### Plausible lead: MultiHopper Build & Route Challenge
 
-Neither example can be mapped to `superteam_ear_001` without the candidate's actual title and URL. The presence of a listing on an Argentina regional page would not, on its own, establish that the listing is exclusive to Argentina or that its sponsor can pay an Argentine researcher.
+- Original public title: **MultiHopper Build & Route Challenge | Up to $50,000 + Revenue Share**.
+- URL: https://superteam.fun/earn/listing/multihopper-build-and-route-challenge-up-to-dollar50000-revenue-share-1/
+- Listing type: Superteam labels it **Bounty**, but the work is a product-building and adoption competition, not a security vulnerability bounty.
+- Geography: **Global**. It is also displayed on the Superteam Argentina region page. This supports that it is discoverable from the Argentina feed; it does not prove an Argentina-only listing or successful payout/account eligibility.
+- Displayed prize: **5,000 USDC total prizes**, with the listing showing 3,000 USDC for first, 1,250 for second and 750 for third. These are shared awards, not 5,000 USDC per participant.
+- The title and explanatory text advertise a pool that can grow to 50,000 USDC. The prize formula says the top three eligible products share the funded pool in proportion to verified qualifying volume, rather than each winner receiving a fixed amount.
+- Material internal inconsistency: the listing says “$5,000 guaranteed for the winners” near the top, but its detailed draft terms say the initial $5,000 is conditional on reaching **$2 million aggregate qualifying volume**, and that fixed prize fields are placeholders pending confirmation of the volume-proportional award support. Treat the 5,000 as an advertised pool, not guaranteed payable income.
+- Qualification requires shipping a working Solana product integrated with MultiHopper, completing production onboarding, and generating at least **$100,000 qualifying production volume per product** during the common measurement window. Devnet volume does not count. Submissions must pass functionality, security and genuine-usage review; ranking is based on verified fee-adjusted volume. The campaign states that fewer than three eligible teams share the pool proportionally and no eligible teams means no awards.
+- Pool-growth thresholds in the listing: every additional $400,000 unlocks another $1,000; $20 million aggregate volume across entrants unlocks the stated $50,000 maximum pool.
+- Official page gives a **winner-announcement date of January 25, 2027**, but its visible text does not state a definitive absolute submission deadline. A third-party snapshot captured on December 30, 2026 lists **January 11, 2027 at 3:59 PM CST** (18:59 in Buenos Aires, UTC−3). Treat that deadline as provisional until confirmed in the live Superteam listing or with the sponsor; it is not the official page's written deadline.
+- The listing describes a long-running product/onboarding/volume effort, not a quick fixed-reward task. It is not a fit for the normal security-bounty EV model and should not be scored as a 5,000 USDC individual task.
 
-**Treatment for `superteam_ear_001`:** do not promote, downgrade or replace the record based on these examples. Match its exact URL first; then capture listing state, geography tag, deadline, award model, task requirements and payout terms. Keep shared pools separate from individual task amounts.
+### Superteam participation, KYC and payment rules
+
+The official Superteam Earn FAQ distinguishes:
+- **Bounties:** competitive tasks where multiple participants submit work and the best submission(s) win.
+- **Projects:** freelance engagements where applicants compete to be selected for a project.
+
+The FAQ states that participants sign up, verify their email and create a talent profile before applying/submitting. For payouts:
+- **Superteam / Solana-sponsored listings:** winners receive a payment form and must complete KYC; the FAQ says payout is expected within seven days after submitting that form.
+- **External sponsors:** payment is generally made to the wallet associated with the winner's Superteam Earn account. A sponsor may separately require an invoice, KYC or other steps.
+
+The Terms of Use additionally state that payment may be fiat or cryptocurrency/digital tokens as privately agreed between the partner and service provider; the partner and winner must verify the actual payment terms. The terms do not establish PayPal as a universal Superteam payment rail.
+
+MultiHopper is shown as the external sponsor on the listing, so the general external-sponsor process is the relevant public baseline. It does **not** prove that this particular sponsor will pay every winner in USDC, supports PayPal, waives KYC, or has an active payout route configured for a specific Argentine account. The Hermes-reported `['USDC', 'PayPal']` values remain unverified metadata, not proof that either method is enabled in the user's Superteam account. Confirm the wallet/payment instructions and any sponsor-specific KYC/invoice request before work is undertaken.
+
+### Argentina eligibility decision
+
+- The candidate metadata says `argentina_eligible=true`, but it has not been independently confirmed against the original listing record.
+- The plausible MultiHopper listing is tagged **Global** and is visible from the Argentina region page. No Argentina-specific exclusion is stated in the public listing.
+- Superteam's general terms exclude jurisdictions where use would be illegal and require users not to be subject to relevant sanctions. They do not supply an affirmative country-by-country payout matrix.
+- Therefore: geography is **provisionally compatible at listing level**, but payment eligibility and actual payout-method availability for an Argentine account remain **unverified**.
+
+### Candidate decision
+
+**Do not update `superteam_ear_001` to GO and do not record 5,000 as an individual reward.** Keep its candidate-level decision unresolved / conditional until its original discovery JSON record, title and source URL are recovered and matched. If the original URL proves that the candidate is the MultiHopper listing, classify it as a shared, volume-conditioned product competition, not an individual security bounty. Do not include its prize pool in first-payout EV or external income.
 
 Sources:
-- [MultiHopper Build & Route Challenge](https://superteam.fun/earn/listing/multihopper-build-and-route-challenge-up-to-dollar50000-revenue-share-1/)
-- [TokenPocket Holiday Creator Challenge](https://superteam.fun/earn/listing/tokenpocket-holiday-creator-challenge/)
+- [Superteam Earn FAQ — listing types, signup, KYC and payout routing](https://docs.superteam.fun/the-superteam-handbook/community/faqs/superteam-earn-faq)
+- [MultiHopper Build & Route Challenge — official listing](https://superteam.fun/earn/listing/multihopper-build-and-route-challenge-up-to-dollar50000-revenue-share-1/)
+- [Superteam Earn Argentina region page](https://superteam.fun/earn/regions/argentina)
+- [Superteam Earn Terms of Use — effective June 24, 2026](https://superteam.fun/earn/terms-of-use.pdf)
+- [Third-party listing snapshot captured December 30, 2026 — deadline cross-check only](https://www.blockchainiq.co/x402/bounties?sort=newest&source=superteam-earn)
 
 ## Data-integrity and implementation boundary
 
