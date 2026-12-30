@@ -125,8 +125,17 @@ class SmartRouter:
                 "fallback: no scored candidates; task-aware model preference",
             )
 
-        # Sort by score (highest first)
-        scored.sort(key=lambda x: x[0], reverse=True)
+        # Sort by score (highest first). Keep task specialization as an
+        # explicit tie-break because scores are capped at 1.0 and a small
+        # specialization bonus can otherwise disappear at the ceiling.
+        code_tasks = {TaskType.CODE, TaskType.DEBUG, TaskType.REFACTOR, TaskType.TEST}
+        scored.sort(
+            key=lambda item: (
+                item[0],
+                int(context.task_type in code_tasks and "coder" in item[2].lower()),
+            ),
+            reverse=True,
+        )
         best_score, best_provider, best_model = scored[0]
 
         # Build fallback chain
