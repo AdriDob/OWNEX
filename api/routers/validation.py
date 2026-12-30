@@ -7,7 +7,6 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from cores.execution.request_mutator import RequestMutator
 
 logger = logging.getLogger("ownex.api.validation")
 
