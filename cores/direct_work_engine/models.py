@@ -510,6 +510,8 @@ class UserProfile:
     preferred_payment_methods: list[PaymentMethod] = field(default_factory=list)
     preferred_currencies: list[str] = field(default_factory=lambda: ["USD"])
     preferred_employment_types: list[EmploymentType] = field(default_factory=list)
+    excluded_employment_types: list[EmploymentType] = field(default_factory=list)
+    excluded_kinds: list[OpportunityKind] = field(default_factory=list)
     platform_success_rates: dict[str, float] = field(default_factory=dict)
     category_success_rates: dict[str, float] = field(default_factory=dict)
     preferred_categories: list[OpportunityCategory] = field(default_factory=list)

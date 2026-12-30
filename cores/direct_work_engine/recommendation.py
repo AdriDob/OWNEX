@@ -335,13 +335,40 @@ class IntelligentRecommender:
         dropped. When no preference is set the profile is a no-op, so legacy
         callers keep their exact behavior.
         """
-        excluded = {c.value if hasattr(c, "value") else str(c) for c in profile.excluded_categories}
-        if not excluded and profile.min_payment <= 0.0:
+        excluded_categories = {
+            c.value if hasattr(c, "value") else str(c)
+            for c in profile.excluded_categories
+        }
+        excluded_employment_types = {
+            item.value if hasattr(item, "value") else str(item)
+            for item in profile.excluded_employment_types
+        }
+        excluded_kinds = {
+            item.value if hasattr(item, "value") else str(item)
+            for item in profile.excluded_kinds
+        }
+        if (
+            not excluded_categories
+            and not excluded_employment_types
+            and not excluded_kinds
+            and profile.min_payment <= 0.0
+        ):
             return opportunities
 
         filtered: list[Opportunity] = []
         for opp in opportunities:
-            if opp.category.value in excluded:
+            category = getattr(opp.category, "value", opp.category)
+            employment_type = getattr(opp.employment_type, "value", opp.employment_type)
+            kind = opp.derive_kind()
+            kind_value = getattr(kind, "value", kind)
+            if str(category) in excluded_categories:
+                continue
+            if str(kind_value) in excluded_kinds:
+                continue
+            # Explicit outcome-based kinds take precedence over stale legacy
+            # employment labels supplied by some bounty adapters.
+            is_outcome_based = str(kind_value) in {"bounty", "task", "competition"}
+            if str(employment_type) in excluded_employment_types and not is_outcome_based:
                 continue
             if profile.min_payment > 0.0 and opp.payment < profile.min_payment:
                 continue

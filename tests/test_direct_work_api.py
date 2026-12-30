@@ -10,7 +10,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.routers.direct_work import router
-from cores.direct_work_engine.models import Opportunity
+from cores.direct_work_engine.models import (
+    CompensationType,
+    EmploymentType,
+    Opportunity,
+    OpportunityKind,
+)
 
 app = FastAPI()
 app.include_router(router)
@@ -175,6 +180,9 @@ class TestDirectWorkApi:
             platform=WorkPlatform.OPIRE,
             category=OpportunityCategory.DEV_BOUNTY,
             payment=1500.0,
+            employment_type=EmploymentType.BOUNTY,
+            kind=OpportunityKind.BOUNTY,
+            compensation_type=CompensationType.BOUNTY_REWARD,
             technology_tags=["graphql"],
         )
         engine = dw.get_engine()
@@ -484,7 +492,14 @@ class TestSourceTiers:
 class TestAnalysisCardApi:
     def test_analysis_card_unifies_all_analysis(self) -> None:
         payload = {
-            "opportunity": op_dict(id="card-1", payment=900.0, technology_tags=["python", "aws"]),
+            "opportunity": op_dict(
+                id="card-1",
+                payment=900.0,
+                employment_type="bounty",
+                kind="bounty",
+                compensation_type="BOUNTY_REWARD",
+                technology_tags=["python", "aws"],
+            ),
             "profile": profile_dict(skills=["python"]),
         }
         resp = client.post("/direct-work/analysis-card", json=payload)

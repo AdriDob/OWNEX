@@ -26,6 +26,7 @@ from cores.direct_work_engine.models import (
     ExperienceLevel,
     Opportunity,
     OpportunityCategory,
+    OpportunityKind,
     UserProfile,
 )
 from cores.direct_work_engine.recommendation import (
@@ -192,8 +193,10 @@ class WorkBank:
         Strict filter runs first: opportunities with red flags (unclear payment,
         non-remote, gift-card-only payout, hiring funnel) are hard-rejected and
         reported — never prepared. When a ``profile`` is provided, the same
-        preference filters as the recommender apply (excluded categories and the
-        minimum reward floor). Quality over quantity.
+        preference filters as the recommender apply (excluded categories, work
+        kinds/employment types and the minimum reward floor). Explicit BOUNTY,
+        TASK and COMPETITION kinds take precedence over stale legacy employment
+        labels. Quality over quantity.
 
         ``success_floor`` (Success Maximizer): when a profile is provided, jobs
         whose real acceptance probability (derived from the profile's outcome
@@ -206,7 +209,30 @@ class WorkBank:
         if target is None:
             target = TARGETS["daily"]
 
-        excluded = {c.value if hasattr(c, "value") else str(c) for c in profile.excluded_categories} if profile is not None else set()
+        excluded_categories = (
+            {
+                c.value if hasattr(c, "value") else str(c)
+                for c in profile.excluded_categories
+            }
+            if profile is not None
+            else set()
+        )
+        excluded_employment_types = (
+            {
+                item.value if hasattr(item, "value") else str(item)
+                for item in profile.excluded_employment_types
+            }
+            if profile is not None
+            else set()
+        )
+        excluded_kinds = (
+            {
+                item.value if hasattr(item, "value") else str(item)
+                for item in profile.excluded_kinds
+            }
+            if profile is not None
+            else set()
+        )
 
         eligible: list[tuple[Opportunity, float]] = []
         rejected: dict[str, list[str]] = {}
@@ -222,8 +248,20 @@ class WorkBank:
             # El modelo tolera category como string (router serializa enums);
             # normalizar antes de comparar (fix contrato roto, E2E 2026-08-25).
             opp_category = getattr(opp.category, "value", opp.category)
-            if str(opp_category) in excluded:
+            employment_type = getattr(opp.employment_type, "value", opp.employment_type)
+            derived_kind = opp.derive_kind() if hasattr(opp, "derive_kind") else OpportunityKind.OTHER
+            kind_value = getattr(derived_kind, "value", derived_kind)
+            if str(opp_category) in excluded_categories:
                 rejected[opp.id] = ["excluded_category"]
+                continue
+            if str(kind_value) in excluded_kinds:
+                rejected[opp.id] = ["excluded_kind"]
+                continue
+            # Explicit outcome-based tasks remain eligible even when a legacy
+            # adapter leaves a contract/freelance employment label on the item.
+            is_outcome_based = str(kind_value) in {"bounty", "task", "competition"}
+            if str(employment_type) in excluded_employment_types and not is_outcome_based:
+                rejected[opp.id] = ["excluded_employment_type"]
                 continue
             if profile is not None and profile.min_payment > 0.0 and opp.payment < profile.min_payment and opp.category != OpportunityCategory.BUG_BOUNTY:
                 # Bug bounty programs with *unknown* payout (payment == 0) are still
@@ -612,17 +650,45 @@ def run_daily_cycle(target: int | None = None, opportunities: list[Opportunity] 
                     OpportunityCategory.DEV_BOUNTY,
                     OpportunityCategory.SECURITY_RESEARCH,
                     OpportunityCategory.OSS_BOUNTIES,
+                    OpportunityCategory.OPEN_SOURCE,
+                    OpportunityCategory.AI_ENGINEERING,
+                    OpportunityCategory.ML_ENGINEERING,
+                    OpportunityCategory.LLM_ENGINEERING,
+                    OpportunityCategory.PROMPT_ENGINEERING,
                     OpportunityCategory.AI_EVALUATION,
-                    OpportunityCategory.DATA_ANNOTATION,
-                    OpportunityCategory.SYNTHETIC_DATA,
+                    OpportunityCategory.BLOCKCHAIN_DEVELOPMENT,
+                    OpportunityCategory.SMART_CONTRACTS,
+                    OpportunityCategory.API_DEVELOPMENT,
+                    OpportunityCategory.SDK_DEVELOPMENT,
+                    OpportunityCategory.BACKEND,
+                    OpportunityCategory.INFRASTRUCTURE,
+                    OpportunityCategory.DEVOPS,
+                    OpportunityCategory.CLOUD,
+                    OpportunityCategory.QA_AUTOMATION,
+                    OpportunityCategory.BROWSER_AUTOMATION,
+                    OpportunityCategory.DATA_ENGINEERING,
                     OpportunityCategory.WEB_SCRAPING,
+                    OpportunityCategory.CODE_REVIEW,
+                    OpportunityCategory.REVERSE_ENGINEERING,
+                    OpportunityCategory.EMBEDDED,
+                    OpportunityCategory.IOT,
+                    OpportunityCategory.TECHNICAL_WRITING,
+                    OpportunityCategory.DOCUMENTATION,
+                    OpportunityCategory.GAME_DEVELOPMENT,
+                    OpportunityCategory.COMPETITIONS,
                 ],
                 excluded_categories=[
-                    OpportunityCategory.FULL_STACK,
-                    OpportunityCategory.FRONTEND,
-                    OpportunityCategory.BACKEND,
-                    OpportunityCategory.CLOUD,
-                    OpportunityCategory.DEVOPS,
+                    OpportunityCategory.DATA_ANNOTATION,
+                    OpportunityCategory.SYNTHETIC_DATA,
+                ],
+                excluded_kinds=[OpportunityKind.JOB],
+                excluded_employment_types=[
+                    EmploymentType.FULL_TIME,
+                    EmploymentType.PART_TIME,
+                    EmploymentType.CONTRACT,
+                    EmploymentType.FREELANCE,
+                    EmploymentType.PROJECT,
+                    EmploymentType.RETAINER,
                 ],
                 min_payment=10.0,
             )
