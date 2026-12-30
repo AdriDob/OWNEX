@@ -84,3 +84,52 @@ The timezone file declares UTC and Buenos Aires, but the generated report and re
 9. Obtain a separate, owner-authorized, read-only export before any interaction with the frozen runtime WorkBank. Do not start the backend/scheduler, alter `OWNEX_DATA_DIR` after singleton initialization, or copy this snapshot over the operational store.
 
 **Financial truth:** this branch does not establish any bounty acceptance, payout approval or received funds. Verified external income remains **USD 0**.
+
+## 7. Revalidation of correction commit 210fd088 (2026-12-30)
+
+The remote head of `integrity-gate-integration` is now `210fd0883f33a9f2fb49aa8f2c289c0b9a802174`. Its comparison against `main` remains **36 commits ahead / 19 behind (diverged)**. The claim in the handoff that the branch is only eight commits ahead is not supported by GitHub's compare endpoint. It is still too broad to use as the base for a canonical PR.
+
+### What did improve
+
+- The 13 candidate IDs remain unique.
+- Record-level `status` now matches `validation.go_status` for all 13 records:
+  - GO: 6
+  - CONDITIONAL_GO: 4
+  - NO-GO: 3
+- The four mismatches previously identified were corrected.
+
+### Reward totals still fail reconciliation
+
+A fresh sum of the current `data/workbank.json` `reward` fields grouped by `validation.go_status` gives:
+
+| Group | Recomputed sum of raw `reward` values |
+|---|---:|
+| GO | 149,500 |
+| CONDITIONAL_GO | 49,500 |
+| NO-GO | 2,700 |
+| **All records** | **201,700** |
+
+The current `WORKBANK_INTEGRITY_REPORT.md` instead says GO = 150,000, CONDITIONAL_GO = 44,500, NO-GO = 700 and TOTAL = 195,200. Those report amounts do not equal the raw JSON sums. The latest commit message also says `total_reward_go recalculated to 50,000`, which is a third incompatible amount.
+
+More importantly, none of the 13 JSON records has a per-record source URL: `source` is null throughout. The record schema has no explicit `currency` or `reward_basis` field. Consequently, these raw numbers cannot currently be labelled USD, fixed per-finding rewards, or actual expected individual payouts. Do not use them for EV, cash forecasts or first-payout ranking.
+
+### Generator and remaining files were not changed by this correction commit
+
+Comparing `66196cdf16d56ea48293202207c0962894430551` with `210fd0883f33a9f2fb49aa8f2c289c0b9a802174` shows only two modified paths:
+- `data/workbank.json`
+- `WORKBANK_INTEGRITY_REPORT.md`
+
+The remote blob SHA for `scripts/generate_integrity_report.py` remains `e1066e1c4c4ada15c6c1b806058155cca470df6f`, the same as the pre-correction version. Static inspection still finds:
+- missing `validation.go_status` defaults to GO;
+- hardcoded `new_candidates`, including `superteam_ear_001` as GO with a 5,000 amount despite individual verification being pending;
+- hardcoded EV rankings, net rewards and time-to-payment;
+- direct writes to report, next-actions and timezone files from the current working directory.
+
+The remote blob SHA for `next_actions.txt` also remains `f08693f4de46a8adce6fa491f0c1711b7c1c4038`. It still describes all five Integrity Gate checks as pending. Neither the generator nor next-actions file was updated by commit 210fd088. The timezone file was also not modified in that commit.
+
+### Integration decision
+
+**Do not create or merge a clean canonical PR yet.** The status alignment is accepted as a partial correction, but reward arithmetic, currency/reward semantics, original source URLs, generator behavior, next-actions status and isolated tests remain unresolved. Keep the 13-record file as a review snapshot only; do not replace the frozen runtime WorkBank store. The Superteam shared pool must not be added as an individual reward.
+
+The clean PR must be cut from the current `main` SHA and contain only independently reviewed, corrected artifacts after the above issues are resolved. No merge is authorized.
+
