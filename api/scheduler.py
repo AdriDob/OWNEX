@@ -692,69 +692,11 @@ class ScanScheduler:
             session.close()
 
     async def _stage_auto_validate(self):
-        """Ejecuta el Validation Engine sobre hypotheses generadas.
-
-        Corre después de _stage_hypothesis. Toma las hypotheses de la DB
-        las convierte a AttackCandidates y ejecuta el Validation Engine.
-        Las que pasan el filtro económico y confianza se promueven a Finding.
-        """
-        logger.info("[AUTO_VALIDATE] Running Validation Engine on hypotheses...")
-        session = db.SessionLocal()
-        try:
-            from core.validation.bridge import ValidationBridge
-
-            bridge = ValidationBridge()
-
-            # Endpoints con hypothesis pero sin validation ejecutada
-            endpoints = session.query(models.Endpoint).filter(models.Endpoint.hypothesis_id.isnot(None)).limit(50).all()
-            if not endpoints:
-                logger.info("[AUTO_VALIDATE] No endpoints with hypotheses to validate")
-                return
-
-            eps_by_target: dict[int, list[dict]] = {}
-            for ep in endpoints:
-                eps_by_target.setdefault(ep.target_id or 0, []).append(
-                    {
-                        "path": ep.path,
-                        "method": ep.method or "GET",
-                        "host": "",
-                        "target_id": ep.target_id or 0,
-                    }
-                )
-
-            for target_id, eps in eps_by_target.items():
-                target = session.query(models.Target).filter(models.Target.id == target_id).first()
-                host = target.domain if target else ""
-
-                for ep in eps:
-                    ep["host"] = host
-
-                logger.info("[AUTO_VALIDATE] Target %d: %d endpoints → validating...", target_id, len(eps))
-                results = bridge.validate_batch(eps, target_id=target_id, session=session, dry_run=False)
-
-                promoted = sum(1 for r in results if r.promoted)
-                for r in results:
-                    if r.promoted and r.confidence:
-                        logger.info(
-                            "[AUTO_VALIDATE] ✅ %s %s → Finding creado (confianza=%.0f%%)",
-                            r.candidate.method if r.candidate else "?",
-                            r.candidate.endpoint_path if r.candidate else "?",
-                            r.confidence.score * 100,
-                        )
-
-                logger.info(
-                    "[AUTO_VALIDATE] Target %d: %d validated, %d promoted to Finding",
-                    target_id,
-                    len(results),
-                    promoted,
-                )
-
-            self._last_run["auto_validate"] = datetime.now(UTC).timestamp()
-        except Exception as exc:
-            logger.exception("[AUTO_VALIDATE] Failed: %s", exc)
-            raise
-        finally:
-            session.close()
+        """Fail closed until live validation is scope-authorized."""
+        logger.warning(
+            "[AUTO_VALIDATE] Stage skipped: verified program scope and evidence provenance are not integrated."
+        )
+        self._last_run["auto_validate"] = datetime.now(UTC).timestamp()
 
     async def _stage_validate(self):
         """Fail closed until this scheduler has verified per-program scope."""
