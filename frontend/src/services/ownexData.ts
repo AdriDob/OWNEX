@@ -709,6 +709,9 @@ export interface WorkBankSelectionItem extends WorkBankItem {
   reward_basis: WorkBankRewardBasis
   individual_task_reward: number | null
   reward_terms_status: 'source_verified' | 'advertised' | 'unknown'
+  ownex_income_eligible: boolean
+  income_lane: 'ownex_revenue' | 'personal_assistance'
+  personal_task_reward: number | null
   reward_per_hour: number | null
   selection_reasons: string[]
 }
@@ -725,6 +728,7 @@ export interface WorkBankSelectionReport {
   counts: {
     ready_for_delivery: number
     needs_access_task_reward: number
+    personal_assistance_tasks: number
     security_program_leads: number
     contest_prize_pools: number
     reward_basis_review: number
@@ -732,6 +736,7 @@ export interface WorkBankSelectionReport {
   next_action: { type: WorkBankNextActionType; item_id?: string; title?: string }
   ready_for_delivery: WorkBankSelectionItem[]
   needs_access_task_reward: WorkBankSelectionItem[]
+  personal_assistance_tasks: WorkBankSelectionItem[]
   security_program_leads: WorkBankSelectionItem[]
   contest_prize_pools: WorkBankSelectionItem[]
   reward_basis_review: WorkBankSelectionItem[]
