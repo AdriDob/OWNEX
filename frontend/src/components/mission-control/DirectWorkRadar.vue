@@ -355,7 +355,7 @@ onUnmounted(() => { if (refreshTimer) clearInterval(refreshTimer) })
       <section v-if="selectionReport" class="dw-selection">
         <div class="dw-radar-head">
           <span class="dw-deliver-label">Selección · primer cobro</span>
-          <span class="dw-sub">{{ selectionReport.counts.ready_for_delivery }} listas · {{ selectionReport.counts.needs_access_task_reward }} requieren acceso</span>
+          <span class="dw-sub">{{ selectionReport.counts.ready_for_delivery }} listas · {{ selectionReport.counts.needs_access_task_reward }} requieren acceso · {{ selectionReport.counts.personal_assistance_tasks }} de asistencia personal</span>
         </div>
         <div class="dw-selection-next">
           <span class="dw-sub">Siguiente paso recomendado por OWNEX</span>
@@ -379,6 +379,19 @@ onUnmounted(() => { if (refreshTimer) clearInterval(refreshTimer) })
             </div>
           </article>
         </div>
+
+        <details v-if="selectionReport.personal_assistance_tasks.length" class="dw-selection-research">
+          <summary>Asistencia personal · fuera de ingresos OWNEX · {{ selectionReport.personal_assistance_tasks.length }}</summary>
+          <article v-for="item in selectionReport.personal_assistance_tasks.slice(0, 5)" :key="item.id" class="dw-deliver-item">
+            <div class="dw-deliver-main">
+              <span class="dw-title">{{ selectionTitle(item) }}</span>
+              <span class="dw-sub">{{ item.platform }} · tarea personal; no se contabiliza como ingreso OWNEX</span>
+              <span class="dw-sub">{{ item.personal_task_reward != null ? 'Compensación personal anunciada: ' + moneyLabel(item.personal_task_reward, item.currency ?? 'USD') : 'Compensación personal no verificada' }}</span>
+              <span class="dw-sub">{{ item.access_requirement || 'OWNEX puede asistir con el análisis o la preparación de la tarea' }}</span>
+            </div>
+            <button class="dw-btn" @click="openTask(item.id)">Abrir para asistencia</button>
+          </article>
+        </details>
 
         <div v-if="selectionReport.needs_access_task_reward.length" class="dw-selection-group">
           <span class="dw-deliver-label">Tareas con recompensa individual · acceso pendiente · {{ selectionReport.needs_access_task_reward.length }}</span>
