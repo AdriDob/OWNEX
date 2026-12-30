@@ -636,3 +636,20 @@ def test_duplicate_cores_validation_engine_is_also_blocked(sample_candidate: Att
     assert result.result is None
     assert result.confidence is None
     assert not result.promoted
+
+
+
+def test_private_validation_adapter_path_is_blocked(sample_candidate: AttackCandidate):
+    engine = ValidationEngine()
+    plan = engine.plan_only(sample_candidate)
+
+    with pytest.raises(RuntimeError, match="verified program scope"):
+        engine._execute_with_adapter(sample_candidate, plan)
+
+
+def test_private_injected_probe_path_is_blocked(sample_candidate: AttackCandidate):
+    engine = ValidationEngine(probe_engine=MagicMock())
+    plan = engine.plan_only(sample_candidate)
+
+    with pytest.raises(RuntimeError, match="verified program scope"):
+        engine._execute_with_probe_engine(sample_candidate, plan)
