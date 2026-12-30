@@ -302,3 +302,30 @@ This section records the latest Hermes report exactly as supplied by the user. A
 The USD 1,190 sum and 13 candidate states are consequently recorded as **Hermes-reported local results**, not as a GitHub-verified canonical WorkBank snapshot. Do not update candidate statuses or runtime data on the basis of this section alone. Once the JSON and report are published on a review branch, compare each ID, source URL, `reward_go_actual`, status and evidence timestamp before syncing any data.
 
 No account, reward, eligibility or runtime WorkBank state was changed by this documentation update.
+
+## 6. Canonical runtime data and reconciliation boundary
+
+The repository's own [technical-debt register on `main`](https://github.com/AdriDob/OWNEX/blob/main/docs/engineering/TECHNICAL_DEBT.md) records a higher-priority data-integrity boundary that must be respected before importing the Hermes discovery batch:
+
+- **TD-17 — frozen runtime store:** an earlier unauthorized purge removed 521 `live:` records from the WorkBank store outside Git without a prior backup. The register says the exact prior state is not recoverable from that event, the store was frozen by the owner, and any experimental recovery must happen only in temporary storage with approval.
+- **TD-18 — split paths:** the runtime `WorkBank._default_store_path` resolves to `~/projects/data/workbank.json`, outside the repository. The repository's `data/workbank.json` with 13 items dated November 7 is explicitly described as a stale orphan. The register warns that redirecting the runtime to this repository copy could abandon a separate 75-item store. Those old counts are historical evidence in the debt register, not a statement of the store's current contents.
+- **TD-19 — singleton path caching:** changing `OWNEX_DATA_DIR` after `get_workbank()` has initialized does not isolate the singleton; a later test or export could accidentally use the real path.
+- **TD-20 / TD-21 — write and event side effects:** starting the backend can register the `work_bank_daily_cycle` scheduler against the real store, and `daily_cycle` can publish events to the AgentBus. A data inspection must not start the backend or invoke the scheduler/WorkBank cycle as a shortcut.
+
+### Reconciliation decision
+
+1. Do **not** create, replace, or merge `data/workbank.json` from the reported 13-candidate snapshot. The Hermes discovery batch and the runtime WorkBank store are distinct data sets until proven otherwise.
+2. Do **not** treat the old repository `data/workbank.json` (13 stale items from November 7) as the December 30 discovery export, or as a copy of the frozen runtime store.
+3. Do **not** start OWNEX backend services, schedulers, WorkBank cycles, or AgentBus subscribers to obtain the export.
+4. Obtain the exact discovery JSON and the separately authorized, read-only runtime snapshot from the owner-controlled environment. The runtime snapshot must be copied to an isolated temporary destination without changing the frozen source; do not alter `OWNEX_DATA_DIR` after singleton initialization and do not expose credentials, wallet secrets, personal identifiers or private account metadata.
+5. Reconcile the 13 discovery records by stable candidate ID **and** exact original source URL/title. Check reward basis (`task_amount`, `fixed_reward_schedule`, `program_max_payout`, `shared_prize_pool`, `unknown`), currency, deadline, eligibility and payout evidence independently. In particular, the Superteam `5,000` figure is not enough to attach the candidate to MultiHopper or classify the amount as individual compensation.
+6. Publish only the minimum redacted candidate-level export and reconciliation report on a dedicated review branch. Do not overwrite the frozen runtime store or change candidate state until the matching source evidence is complete and the owner approves any runtime recovery/migration.
+
+### Related implementation work remains separate
+
+- [PR #107](https://github.com/AdriDob/OWNEX/pull/107) is the bounty-first income-profile base.
+- [PR #109](https://github.com/AdriDob/OWNEX/pull/109) is the stacked first-payout selector. Its current design already distinguishes individual task amounts from program maxima and shared contest pools, and keeps unknown/conditional eligibility out of delivery readiness.
+- These PRs remain separate review units. This integrity-evidence PR does not rebase, merge, or modify them.
+
+**Current result:** the five external checks are documented, but candidate-level canonical data reconciliation remains **BLOCKED ON SOURCE ARTIFACTS AND OWNER-AUTHORIZED READ-ONLY EXPORT**. No runtime WorkBank file, payout ledger, account, wallet, scheduler or submission state was changed. Verified external income remains USD 0.
+
