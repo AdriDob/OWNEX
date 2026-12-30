@@ -45,25 +45,6 @@ def submit_report(body: SubmitReportRequest):
         detail="External report submission is disabled until auditable approval is bound to the exact report content.",
     )
 
-    result = _pipeline.submit_report(
-        finding_id=body.finding_id,
-        platform_id=body.platform,
-        program=body.program,
-        evidence=body.evidence,
-        api_key=body.api_key,
-    )
-    if not result.success and not result.report_id:
-        raise HTTPException(status_code=400, detail=result.error)
-    return {
-        "success": result.success,
-        "submission_id": result.submission_id,
-        "report_id": result.report_id,
-        "external_id": result.external_id,
-        "url": result.url,
-        "status": result.status,
-        "error": result.error,
-    }
-
 
 @router.get("/submissions")
 def list_submissions(
