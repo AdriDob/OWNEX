@@ -260,3 +260,92 @@ Add these regression cases to the previous checklist:
 - A direct authenticated `/api/revenue/submit` endpoint invokes external submission without the per-finding approval workflow.
 - The voice submit command inspected is a placeholder and is not an active submission mechanism.
 - The canonical local checkout remains unavailable in this environment. No source code or runtime stores were changed; no tests or live scans were run; no external submission was made.
+
+
+## 11. Fifth-pass review — mounted validation API and evidence-free report submission
+
+### 11.1 The validation API is mounted and accepts caller-supplied URLs
+
+`api/main.py` includes `validation.router`. The router exposes `POST /api/validation/validate` and `POST /api/validation/batch`.
+
+For `/validate`:
+- The request accepts a caller-supplied `url`, method, headers, params, body, identity references or raw tokens, plus `endpoint_id` and `target_id`.
+- The handler loads the referenced endpoint by ID, but the inspected code does not verify that the endpoint belongs to the supplied target ID or that `request.url` matches the endpoint's registered URL/host.
+- It passes the caller-supplied URL to `ValidationLoopEngine.evaluate()`, which builds a `RequestSpec` and calls the request replayer.
+- No call to `ScopeEnforcer` or verified program-policy check occurs before replaying the request.
+- `VerdictHandler.process_verdict()` is called with `evidence_records=[]`; if the verdict is `confirmed`, it still creates a Finding. The Verdict row includes metadata and evidence-link labels, but this caller has not supplied captured Evidence records to the handler.
+- When verdict status is confirmed and confidence is at least 0.6, the route also calls `generate_and_save_report()`.
+
+For `/batch`:
+- It fetches endpoints for a target and invokes the same `ValidationLoopEngine` without a verified scope policy.
+- It calls the VerdictHandler with `evidence_records=[]`.
+- The inspected code passes `target_id=0` to `process_verdict()` when persisting a batch verdict, rather than the endpoint's actual target ID. This is a separate persistence correctness defect to test and repair.
+
+The route is protected by the application's session-auth middleware because it lives under `/api/*`, but session authentication does not authorize the specific program asset. Before any replay, the route must prove that the URL is bound to the exact endpoint and target and that the target is currently authorized by a verified program scope.
+
+### 11.2 ReportGate is a confidence threshold, not an evidence/scope authorization gate
+
+In `cores/validation/gate.py::ReportGate.admit()`, admission is:
+
+`verdict.status == "confirmed" and verdict.confidence >= threshold`
+
+The gate does not require:
+- a verified scope policy;
+- source/observation provenance;
+- non-empty persisted evidence records;
+- identity/resource ownership proof;
+- a reproduction count tied to actual request/response records;
+- a report approval.
+
+Thresholds vary by vulnerability and can be tuned, but a high confidence score cannot substitute for authorization or evidence provenance. The gate's local acceptance statistics are internal admit/reject counts, not measured bounty-program acceptance.
+
+### 11.3 RevenuePipeline itself has no approval/evidence precondition
+
+The `RevenuePipeline.submit_report()` public method accepts only `finding_id`, `platform_id`, `program`, optional `evidence` and `api_key`. There is no approval token/record, reviewer identity, content digest, or authorization context in its method signature. The method creates a draft Report and immediately invokes `platform.submit()`.
+
+The mounted `POST /api/revenue/submit` route calls this method directly.
+
+The repository test `tests/test_revenue_pipeline.py::TestSubmitReport::test_submit_without_evidence` explicitly expects `submit_report()` to succeed with no evidence argument, using a mocked external platform. Therefore this is not merely an API route lacking an extra check: the lower-level submission service itself currently permits evidence-free submission.
+
+**Required fix:** make the shared submission service require a persisted approval bound to the exact finding, platform, program and report-content digest; require minimum report evidence and scope verification; reject calls without those values. All callers should use this service. Existing unit tests must be updated to assert rejection when approval or evidence is absent.
+
+### 11.4 API reachability confirmed
+
+The source in `api/main.py` includes:
+- `findings.router`;
+- `validation.router`;
+- `revenue.router`;
+- `auto_submit.router`.
+
+This confirms that the previously documented generic status-update, active validation, direct revenue submit, and auto-submit routes are wired into the main FastAPI application. The global middleware requires a valid user session for these protected API routes, but no independent per-program authorization or per-finding submission approval is enforced by that middleware.
+
+### 11.5 Additional regression requirements
+
+1. `/api/validation/validate` rejects a caller URL that does not exactly correspond to the endpoint and target records.
+2. `/api/validation/validate` blocks unknown/out-of-scope programs before the first HTTP request.
+3. `/api/validation/validate` cannot persist a confirmed Finding when zero Evidence records were captured.
+4. `/api/validation/batch` enforces program scope for every endpoint and uses the endpoint's actual target ID.
+5. `ReportGate.admit()` cannot alone authorize promotion; authorization/evidence invariants are checked separately at the persistence boundary.
+6. `RevenuePipeline.submit_report()` rejects a call with no persisted per-finding approval, regardless of caller.
+7. `RevenuePipeline.submit_report()` rejects missing/empty evidence and a report-content digest that differs from the approved digest.
+8. The revenue API, AutoSubmit API, scheduled tasks and event listeners all converge on the same submission service guard.
+9. Router tests prove all unauthenticated submissions are rejected and authenticated users still need the explicit approval action.
+
+## 12. Current risk ordering after five source passes
+
+**P0 — block before enabling further autonomous security work**
+1. Scope enforcement is unused in the inspected production callsites and itself fails open for UNKNOWN.
+2. `/api/validation/validate` accepts caller-controlled URLs and actively replays requests without verified scope.
+3. Mock-backed Security Cycle validation can persist confirmed Findings.
+4. The Findings API can directly set status to `confirmed`.
+5. `RevenuePipeline.submit_report()` permits submission without evidence or per-finding approval; its mounted API route calls it directly.
+
+**P1 — fix before treating findings as reliable**
+1. Recon fallback fabrication and cross-target cache binding.
+2. Attack-surface guessed ports/services presented as observations.
+3. Confidence-only `ValidationPromoter` and `ReportGate` persistence/admission.
+4. VerdictHandler can create a Finding from a confirmed verdict with an empty evidence-record list.
+5. AutoSubmit routes and callers need a single queue-only automation path and audited approval service.
+6. CATEYE context loss and SQLAlchemy Session sharing in parallel validation.
+
+No item in this list proves past misuse or past external submission. These are source-level reachable capabilities and missing guards verified on remote `main`; no live request was executed in this review.
