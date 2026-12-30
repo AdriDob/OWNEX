@@ -563,6 +563,16 @@ async def direct_work_workbank() -> dict[str, Any]:
     return get_workbank().to_dict()
 
 
+@router.get("/workbank/recommendations")
+async def direct_work_workbank_recommendations(limit: int = Query(10, ge=1, le=100)) -> dict[str, Any]:
+    """Select WorkBank work by payout relevance, not by headline reward size.
+
+    Separates deliverable task-level rewards from program maximums, shared
+    contest pools and items whose reward basis still needs manual review.
+    """
+    return get_workbank().selection_report(limit=limit)
+
+
 @router.get("/workbank/{item_id}")
 async def direct_work_workbank_item(item_id: str) -> dict[str, Any]:
     """Return the persisted task record for the monitor/detail view."""
@@ -582,9 +592,13 @@ async def direct_work_deliver_prepare(item_id: str) -> dict[str, Any]:
     """
     from core.opportunity.executors.assisted_mode import AssistedExecutor
 
-    item = get_workbank().get_item(item_id)
+    bank = get_workbank()
+    item = bank.get_item(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Work-bank item not found")
+    block_reason = bank.delivery_block_reason(item_id)
+    if block_reason:
+        raise HTTPException(status_code=409, detail=block_reason)
 
     executor = AssistedExecutor(base_executor=None)
     opportunity = {
@@ -630,7 +644,11 @@ async def direct_work_deliver_approve(item_id: str) -> dict[str, Any]:
     item = bank.get_item(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Work-bank item not found")
-    bank.mark_delivered(item_id)
+    block_reason = bank.delivery_block_reason(item_id)
+    if block_reason:
+        raise HTTPException(status_code=409, detail=block_reason)
+    if not bank.mark_delivered(item_id):
+        raise HTTPException(status_code=409, detail="No se pudo registrar la entrega: el item dejó de ser elegible.")
 
     # Espejo canónico: la aprobación humana (gate) → SUBMITTED en la cola única.
     try:
@@ -658,6 +676,9 @@ async def direct_work_auto_submit(item_id: str) -> dict[str, Any]:
     item = bank.get_item(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Work-bank item not found")
+    block_reason = bank.delivery_block_reason(item_id)
+    if block_reason:
+        raise HTTPException(status_code=409, detail=block_reason)
 
     # Check trust engine approval
     trust_engine = get_trust_engine()
