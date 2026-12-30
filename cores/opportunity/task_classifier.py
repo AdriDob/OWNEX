@@ -58,6 +58,10 @@ _CONTEST_PLATFORMS = {
     "codehawks",
 }
 
+# Paid AI-evaluation tasks are supported by the income engine, but still
+# require a human platform account and any platform assessments.
+_AI_EVALUATION_PLATFORMS = {"outlier", "mindrift", "remotasks"}
+
 # Out of scope per Income Engine rule: sponsorships, freelance contracts,
 # employment — not task-reward platforms.
 _OUT_OF_SCOPE_PLATFORMS = {
@@ -97,6 +101,8 @@ def classify(opp: Any) -> dict[str, Any]:
         kind = "audit_contest"
     elif platform in _PROGRAM_LISTING_PLATFORMS or category in ("bug_bounty", "security_research"):
         kind = "security_program"
+    elif platform in _AI_EVALUATION_PLATFORMS or category == "ai_evaluation":
+        kind = "ai_evaluation_task"
     elif platform in _TASK_REWARD_PLATFORMS or github_task:
         kind = "oss_issue_bounty"
     else:
@@ -106,7 +112,9 @@ def classify(opp: Any) -> dict[str, Any]:
         reward_basis = "not_task_reward"
     elif kind == "security_program":
         reward_basis = "program_max_payout"
-    elif kind in ("oss_issue_bounty", "audit_contest") and (reward or 0) > 0:
+    elif kind == "audit_contest" and (reward or 0) > 0:
+        reward_basis = "contest_prize_pool"
+    elif kind in ("oss_issue_bounty", "ai_evaluation_task") and (reward or 0) > 0:
         reward_basis = "task_amount"
     else:
         reward_basis = "unknown"
@@ -119,6 +127,7 @@ def classify(opp: Any) -> dict[str, Any]:
         "reward_class": {
             "oss_issue_bounty": "SPECIFIC_REWARD_TASK",
             "audit_contest": "CONTEST",
+            "ai_evaluation_task": "SPECIFIC_REWARD_TASK",
             "security_program": "PROGRAM_LISTING",
             "out_of_scope": "NOT_A_REWARD",
         }.get(kind, "UNKNOWN"),
@@ -147,6 +156,8 @@ def _queue_category(
     """Map classification onto the V3 queue categories (§3.3)."""
     if kind == "out_of_scope":
         return "INELIGIBLE"
+    if kind == "ai_evaluation_task" or platform in _AI_EVALUATION_PLATFORMS or adapter in _AI_EVALUATION_PLATFORMS:
+        return "HUMAN_ONBOARDING_REQUIRED"
     if platform in _ONBOARDING_GATED or adapter in _ONBOARDING_GATED or "invite_only" in blockers:
         return "HUMAN_ONBOARDING_REQUIRED"
     if kind == "security_program":
@@ -194,6 +205,9 @@ def _autonomy_score(
     elif kind == "security_program":
         score += 0.10  # recon possible, but needs live-target testing + account
         blockers.extend(["live_target_testing", "platform_account_required"])
+    elif kind == "ai_evaluation_task":
+        score += 0.10  # platform assessment/account work remains human-owned
+        blockers.extend(["platform_account_required", "task_assessment_required"])
     elif kind == "unknown":
         score += 0.05
         blockers.append("unclassified_source")
@@ -256,6 +270,14 @@ def build_plan(opp: Any, meta: dict[str, Any] | None = None) -> dict[str, Any]:
             {"step": "human_validation", "owner": "human", "detail": "Review findings for duplicates/quality before submission"},
             {"step": "submit", "owner": "human", "detail": "Submit on contest platform via user's account"},
             {"step": "track", "owner": "ownex", "detail": "Contest judging → payout; PaymentTrail to PAID_VERIFIED"},
+        ]
+    elif kind == "ai_evaluation_task":
+        steps = [
+            {"step": "verify_task_terms", "owner": "ownex", "detail": "Check task reward, eligibility, assessment requirements and payout terms"},
+            {"step": "prepare_task_context", "owner": "ownex", "detail": "Prepare reference material and a quality checklist within the platform rules"},
+            {"step": "human_platform_assessment", "owner": "human", "detail": "Complete any required platform assessment and task actions using the user's own account"},
+            {"step": "human_submit", "owner": "human", "detail": "Submit completed work through the user's authorized platform session"},
+            {"step": "track_payout", "owner": "ownex", "detail": "Record acceptance separately from payment and require external payout evidence"},
         ]
     elif kind == "security_program":
         steps = [

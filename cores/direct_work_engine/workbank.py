@@ -147,7 +147,7 @@ class WorkItem:
     country: str | None = None
     remote: bool | None = None
     source_ref: str | None = None
-    status: str = "preparing"  # preparing | ready_to_apply | ready_to_deliver | needs_access | delivered
+    status: str = "preparing"  # preparing | ready_to_apply | ready_to_deliver | needs_access | research_required | delivered
     access_status: str = "public"
     access_requirement: str = ""
     deliverables: list[str] = field(default_factory=list)
@@ -157,9 +157,213 @@ class WorkItem:
     url: str = ""
     payout_method: str = ""
     payout_method_rationale: str = ""
+    # Evidence and classifier output used by the first-payout selector.
+    # Advertised program ceilings and shared contest pools are never treated
+    # as per-task rewards.
+    reward_basis: str = "unknown"  # task_amount | program_max_payout | contest_prize_pool | not_task_reward | unknown
+    reward_class: str = "UNKNOWN"
+    autonomy_score: float | None = None
+    autonomy_blockers: list[str] = field(default_factory=list)
+    queue_category: str = "UNKNOWN"
+    eligibility_reasons: list[str] = field(default_factory=list)
+    estimated_time_hours: float | None = None
+    payment_proven: bool = False
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        data = asdict(self)
+        basis = _work_item_reward_basis(self)
+        data["reward_basis"] = basis
+        selectable = (
+            basis == "task_amount"
+            and self.status == "ready_to_deliver"
+            and self.ready_to_deliver
+            and self.eligibility_status == "FULLY_ELIGIBLE"
+        )
+        data["selectable_for_delivery"] = selectable
+        data["selection_status"] = self.status
+        if basis in {"program_max_payout", "contest_prize_pool"} and self.status not in {"delivered", "expired", "blocked"}:
+            data["status"] = "research_required"
+            data["selection_status"] = "research_required"
+            data["ready_to_deliver"] = False
+        elif basis == "task_amount" and self.eligibility_status == "INELIGIBLE" and self.status not in {"delivered", "expired", "blocked"}:
+            data["status"] = "blocked"
+            data["selection_status"] = "blocked"
+            data["ready_to_deliver"] = False
+        elif basis == "task_amount" and self.eligibility_status != "FULLY_ELIGIBLE" and self.status == "ready_to_deliver":
+            data["status"] = "needs_access"
+            data["selection_status"] = "needs_access"
+            data["ready_to_deliver"] = False
+        return data
+
+
+
+_SECURITY_PROGRAM_PLATFORMS = frozenset({
+    "hackerone", "bugcrowd", "intigriti", "yeswehack", "synack",
+    "immunefi", "hackenproof",
+})
+_SECURITY_PROGRAM_CATEGORIES = frozenset({"bug_bounty", "security_research"})
+_CONTEST_PLATFORMS = frozenset({"cantina", "sherlock", "code4rena", "codehawks"})
+_CONTEST_CATEGORIES = frozenset({"competitions", "challenge"})
+
+
+def _infer_reward_basis(
+    *,
+    platform: str,
+    category: str,
+    kind: str,
+    compensation_type: str,
+    explicit: str | None = None,
+) -> str:
+    """Conservative reward shape inference for legacy WorkBank records."""
+    allowed = {"task_amount", "program_max_payout", "contest_prize_pool", "not_task_reward", "unknown"}
+    if explicit in allowed and explicit != "unknown":
+        return explicit
+    platform_key = str(platform or "").lower()
+    category_key = str(category or "").lower()
+    kind_key = str(kind or "").lower()
+    comp_key = str(compensation_type or "UNKNOWN").upper()
+    # Contest semantics win over a generic bug_bounty category on contest platforms.
+    if platform_key in _CONTEST_PLATFORMS or category_key in _CONTEST_CATEGORIES or kind_key == "competition":
+        return "contest_prize_pool"
+    if platform_key in _SECURITY_PROGRAM_PLATFORMS or category_key in _SECURITY_PROGRAM_CATEGORIES:
+        return "program_max_payout"
+    if kind_key in {"bounty", "task"} and comp_key in {"BOUNTY_REWARD", "TASK_REWARD"}:
+        return "task_amount"
+    # Older WorkBank items may have an explicit bounty kind but UNKNOWN
+    # compensation. Preserve task semantics only outside program/contest lanes.
+    if kind_key in {"bounty", "task"}:
+        return "task_amount"
+    return "unknown"
+
+
+def _work_item_reward_basis(item: WorkItem) -> str:
+    return _infer_reward_basis(
+        platform=item.platform,
+        category=item.category,
+        kind=item.kind,
+        compensation_type=item.compensation_type,
+        explicit=item.reward_basis,
+    )
+
+
+def _opportunity_selection_key(opp: Opportunity) -> tuple:
+    """Sort candidates by a concrete, reachable task reward before headline maxima."""
+    metadata = getattr(opp, "metadata", None) or {}
+    task_meta = metadata.get("task_classification", {}) if isinstance(metadata, dict) else {}
+    task_meta = task_meta if isinstance(task_meta, dict) else {}
+    platform = str(getattr(getattr(opp, "platform", ""), "value", getattr(opp, "platform", "")))
+    category = str(getattr(getattr(opp, "category", ""), "value", getattr(opp, "category", "")))
+    kind = str(getattr(getattr(opp, "kind", ""), "value", getattr(opp, "kind", "")))
+    compensation = str(getattr(getattr(opp, "compensation_type", ""), "value", getattr(opp, "compensation_type", "UNKNOWN")))
+    basis = _infer_reward_basis(
+        platform=platform,
+        category=category,
+        kind=kind,
+        compensation_type=compensation,
+        explicit=task_meta.get("reward_basis"),
+    )
+    basis_priority = {
+        "task_amount": 0,
+        "unknown": 1,
+        "program_max_payout": 2,
+        "contest_prize_pool": 3,
+        "not_task_reward": 4,
+    }.get(basis, 1)
+    effort = float(getattr(opp, "estimated_time_hours", 0) or 0)
+    payment = float(getattr(opp, "payment", 0) or 0)
+    reward_per_hour = payment / effort if effort > 0 and basis == "task_amount" else -1.0
+    eligibility = str(getattr(getattr(opp, "eligibility_status", ""), "value", getattr(opp, "eligibility_status", "")))
+    eligibility_priority = {
+        "FULLY_ELIGIBLE": 0,
+        "CONDITIONAL": 1,
+        "UNKNOWN": 2,
+        "INELIGIBLE": 3,
+    }.get(eligibility, 2)
+    proven = bool(getattr(opp, "payment_proven", False))
+    has_direct_source = bool(getattr(opp, "url", "") and getattr(opp, "source_ref", ""))
+    return (basis_priority, eligibility_priority, not proven, not has_direct_source, -reward_per_hour, -payment)
+
+
+def _selection_sort_key(item: WorkItem) -> tuple:
+    """Factual tie-breaks for task-level items; never rank a program ceiling."""
+    effort = item.estimated_time_hours if item.estimated_time_hours and item.estimated_time_hours > 0 else None
+    reward_per_hour = (item.reward / effort) if effort else -1.0
+    has_source = bool(item.url and item.source_ref)
+    return (
+        bool(item.ready_to_deliver),
+        item.eligibility_status == "FULLY_ELIGIBLE",
+        bool(item.payment_proven),
+        has_source,
+        bool(item.payout_method),
+        item.barrier_score,
+        reward_per_hour,
+        item.reward,
+    )
+
+
+def _overview_sort_key(item: WorkItem) -> tuple:
+    """Safe all-items overview: task-level work first, not advertised ceilings."""
+    basis_order = {
+        "task_amount": 0,
+        "unknown": 1,
+        "program_max_payout": 2,
+        "contest_prize_pool": 3,
+        "not_task_reward": 4,
+    }
+    status_order = {
+        "ready_to_deliver": 0,
+        "needs_access": 1,
+        "research_required": 2,
+        "ready_to_apply": 3,
+    }
+    return (
+        basis_order.get(_work_item_reward_basis(item), 1),
+        status_order.get(item.status, 4),
+        not item.payment_proven,
+        -item.barrier_score,
+        -item.reward,
+    )
+
+
+def _selection_entry(item: WorkItem) -> dict:
+    basis = _work_item_reward_basis(item)
+    is_task_amount = basis == "task_amount"
+    verified_marker = item.payment_proven or any(
+        entry.startswith("reward_verified:") for entry in item.deliverables
+    )
+    reasons: list[str] = []
+    if item.ready_to_deliver and item.status == "ready_to_deliver" and is_task_amount and item.eligibility_status == "FULLY_ELIGIBLE":
+        reasons.append("WorkBank status is ready_to_deliver and Argentina eligibility/payout evidence is resolved")
+    elif is_task_amount and item.eligibility_status != "FULLY_ELIGIBLE":
+        reasons.append(item.access_requirement or "Argentina eligibility and payout route need human verification")
+    elif item.status == "needs_access" and is_task_amount:
+        reasons.append(item.access_requirement or "platform access needs a human step")
+    if is_task_amount:
+        reasons.append("reward is classified as a per-task amount, not a program ceiling")
+    elif basis == "program_max_payout":
+        reasons.append("published amount is a program maximum; it is not an individual task reward")
+    elif basis == "contest_prize_pool":
+        reasons.append("published amount is a shared contest prize pool; individual payout is unknown")
+    else:
+        reasons.append("reward basis is unknown and needs manual verification")
+    if verified_marker:
+        reasons.append("reward amount is source-verified; this is not evidence of funds received")
+    elif item.reward > 0 and is_task_amount:
+        reasons.append("advertised task reward is not a collected payment")
+    if item.eligibility_status != "FULLY_ELIGIBLE":
+        reasons.append("Argentina eligibility and the payout route still require confirmation")
+    if not item.estimated_time_hours:
+        reasons.append("effort estimate is missing")
+    return {
+        **item.to_dict(),
+        "reward_basis": basis,
+        "individual_task_reward": item.reward if is_task_amount else None,
+        "reward_terms_status": "source_verified" if verified_marker else ("advertised" if item.reward > 0 else "unknown"),
+        "reward_per_hour": round(item.reward / item.estimated_time_hours, 2)
+        if is_task_amount and item.estimated_time_hours and item.estimated_time_hours > 0
+        else None,
+        "selection_reasons": reasons,
+    }
 
 
 def _default_store_path() -> Path:
@@ -245,12 +449,25 @@ class WorkBank:
             floor_rejected = {opp.id: [f"below_success_floor_{int(success_floor * 100)}%"] for opp in opportunities if opp.id not in passed_ids}
             opportunities = kept
         for opp in opportunities:
+            eligibility_status = str(
+                getattr(getattr(opp, "eligibility_status", ""), "value", getattr(opp, "eligibility_status", ""))
+                or "UNKNOWN"
+            )
+            if eligibility_status == "INELIGIBLE":
+                rejected[opp.id] = ["ineligible_for_argentina_or_payout"]
+                continue
             # El modelo tolera category como string (router serializa enums);
             # normalizar antes de comparar (fix contrato roto, E2E 2026-08-25).
             opp_category = getattr(opp.category, "value", opp.category)
             employment_type = getattr(opp.employment_type, "value", opp.employment_type)
             derived_kind = opp.derive_kind() if hasattr(opp, "derive_kind") else OpportunityKind.OTHER
             kind_value = getattr(derived_kind, "value", derived_kind)
+            metadata = getattr(opp, "metadata", None) or {}
+            task_meta = metadata.get("task_classification", {}) if isinstance(metadata, dict) else {}
+            task_meta = task_meta if isinstance(task_meta, dict) else {}
+            if task_meta.get("kind") == "out_of_scope" or task_meta.get("reward_basis") == "not_task_reward" or task_meta.get("queue_category") == "INELIGIBLE":
+                rejected[opp.id] = ["out_of_scope_reward_shape"]
+                continue
             if str(opp_category) in excluded_categories:
                 rejected[opp.id] = ["excluded_category"]
                 continue
@@ -278,7 +495,10 @@ class WorkBank:
             if score.total >= _MIN_BARRIER_SCORE:
                 eligible.append((opp, score.total))
 
-        eligible.sort(key=lambda pair: pair[0].payment, reverse=True)
+        # Choose concrete per-task rewards before program ceilings and shared
+        # contest pools. The latter stay in the bank as research leads but must
+        # never consume the first-payout delivery slots by headline amount.
+        eligible.sort(key=lambda pair: _opportunity_selection_key(pair[0]))
         selected = eligible[:target]
 
         new_count = 0
@@ -316,6 +536,15 @@ class WorkBank:
             opp_meta = getattr(opp, "metadata", None) or {}
             comp_type = getattr(opp, "compensation_type", "UNKNOWN")
             elig = getattr(opp, "eligibility_status", "UNKNOWN")
+            task_meta = opp_meta.get("task_classification") if isinstance(opp_meta, dict) else {}
+            task_meta = task_meta if isinstance(task_meta, dict) else {}
+            reward_basis = _infer_reward_basis(
+                platform=platform_key,
+                category=str(opp_category),
+                kind=kind,
+                compensation_type=str(getattr(comp_type, "value", comp_type)),
+                explicit=task_meta.get("reward_basis"),
+            )
 
             item = WorkItem(
                 id=opp.id,
@@ -342,13 +571,38 @@ class WorkBank:
                 url=opp.url or "",
                 payout_method=payout_method,
                 payout_method_rationale=payout_method_rationale,
+                reward_basis=reward_basis,
+                reward_class=str(task_meta.get("reward_class") or "UNKNOWN"),
+                autonomy_score=(float(task_meta["autonomy_score"]) if task_meta.get("autonomy_score") is not None else None),
+                autonomy_blockers=list(task_meta.get("autonomy_blockers") or []),
+                queue_category=str(task_meta.get("queue_category") or "UNKNOWN"),
+                eligibility_reasons=list(opp_meta.get("eligibility_reasons") or []),
+                estimated_time_hours=(float(opp.estimated_time_hours) if getattr(opp, "estimated_time_hours", 0) > 0 else None),
+                payment_proven=bool(getattr(opp, "payment_proven", False)),
             )
 
             if kind == "job":
                 # Employment: application flow, NOT deliverable submission.
                 # ready_to_deliver stays False — jobs never enter bounty delivery.
                 item.status = "ready_to_apply"
-            elif access_status == "public" and item.deliverables:
+            elif item.reward_basis in {"program_max_payout", "contest_prize_pool"}:
+                # A program ceiling or shared contest pool is a research lead,
+                # not an individual paid task. Never expose it as deliverable.
+                item.status = "research_required"
+                item.ready_to_deliver = False
+                item.access_requirement = (
+                    "El monto es el máximo publicado del programa; identificar un target in-scope y validar una vulnerabilidad concreta antes de preparar una entrega."
+                    if item.reward_basis == "program_max_payout"
+                    else "El monto es un pool compartido; validar reglas, elegibilidad y premio individual antes de dedicar esfuerzo."
+                )
+            elif item.reward_basis == "task_amount" and item.eligibility_status != "FULLY_ELIGIBLE":
+                item.status = "needs_access"
+                item.ready_to_deliver = False
+                item.access_requirement = (
+                    "Verificar elegibilidad para Argentina y una vía de payout compatible con evidencia de la plataforma antes de preparar una entrega. "
+                    + ("; ".join(item.eligibility_reasons) if item.eligibility_reasons else "La fuente no confirmó elegibilidad y payout.")
+                )
+            elif access_status == "public" and item.deliverables and item.reward_basis == "task_amount":
                 item.status = "ready_to_deliver"
                 item.ready_to_deliver = True
             else:
@@ -360,10 +614,11 @@ class WorkBank:
 
         self._save()
 
-        # Publicar evento de inicio de pipeline para nuevos items listos para entregar
+        # Publish only canonical ready items; legacy flags are not evidence.
         bus = get_agent_bus()
-        for item in self._items.values():
-            if item.ready_to_deliver and item.id not in self._published_pipeline_ids:
+        ready_items = self.best_ready(limit=len(self._items))
+        for item in ready_items:
+            if item.id not in self._published_pipeline_ids:
                 self._published_pipeline_ids.add(item.id)
                 event = AgentEvent(
                     event_type=EventType.PIPELINE_START,
@@ -383,23 +638,22 @@ class WorkBank:
         try:
             from core.execution_queue.mirror import mirror_workbank_prepared
 
-            for item in self._items.values():
-                if item.ready_to_deliver:
-                    mirror_workbank_prepared(
-                        item.id,
-                        {
-                            "source": "workbank",
-                            "platform": str(item.platform),
-                            "reward": item.reward,
-                            "title": item.title,
-                        },
-                    )
+            for item in ready_items:
+                mirror_workbank_prepared(
+                    item.id,
+                    {
+                        "source": "workbank",
+                        "platform": str(item.platform),
+                        "reward": item.reward,
+                        "title": item.title,
+                    },
+                )
         except Exception:  # pragma: no cover — espejo defensivo
             pass
 
-        # Paquetes de ejecución (V6.1): todo ítem ready_to_deliver obtiene un
-        # ExecutionPackage persistido e idempotente. Best-effort: un fallo del
-        # empaquetado jamás rompe el ciclo del banco.
+        # Paquetes de ejecución (V6.1): solo los ítems de best_ready() obtienen
+        # un ExecutionPackage persistido e idempotente. Best-effort: un fallo
+        # del empaquetado jamás rompe el ciclo del banco.
         packages_summary: dict = {}
         try:
             from cores.direct_work_engine.execution_package import build_all_ready
@@ -421,8 +675,89 @@ class WorkBank:
 
     # ── Queries ──
     def best_ready(self, limit: int = 1000) -> list[WorkItem]:
-        """The best delivery-ready jobs by reward (default: monthly goal)."""
+        """Best per-task rewards genuinely ready for assisted delivery."""
         return self._rank_ready(limit)
+
+    def selection_report(self, limit: int = 10) -> dict:
+        """Group WorkBank items by the next economically honest action.
+
+        Task-level rewards can enter delivery/unblock queues. Security-program
+        maxima and shared contest pools are exposed as research leads only; their
+        headline amounts are never represented as individual task compensation.
+        """
+        limit = max(1, min(int(limit), 100))
+        ready: list[WorkItem] = []
+        unblock: list[WorkItem] = []
+        programs: list[WorkItem] = []
+        contests: list[WorkItem] = []
+        review: list[WorkItem] = []
+        for item in self._items.values():
+            if (
+                item.kind == "job"
+                or item.status in {"expired", "blocked", "delivered"}
+                or item.eligibility_status == "INELIGIBLE"
+            ):
+                continue
+            basis = _work_item_reward_basis(item)
+            if basis == "not_task_reward":
+                continue
+            if basis == "program_max_payout":
+                programs.append(item)
+            elif basis == "contest_prize_pool":
+                contests.append(item)
+            elif basis == "task_amount":
+                if item.ready_to_deliver and item.status == "ready_to_deliver" and item.eligibility_status == "FULLY_ELIGIBLE":
+                    ready.append(item)
+                elif item.status == "needs_access" or (item.status == "ready_to_deliver" and item.eligibility_status != "FULLY_ELIGIBLE"):
+                    unblock.append(item)
+                elif item.status not in {"expired", "blocked", "delivered"}:
+                    review.append(item)
+            elif item.status not in {"expired", "blocked", "delivered"}:
+                review.append(item)
+
+        ready.sort(key=_selection_sort_key, reverse=True)
+        unblock.sort(key=_selection_sort_key, reverse=True)
+        programs.sort(key=lambda item: (item.barrier_score, bool(item.url), bool(item.source)), reverse=True)
+        contests.sort(key=lambda item: (item.barrier_score, bool(item.url), bool(item.source)), reverse=True)
+        review.sort(key=lambda item: (item.barrier_score, bool(item.url), bool(item.source)), reverse=True)
+
+        next_action = (
+            {"type": "prepare_delivery", "item_id": ready[0].id, "title": ready[0].title}
+            if ready
+            else (
+                {"type": "resolve_access", "item_id": unblock[0].id, "title": unblock[0].title}
+                if unblock
+                else (
+                    {"type": "research_program_target", "item_id": programs[0].id, "title": programs[0].title}
+                    if programs
+                    else (
+                        {"type": "review_contest_rules", "item_id": contests[0].id, "title": contests[0].title}
+                        if contests
+                        else {"type": "review_reward_basis"}
+                    )
+                )
+            )
+        )
+        return {
+            "generated_at": datetime.now(UTC).isoformat(),
+            "counts": {
+                "ready_for_delivery": len(ready),
+                "needs_access_task_reward": len(unblock),
+                "security_program_leads": len(programs),
+                "contest_prize_pools": len(contests),
+                "reward_basis_review": len(review),
+            },
+            "next_action": next_action,
+            "ready_for_delivery": [_selection_entry(item) for item in ready[:limit]],
+            "needs_access_task_reward": [_selection_entry(item) for item in unblock[:limit]],
+            "security_program_leads": [_selection_entry(item) for item in programs[:limit]],
+            "contest_prize_pools": [_selection_entry(item) for item in contests[:limit]],
+            "reward_basis_review": [_selection_entry(item) for item in review[:limit]],
+            "policy_note": (
+                "Prioridad basada en estado, evidencia y bloqueo. Solo task_amount es una recompensa individual; "
+                "program_max_payout y contest_prize_pool no son ingreso esperado ni pago confirmado."
+            ),
+        }
 
     def best_weekly(self, limit: int | None = None) -> list[WorkItem]:
         """Best 100 delivery-ready jobs for the weekly submission."""
@@ -454,7 +789,7 @@ class WorkBank:
 
     def mark_delivered(self, item_id: str) -> bool:
         item = self._items.get(item_id)
-        if not item:
+        if not item or self.delivery_block_reason(item_id):
             return False
         item.status = "delivered"
         item.ready_to_deliver = False
@@ -464,9 +799,37 @@ class WorkBank:
     def get_item(self, item_id: str) -> WorkItem | None:
         return self._items.get(item_id)
 
+    def delivery_block_reason(self, item_id: str) -> str | None:
+        """Explain why an item cannot enter a delivery/submit flow."""
+        item = self.get_item(item_id)
+        if item is None:
+            return "Work-bank item not found"
+        basis = _work_item_reward_basis(item)
+        if basis == "program_max_payout":
+            return "El importe es el máximo publicado de un programa, no una recompensa individual. Investigar un target y demostrar impacto antes de preparar una entrega."
+        if basis == "contest_prize_pool":
+            return "El importe es un pool compartido del concurso, no un pago individual. Revisar reglas y premio individual antes de preparar una entrega."
+        if basis != "task_amount":
+            return "El tipo de recompensa todavía no está verificado como pago por tarea individual."
+        if item.eligibility_status == "INELIGIBLE":
+            return "La evidencia de la plataforma marca esta oportunidad como INELIGIBLE para Argentina o su vía de payout."
+        if item.eligibility_status != "FULLY_ELIGIBLE":
+            return "La elegibilidad para Argentina y el payout compatible no están verificados por evidencia de la plataforma."
+        if item.status != "ready_to_deliver" or not item.ready_to_deliver:
+            return "La tarea todavía no pasó todos los controles de WorkBank para entrega."
+        return None
+
     def _rank_ready(self, limit: int) -> list[WorkItem]:
-        ready = [i for i in self._items.values() if i.ready_to_deliver]
-        ready.sort(key=lambda i: i.reward, reverse=True)
+        # Legacy records are classified on read, so old security-program
+        # ceilings cannot outrank a concrete task-level reward.
+        ready = [
+            i for i in self._items.values()
+            if i.ready_to_deliver
+            and i.status == "ready_to_deliver"
+            and i.eligibility_status == "FULLY_ELIGIBLE"
+            and _work_item_reward_basis(i) == "task_amount"
+        ]
+        ready.sort(key=_selection_sort_key, reverse=True)
         return ready[:limit]
 
     # ── Internals ──
@@ -491,8 +854,15 @@ class WorkBank:
         rejected: dict[str, list[str]] | None = None,
         success_floor_rejected: dict[str, list[str]] | None = None,
     ) -> dict:
-        ready = [i for i in self._items.values() if i.ready_to_deliver]
+        ready = [
+            i for i in self._items.values()
+            if i.ready_to_deliver
+            and i.status == "ready_to_deliver"
+            and i.eligibility_status == "FULLY_ELIGIBLE"
+            and _work_item_reward_basis(i) == "task_amount"
+        ]
         needs_access = [i for i in self._items.values() if i.status == "needs_access"]
+        research_required = [i for i in self._items.values() if i.status == "research_required"]
         delivered = [i for i in self._items.values() if i.status == "delivered"]
         rejected = rejected or {}
         success_floor_rejected = success_floor_rejected or {}
@@ -505,6 +875,7 @@ class WorkBank:
             "total_in_bank": len(self._items),
             "ready_to_deliver": len(ready),
             "needs_access": len(needs_access),
+            "research_required": len(research_required),
             "delivered": len(delivered),
             "rejected": rejected,
             "rejected_reasons": sorted(
@@ -519,7 +890,7 @@ class WorkBank:
             "store_path": str(self._store_path),
             "persistence_error": self.last_error,
             **self._summary(),
-            "items": [i.to_dict() for i in sorted(self._items.values(), key=lambda i: i.reward, reverse=True)],
+            "items": [i.to_dict() for i in sorted(self._items.values(), key=_overview_sort_key)],
         }
 
     def _load(self) -> None:
@@ -554,6 +925,14 @@ class WorkBank:
                     "url",
                     "payout_method",
                     "payout_method_rationale",
+                    "reward_basis",
+                    "reward_class",
+                    "autonomy_score",
+                    "autonomy_blockers",
+                    "queue_category",
+                    "eligibility_reasons",
+                    "estimated_time_hours",
+                    "payment_proven",
                 }
                 for raw in data.get("items", []):
                     filtered = {k: v for k, v in raw.items() if k in valid_fields}

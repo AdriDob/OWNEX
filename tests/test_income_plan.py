@@ -21,6 +21,9 @@ def _ready_item(item_id: str = "wb-1", reward: float = 80.0) -> WorkItem:
         reward=reward,
         barrier_score=85.0,
         employment_type="bounty",
+        kind="bounty",
+        compensation_type="BOUNTY_REWARD",
+        eligibility_status="FULLY_ELIGIBLE",
         status="ready_to_deliver",
         ready_to_deliver=True,
     )

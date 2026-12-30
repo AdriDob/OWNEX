@@ -394,7 +394,25 @@ def build_execution_package(
     item: Any,
     store: ExecutionPackageStore | None = None,
 ) -> dict[str, Any]:
-    """Genera (o refresca) el paquete de ejecución de un WorkItem."""
+    """Genera (o refresca) un paquete, aplicando el gate si es WorkBank item."""
+    # LiveOpportunity research packages may intentionally carry UNKNOWN data.
+    # Canonical WorkBank items, however, must pass the same delivery gate as the
+    # API and selector before a persisted execution package can be created.
+    if all(hasattr(item, name) for name in ("eligibility_status", "ready_to_deliver", "status", "kind")):
+        from cores.direct_work_engine.workbank import _work_item_reward_basis
+
+        basis = _work_item_reward_basis(item)
+        eligibility = str(getattr(item.eligibility_status, "value", item.eligibility_status) or "UNKNOWN")
+        if (
+            basis != "task_amount"
+            or eligibility != "FULLY_ELIGIBLE"
+            or item.status != "ready_to_deliver"
+            or not item.ready_to_deliver
+        ):
+            raise ValueError(
+                "WorkBank item is not eligible for execution packaging: "
+                f"reward_basis={basis}, eligibility={eligibility}, status={item.status}"
+            )
     package = build_package(item)
     (store or get_package_store()).upsert(package)
     return package
@@ -435,9 +453,10 @@ def build_all_ready(
     built: list[str] = []
     refreshed: list[str] = []
     errors: list[str] = []
-    for item in bank._items.values():  # noqa: SLF001 — mismo paquete, acceso interno
-        if not item.ready_to_deliver:
-            continue
+    # Use the canonical WorkBank gate: task-level reward + ready status +
+    # source-verified Argentina/payout eligibility. Legacy ready flags alone
+    # must not create execution packages.
+    for item in bank.best_ready(limit=len(bank._items)):
         try:
             package = build_package(item)
             before = pkg_store.get(item.id)

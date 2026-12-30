@@ -130,6 +130,8 @@ class TestSyncReadyToApply:
             barrier_score=90.0,
             employment_type="bounty",
             kind="bounty",
+            compensation_type="BOUNTY_REWARD",
+            eligibility_status="FULLY_ELIGIBLE",
             status="ready_to_deliver",
             ready_to_deliver=True,
         )

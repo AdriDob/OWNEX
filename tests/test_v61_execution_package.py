@@ -31,6 +31,10 @@ def _item(**over) -> WorkItem:
         reward=100.0,
         barrier_score=80.0,
         employment_type="bounty",
+        eligibility_status="FULLY_ELIGIBLE",
+        kind="bounty",
+        compensation_type="BOUNTY_REWARD",
+        status="ready_to_deliver",
         access_status="public",
         access_requirement="",
         deliverables=["submission_draft: x", "reward_verified: USD 100.00"],
@@ -42,6 +46,15 @@ def _item(**over) -> WorkItem:
 
 
 # ── Generación y honestidad UNKNOWN ─────────────────────────────
+
+
+def test_execution_package_refuses_unverified_workbank_item(tmp_path) -> None:
+    store = ExecutionPackageStore(tmp_path / "pkg.json")
+
+    with pytest.raises(ValueError, match="not eligible for execution packaging"):
+        build_execution_package(_item(eligibility_status="UNKNOWN"), store=store)
+
+    assert store.get("wb-test-1") is None
 
 
 def test_package_contains_validation_plan_and_checklist() -> None:

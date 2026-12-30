@@ -609,7 +609,24 @@ export interface WorkBankItem {
   country?: string | null
   remote?: boolean | null
   source_ref?: string | null
+  reward_basis?: WorkBankRewardBasis
+  reward_class?: string
+  autonomy_score?: number | null
+  autonomy_blockers?: string[]
+  queue_category?: string
+  eligibility_reasons?: string[]
+  estimated_time_hours?: number | null
+  payment_proven?: boolean
+  selection_status?: string
+  selectable_for_delivery?: boolean
 }
+
+export type WorkBankRewardBasis =
+  | 'task_amount'
+  | 'program_max_payout'
+  | 'contest_prize_pool'
+  | 'not_task_reward'
+  | 'unknown'
 
 export interface DiscoveredSourceCandidate {
   id: string
@@ -651,6 +668,7 @@ export interface WorkBankState {
   total_in_bank: number
   ready_to_deliver: number
   needs_access: number
+  research_required?: number
   delivered: number
   targets: {
     daily: WorkBankTarget
@@ -685,6 +703,43 @@ export interface DailyBrief {
 
 export async function fetchDirectWorkWorkBank(): Promise<WorkBankState> {
   return api.get<WorkBankState>('/direct-work/workbank')
+}
+
+export interface WorkBankSelectionItem extends WorkBankItem {
+  reward_basis: WorkBankRewardBasis
+  individual_task_reward: number | null
+  reward_terms_status: 'source_verified' | 'advertised' | 'unknown'
+  reward_per_hour: number | null
+  selection_reasons: string[]
+}
+
+export type WorkBankNextActionType =
+  | 'prepare_delivery'
+  | 'resolve_access'
+  | 'research_program_target'
+  | 'review_contest_rules'
+  | 'review_reward_basis'
+
+export interface WorkBankSelectionReport {
+  generated_at: string
+  counts: {
+    ready_for_delivery: number
+    needs_access_task_reward: number
+    security_program_leads: number
+    contest_prize_pools: number
+    reward_basis_review: number
+  }
+  next_action: { type: WorkBankNextActionType; item_id?: string; title?: string }
+  ready_for_delivery: WorkBankSelectionItem[]
+  needs_access_task_reward: WorkBankSelectionItem[]
+  security_program_leads: WorkBankSelectionItem[]
+  contest_prize_pools: WorkBankSelectionItem[]
+  reward_basis_review: WorkBankSelectionItem[]
+  policy_note: string
+}
+
+export async function fetchWorkBankRecommendations(limit: number = 10): Promise<WorkBankSelectionReport> {
+  return api.get<WorkBankSelectionReport>(`/direct-work/workbank/recommendations?limit=${limit}`)
 }
 
 export async function fetchWorkBankItem(itemId: string): Promise<WorkBankItem> {

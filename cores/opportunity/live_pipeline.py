@@ -778,7 +778,12 @@ def autonomous_task_queue(
             entry["economics"] = econ
         if include_plans:
             entry["plan"] = build_plan(opp, meta)
-        reward_ev = meta["autonomy_score"] * max(float(opp.reward or 0.0), 0.0)
+        # Only a per-task amount is a usable reward input for ranking.
+        # Security-program ceilings are excluded above; contest pools remain
+        # visible with EV_UNKNOWN and must not outrank concrete task rewards.
+        ranking_reward = max(float(opp.reward or 0.0), 0.0) if meta.get("reward_basis") == "task_amount" else 0.0
+        entry["ranking_reward_usd"] = ranking_reward if meta.get("reward_basis") == "task_amount" else None
+        reward_ev = meta["autonomy_score"] * ranking_reward
         entry["rank_score"] = round(
             reward_ev * _ELIGIBILITY_SORT_FACTOR.get(elig["status"], 0.7) * comp_mult,
             4,
@@ -829,6 +834,9 @@ _PLATFORM_MAP = {
     "yeswehack": "yeswehack",
     "synack": "synack",
     "immunefi": "immunefi",
+    "outlier": "outlier",
+    "mindrift": "mindrift",
+    "remotasks": "remotasks",
 }
 
 _CATEGORY_MAP = {
@@ -836,16 +844,34 @@ _CATEGORY_MAP = {
     "bounty": "dev_bounty",
     "oss_bounties": "oss_bounties",
     "open_source": "open_source",
+    "ai_evaluation": "ai_evaluation",
+    "data_annotation": "data_annotation",
+    "synthetic_data": "synthetic_data",
+    "ai_engineering": "ai_engineering",
+    "ml_engineering": "ml_engineering",
+    "llm_engineering": "llm_engineering",
+    "prompt_engineering": "prompt_engineering",
+    "data_engineering": "data_engineering",
+    "api_development": "api_development",
+    "sdk_development": "sdk_development",
+    "devops": "devops",
+    "cloud": "cloud",
+    "infrastructure": "infrastructure",
+    "qa_automation": "qa_automation",
+    "browser_automation": "browser_automation",
     "bug_bounty": "bug_bounty",
     "security": "security_research",
     "security_research": "security_research",
-    "challenge": "challenge",
-    "web3": "web3",
-    "data": "data_science",
+    "challenge": "competitions",
+    "competitions": "competitions",
+    "web3": "blockchain_development",
+    "data": "data_engineering",
 }
 
 _EMPLOYMENT_MAP = {
     "bounty": "bounty",
+    "microtask": "microtask",
+    "task": "microtask",
     "contract": "contract",
     "freelance": "freelance",
     "prize": "prize",
@@ -896,9 +922,20 @@ def to_dwe_opportunity(opp: LiveOpportunity):
         ExperienceLevel,
         Opportunity,
         OpportunityCategory,
+        OpportunityKind,
         PaymentMethod,
         WorkPlatform,
     )
+    from cores.opportunity.task_classifier import classify
+
+    task_meta = classify(opp)
+    task_kind = str(task_meta.get("kind") or "unknown")
+    opportunity_kind = {
+        "oss_issue_bounty": OpportunityKind.BOUNTY,
+        "security_program": OpportunityKind.BOUNTY,
+        "audit_contest": OpportunityKind.COMPETITION,
+        "ai_evaluation_task": OpportunityKind.TASK,
+    }.get(task_kind, OpportunityKind.OTHER)
 
     platform_key = _PLATFORM_MAP.get(opp.platform, "other")
     try:
@@ -925,7 +962,12 @@ def to_dwe_opportunity(opp: LiveOpportunity):
     if cat_key in _BOUNTY_LIKE_CATEGORIES and emp_key == "contract":
         emp_key = "bounty"
         employment = EmploymentType.BOUNTY
-    comp_type = CompensationType.BOUNTY_REWARD if opp.reward > 0 and emp_key == "bounty" else CompensationType.UNKNOWN
+    if opp.reward > 0 and emp_key == "bounty":
+        comp_type = CompensationType.BOUNTY_REWARD
+    elif opp.reward > 0 and emp_key == "microtask":
+        comp_type = CompensationType.TASK_REWARD
+    else:
+        comp_type = CompensationType.UNKNOWN
 
     pay_method = (
         PaymentMethod.PLATFORM_CREDIT
@@ -947,6 +989,20 @@ def to_dwe_opportunity(opp: LiveOpportunity):
         url=opp.url,
         description=opp.description,
         company=opp.platform,
+        source=opp.adapter,
+        source_ref=opp.dedup_key(),
+        metadata={
+            "task_classification": task_meta,
+            "live_provenance": {
+                "platform": opp.platform,
+                "adapter": opp.adapter,
+                "fetched_at": opp.fetched_at,
+                "evidence_url": opp.url,
+                "live_status": opp.status,
+            },
+            "eligibility_reasons": list(((opp.raw or {}).get("eligibility") or {}).get("blockers") or []),
+            "competition": _competition_signals(opp),
+        },
         payment=opp.reward,
         currency=opp.currency,
         payment_method=pay_method,
@@ -956,6 +1012,7 @@ def to_dwe_opportunity(opp: LiveOpportunity):
         employment_type=employment,
         compensation_type=comp_type,
         eligibility_status=_eligibility_status_from_report((opp.raw or {}).get("eligibility")),
+        kind=opportunity_kind,
         technology_tags=opp.tags,
         # Advertised reward is never proven payment (Phase A truth rule):
         # listings show a published amount, not a verified payout.
@@ -981,7 +1038,36 @@ def live_candidates_for_workbank(
     store = store or LiveStore()
     statuses = {status} if isinstance(status, str) else (status or {"discovered", "eligibility_checked"})
     items = [opp for opp in store.all() if opp.status in statuses][:limit]
-    return [to_dwe_opportunity(opp) for opp in items]
+    catalog = _catalog_index()
+    from cores.direct_work_engine.models import EligibilityStatus
+    from cores.opportunity.task_classifier import classify
+
+    eligibility_map = {
+        ELIGIBILITY_FULLY_ELIGIBLE: EligibilityStatus.FULLY_ELIGIBLE,
+        ELIGIBILITY_CONDITIONAL: EligibilityStatus.CONDITIONAL,
+        ELIGIBILITY_UNKNOWN: EligibilityStatus.UNKNOWN,
+        ELIGIBILITY_INELIGIBLE: EligibilityStatus.INELIGIBLE,
+        ELIGIBILITY_ONBOARDING: EligibilityStatus.CONDITIONAL,
+    }
+    candidates = []
+    for live_item in items:
+        opportunity = to_dwe_opportunity(live_item)
+        task_meta = classify(live_item)
+        eligibility = queue_eligibility(live_item, task_meta, catalog)
+        opportunity.eligibility_status = eligibility_map.get(
+            eligibility["status"],
+            EligibilityStatus.UNKNOWN,
+        )
+        opportunity.metadata["eligibility_reasons"] = list(eligibility["reasons"])
+        opportunity.metadata["eligibility_evidence"] = {
+            "status": eligibility["status"],
+            "checked_at": live_item.fetched_at,
+            "source": live_item.platform,
+            "evidence_url": live_item.url,
+        }
+        opportunity.metadata["task_classification"] = task_meta
+        candidates.append(opportunity)
+    return candidates
 
 
 def promote_live_to_workbank(
@@ -1004,8 +1090,17 @@ def promote_live_to_workbank(
         if not candidates:
             return {"promoted": 0, "reason": "no_candidates"}
         bank = get_workbank()
-        summary = bank.daily_cycle(candidates, target=target or len(candidates))
-        ready_ids = {item_id for item_id, item in bank._items.items() if getattr(item, "ready_to_deliver", False)}
+        # Use the same bounty-first income profile as the API and scheduler;
+        # promotion must not bypass the user's employment/task-category rules.
+        from api.routers.direct_work import _income_max_profile
+
+        summary = bank.daily_cycle(
+            candidates,
+            target=target or len(candidates),
+            profile=_income_max_profile(None),
+            success_floor=0.0,
+        )
+        ready_ids = {item.id for item in bank.best_ready(limit=len(bank._items))}
         marked = mark_ready_from_workbank([SimpleNamespace(id=i) for i in ready_ids], store)
         ledger_sync = _sync_advertised_to_ledger(store)
         return {

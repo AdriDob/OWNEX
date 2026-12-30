@@ -177,6 +177,60 @@ class TestDweBridge:
         assert dwe.payment == 50.0
         assert str(dwe.platform) == "algora" or dwe.platform.value == "algora"
 
+    def test_live_candidates_propagate_resolved_argentina_and_payout_evidence(self, store, monkeypatch):
+        from cores.direct_work_engine.models import EligibilityStatus
+        from cores.opportunity import live_pipeline as lp
+        from cores.opportunity import task_classifier
+
+        opp = _to_live("algora", _raw())
+        assert opp is not None
+        opp.status = "eligibility_checked"
+        opp.raw = {
+            "eligibility": {
+                "evidence": "catalog:Algora",
+                "argentina_compatible": "yes",
+                "payment_method": "platform_supported",
+                "requires_account": "no",
+                "requires_interview": "no",
+                "requires_experience": "no",
+                "requires_portfolio": "no",
+                "requires_assessment": "no",
+                "blockers": [],
+            }
+        }
+        store.upsert(opp)
+        catalog_source = SimpleNamespace(
+            name="Algora",
+            argentina_ok=True,
+            payment_methods="USDC",
+            requires_account=False,
+            requires_interview=False,
+            requires_experience=False,
+            requires_portfolio=False,
+            requires_assessment=False,
+        )
+        monkeypatch.setattr(lp, "_catalog_index", lambda: {"algora": catalog_source})
+        monkeypatch.setattr(
+            task_classifier,
+            "classify",
+            lambda _opp: {
+                "kind": "oss_issue_bounty",
+                "queue_category": "AUTONOMOUS_READY",
+                "onboarding_required": False,
+                "in_scope": True,
+                "reward_basis": "task_amount",
+                "autonomy_score": 0.9,
+                "autonomy_blockers": [],
+            },
+        )
+
+        candidates = lp.live_candidates_for_workbank(store=store)
+
+        assert len(candidates) == 1
+        assert candidates[0].eligibility_status == EligibilityStatus.FULLY_ELIGIBLE
+        assert candidates[0].metadata["eligibility_evidence"]["status"] == "FULLY_ELIGIBLE"
+        assert "payout_path_catalog" in candidates[0].metadata["eligibility_reasons"]
+
     def test_live_candidates_and_mark_ready(self, store):
         store.upsert(_to_live("algora", _raw()) or LiveOpportunity(id="x", platform="algora", adapter="a", title="t", url="u"))
         from cores.opportunity.live_pipeline import (

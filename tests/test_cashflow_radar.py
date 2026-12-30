@@ -163,6 +163,9 @@ def test_endpoint_empty_uses_workbank(auth_client, tmp_path, monkeypatch) -> Non
             reward=25.0,
             barrier_score=75.0,
             employment_type="contract",
+            eligibility_status="FULLY_ELIGIBLE",
+            kind="bounty",
+            compensation_type="BOUNTY_REWARD",
             status="ready_to_deliver",
             ready_to_deliver=True,
         )
