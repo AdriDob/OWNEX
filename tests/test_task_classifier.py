@@ -158,6 +158,33 @@ class TestClassify:
         )
         assert classify(program)["reward_basis"] == "program_max_payout"
 
+    def test_payout_readiness_defaults_to_unknown_without_curated_terms(self):
+        meta = classify(_opp())
+        assert meta["payout_readiness"] == "UNKNOWN"
+        assert meta["payout_method"] is None
+        assert meta["payout_kyc_required"] is None
+
+    def test_curated_argentina_payout_evidence_is_exposed(self):
+        program = _opp(
+            payout_terms={
+                "verification_status": "source_verified",
+                "supported_countries": ["AR"],
+                "method": "USDC",
+                "currency": "USDC",
+                "network": "Ethereum",
+                "kyc_required": False,
+                "minimum_payout": 25,
+                "fee_disclosure": "Network fee paid by recipient.",
+                "evidence_url": "https://example.org/payout",
+                "verified_at": "2026-12-29T12:00:00Z",
+            },
+        )
+        meta = classify(program)
+        assert meta["payout_readiness"] == "VERIFIED"
+        assert meta["payout_method"] == "USDC"
+        assert meta["payout_network"] == "Ethereum"
+        assert meta["payout_kyc_required"] is False
+
     def test_sponsors_out_of_scope(self):
         meta = classify(_opp(platform="github_sponsors", adapter="github_sponsors", category="dev_bounty", url="https://github.com/sponsors/foo"))
         assert meta["kind"] == "out_of_scope"
