@@ -26,10 +26,10 @@ Verified against code on 2026-11-09. When two implementations exist, this table 
 | Scheduler runtime | `core/scheduler/jobs.py` (`cores/` has NO scheduler pkg) | `cores/` copy is STALE | CANONICAL = core |
 | Twin-tree ownership map | `docs/architecture/TWIN_TREE_AUDIT.md` — 421 common paths, 115 divergent, runtime split verified | — | AUDITED |
 | Frontend | `frontend/` (Vue3+Vite+Tailwind4) | — | VERIFIED (build green) |
-| Trading engine | `core/trading/` (default DRY_RUN) | `cores/trading/` twin | CANONICAL = core; consolidation pending |
+| Trading adapters | `core/investment/adapters/*` (Freqtrade, Hummingbot, Polymarket CLOB, quant research, etc.) | — | PARTIAL; consult `_capabilities.py` for per-adapter evidence and write gates |
 | Capital engines | `cores/capital/*` (runway, risk, allocation…) | `core/investment/*` | PARTIAL — not wired to external portfolio (FX decision pending) |
 | Crypto data | `cores/crypto/*` (coingecko, evm, solana, tron…) | — | PARTIAL |
-| Quant strategies | `core/quant/{strategies,research,performance}` — EMPTY dirs | — | NOT_IMPLEMENTED |
+| Quant strategies / Income Lab | `core/quant/{strategies,research,performance}` (reserved namespace; specs: `docs/architecture/OWNEX_INCOME_LAB_SPEC.md` + `docs/architecture/OWNEX_INCOME_LAB_UX_SPEC.md`) | `core/investment/adapters/quant_research_adapter.py` supplies existing VectorBT/Backtrader wrappers | SPEC PROPOSED; LAB/FRONTEND NOT IMPLEMENTED |
 
 ## Explicitly NOT canonical / do not use
 
