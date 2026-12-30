@@ -100,7 +100,7 @@ class ProgramScopePolicy:
             matched = (
                 (rule.asset_type in (AssetType.DOMAIN, AssetType.SUBDOMAIN) and self._matches(rule, host))
                 or (rule.asset_type == AssetType.WILDCARD and self._matches_wildcard(rule, host))
-                or (rule.asset_type == AssetType.API_ENDPOINT and self._matches_endpoint(rule, url))
+                or (rule.asset_type in (AssetType.API_ENDPOINT, AssetType.URL) and self._matches_endpoint(rule, url))
                 or (rule.asset_type in (AssetType.IP, AssetType.CIDR) and self._is_ip(host) and self._matches(rule, host))
             )
             if matched:
@@ -113,7 +113,7 @@ class ProgramScopePolicy:
             matched = (
                 (rule.asset_type in (AssetType.DOMAIN, AssetType.SUBDOMAIN) and self._matches(rule, host))
                 or (rule.asset_type == AssetType.WILDCARD and self._matches_wildcard(rule, host))
-                or (rule.asset_type == AssetType.API_ENDPOINT and self._matches_endpoint(rule, url))
+                or (rule.asset_type in (AssetType.API_ENDPOINT, AssetType.URL) and self._matches_endpoint(rule, url))
                 or (rule.asset_type in (AssetType.IP, AssetType.CIDR) and self._is_ip(host) and self._matches(rule, host))
             )
             if matched:
@@ -194,16 +194,20 @@ class ScopeEnforcer:
     def enforce_endpoint(self, program_id: str, url: str) -> None:
         """Fuerza la verificación: lanza excepción si está out-of-scope."""
         decision = self.check_endpoint(program_id, url)
-        if decision == ScopeDecision.OUT_OF_SCOPE:
-            raise ScopeViolationError(f"Endpoint {url} está OUT OF SCOPE para programa {program_id}")
-        if decision == ScopeDecision.UNKNOWN:
-            LOG.warning("Scope unknown para programa %s, endpoint: %s", program_id, url)
+        if decision != ScopeDecision.IN_SCOPE:
+            raise ScopeViolationError(
+                f"Endpoint {url} no tiene autorización IN_SCOPE verificada para programa {program_id} "
+                f"(decision={decision.value})"
+            )
 
     def enforce_asset(self, program_id: str, asset_type: AssetType, value: str) -> None:
         """Fuerza la verificación de asset: lanza excepción si está out-of-scope."""
         decision = self.check_asset(program_id, asset_type, value)
-        if decision == ScopeDecision.OUT_OF_SCOPE:
-            raise ScopeViolationError(f"Asset {value} ({asset_type.value}) está OUT OF SCOPE para programa {program_id}")
+        if decision != ScopeDecision.IN_SCOPE:
+            raise ScopeViolationError(
+                f"Asset {value} ({asset_type.value}) no tiene autorización IN_SCOPE verificada "
+                f"para programa {program_id} (decision={decision.value})"
+            )
 
     def _emit_event(self, program_id: str, target: str, decision: ScopeDecision, check_type: str) -> None:
         self._event_bus.publish(
