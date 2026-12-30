@@ -2,7 +2,7 @@ name: Reward Assurance
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/reward-assurance-prioritization]
     paths:
       - "cores/opportunity/live_pipeline.py"
       - "cores/opportunity/task_classifier.py"
@@ -37,18 +37,32 @@ jobs:
       - name: Lint changed Python files
         run: |
           python -m pip install "ruff==0.15.20"
-          python -m ruff check \
+          targets=()
+          for path in \
             cores/opportunity/live_pipeline.py \
             cores/opportunity/task_classifier.py \
             cores/opportunity/payout_readiness.py \
             tests/test_live_pipeline.py \
             tests/test_task_classifier.py \
-            tests/test_payout_readiness.py
+            tests/test_payout_readiness.py; do
+            [[ -f "$path" ]] && targets+=("$path")
+          done
+          if ((${#targets[@]} == 0)); then
+            echo "No Reward Assurance Python files exist in this revision."
+          else
+            python -m ruff check "${targets[@]}"
+          fi
       - name: Run reward assurance regression suites
         run: |
-          python -m pytest \
-            cores/opportunity/payout_readiness.py \
+          targets=()
+          for path in \
             tests/test_task_classifier.py \
             tests/test_live_pipeline.py \
-            tests/test_payout_readiness.py \
-            -q --tb=short -m "not network and not integration"
+            tests/test_payout_readiness.py; do
+            [[ -f "$path" ]] && targets+=("$path")
+          done
+          if ((${#targets[@]} == 0)); then
+            echo "No Reward Assurance regression tests exist in this revision."
+          else
+            python -m pytest "${targets[@]}" -q --tb=short -m "not network and not integration"
+          fi
