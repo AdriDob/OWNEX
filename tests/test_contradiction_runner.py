@@ -14,7 +14,7 @@ Coverage:
 
 from __future__ import annotations
 
-from cores.validation.challenger import ContradictionTest, EnrichedVerdictData, HypothesisChallenger
+from cores.validation.challenger import ContradictionTest
 from cores.validation.contradiction_runner import ContradictionResult, ContradictionTestRunner
 from cores.validation.replayer import AuthContext, ComparisonResult, RequestSpec, ResponseRecord
 
