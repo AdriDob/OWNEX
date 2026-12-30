@@ -161,52 +161,52 @@ jobs:
 
           # Run Python merge script
           python3 << 'PYEOF'
-import json, os
-
-linux_path = "./linux-latest.json"
-if not os.path.exists(linux_path):
-    print("❌ No Linux latest.json found at expected path")
-    import sys; sys.exit(1)
-
-with open(linux_path) as f:
-    linux_data = json.load(f)
-
-existing_path = "latest.json"
-if not os.path.exists(existing_path):
-    print("❌ No existing latest.json found in workspace")
-    import sys; sys.exit(1)
-
-with open(existing_path) as f:
-    existing_data = json.load(f)
-
-linux_platform_key = None
-for key in linux_data.get("platforms", {}):
-    if "linux" in key.lower():
-        linux_platform_key = key
-        break
-
-if not linux_platform_key:
-    linux_platform_key = list(linux_data.get("platforms", {}).keys())[0] if linux_data.get("platforms") else None
-
-if not linux_platform_key:
-    print("❌ Could not identify Linux platform key")
-    import sys; sys.exit(1)
-
-print(f"🎯 Linux platform key: {linux_platform_key}")
-
-if "platforms" not in existing_data:
-    existing_data["platforms"] = {}
-
-existing_data["platforms"][linux_platform_key] = linux_data["platforms"][linux_platform_key]
-
-with open(existing_path, "w") as f:
-    json.dump(existing_data, f, indent=2)
-
-print(f"✅ Merged Linux platform '{linux_platform_key}' into latest.json")
-print(f"📋 Platforms after merge: {list(existing_data['platforms'].keys())}")
-
-print("📤 Uploading merged latest.json...")
-PYEOF
+          import json, os
+          
+          linux_path = "./linux-latest.json"
+          if not os.path.exists(linux_path):
+              print("❌ No Linux latest.json found at expected path")
+              import sys; sys.exit(1)
+          
+          with open(linux_path) as f:
+              linux_data = json.load(f)
+          
+          existing_path = "latest.json"
+          if not os.path.exists(existing_path):
+              print("❌ No existing latest.json found in workspace")
+              import sys; sys.exit(1)
+          
+          with open(existing_path) as f:
+              existing_data = json.load(f)
+          
+          linux_platform_key = None
+          for key in linux_data.get("platforms", {}):
+              if "linux" in key.lower():
+                  linux_platform_key = key
+                  break
+          
+          if not linux_platform_key:
+              linux_platform_key = list(linux_data.get("platforms", {}).keys())[0] if linux_data.get("platforms") else None
+          
+          if not linux_platform_key:
+              print("❌ Could not identify Linux platform key")
+              import sys; sys.exit(1)
+          
+          print(f"🎯 Linux platform key: {linux_platform_key}")
+          
+          if "platforms" not in existing_data:
+              existing_data["platforms"] = {}
+          
+          existing_data["platforms"][linux_platform_key] = linux_data["platforms"][linux_platform_key]
+          
+          with open(existing_path, "w") as f:
+              json.dump(existing_data, f, indent=2)
+          
+          print(f"✅ Merged Linux platform '{linux_platform_key}' into latest.json")
+          print(f"📋 Platforms after merge: {list(existing_data['platforms'].keys())}")
+          
+          print("📤 Uploading merged latest.json...")
+          PYEOF
 
           # Upload merged latest.json to release
           gh release upload v__VERSION__ latest.json --clobber
