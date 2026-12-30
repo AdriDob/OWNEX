@@ -141,3 +141,15 @@ def test_aegis_deep_study_is_blocked_before_http_probing() -> None:
     engine = DeepStudyEngine()
 
     _assert_service_unavailable(lambda: asyncio.run(engine.run(123)))
+
+
+
+def test_legacy_scheduler_auto_validate_and_validate_stages_are_noops() -> None:
+    scheduler = ScanScheduler.__new__(ScanScheduler)
+    scheduler._last_run = {}
+
+    asyncio.run(scheduler._stage_auto_validate())
+    asyncio.run(scheduler._stage_validate())
+
+    assert "auto_validate" in scheduler._last_run
+    assert "validate" in scheduler._last_run
