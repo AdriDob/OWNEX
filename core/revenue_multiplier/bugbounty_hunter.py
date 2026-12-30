@@ -147,42 +147,11 @@ class BugBountyHunter:
         self._findings = unique
 
     def _get_adapter(self, name: str) -> Any:
-        if name == "nuclei":
-            from core.revenue_multiplier.adapters.base import NucleiAdapter
-
-            return NucleiAdapter(binary=self._config.nuclei_binary)
-        if name == "katana":
-            from core.revenue_multiplier.adapters.base import KatanaAdapter
-
-            return KatanaAdapter(binary=self._config.katana_binary)
-        if name == "ffuf":
-            from core.revenue_multiplier.adapters.base import FfufAdapter
-
-            return FfufAdapter(binary=self._config.ffuf_binary)
-        if name == "subfinder":
-            from core.revenue_multiplier.adapters.base import SubfinderAdapter
-
-            return SubfinderAdapter(binary=self._config.subfinder_binary)
-        if name == "assetfinder":
-            from core.revenue_multiplier.adapters.base import SubfinderAdapter
-
-            return SubfinderAdapter(binary="assetfinder")
-        if name == "gau":
-            from core.revenue_multiplier.adapters.base import GauAdapter
-
-            return GauAdapter()
-        if name == "sqlmap":
-            from core.revenue_multiplier.adapters.base import SqlmapAdapter
-
-            return SqlmapAdapter()
-        if name == "xsstrike":
-            from core.revenue_multiplier.adapters.base import XSStrikeAdapter
-
-            return XSStrikeAdapter()
-        if name == "gitleaks":
-            from core.revenue_multiplier.adapters.base import GitleaksAdapter
-
-            return GitleaksAdapter()
+        """Withhold every bounty adapter until verified program scope exists."""
+        logger.warning(
+            "Blocked bounty adapter %s: verified program scope and per-request authorization are unavailable",
+            name,
+        )
         return None
 
     def _log_summary(self, domain: str, session_id: str) -> None:
