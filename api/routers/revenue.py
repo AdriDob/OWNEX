@@ -39,7 +39,12 @@ class RecordPayoutRequest(BaseModel):
 
 @router.post("/submit")
 def submit_report(body: SubmitReportRequest):
-    """Submit a finding as a report to a bug bounty platform."""
+    """Temporarily disable submissions until report-bound approval is implemented."""
+    raise HTTPException(
+        status_code=503,
+        detail="External report submission is disabled until auditable approval is bound to the exact report content.",
+    )
+
     result = _pipeline.submit_report(
         finding_id=body.finding_id,
         platform_id=body.platform,
