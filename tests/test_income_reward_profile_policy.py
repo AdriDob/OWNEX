@@ -38,7 +38,7 @@ def _opportunity(
     )
 
 
-def test_default_income_profile_is_bounty_first_and_excludes_personal_ai_tasks() -> None:
+def test_default_income_profile_is_bounty_first_and_includes_ai_evaluation() -> None:
     profile = _income_max_profile(None)
 
     assert OpportunityKind.JOB in profile.excluded_kinds
@@ -51,10 +51,10 @@ def test_default_income_profile_is_bounty_first_and_excludes_personal_ai_tasks()
         EmploymentType.RETAINER,
     } <= set(profile.excluded_employment_types)
     assert {
-        OpportunityCategory.AI_EVALUATION,
         OpportunityCategory.DATA_ANNOTATION,
         OpportunityCategory.SYNTHETIC_DATA,
     } <= set(profile.excluded_categories)
+    assert OpportunityCategory.AI_EVALUATION in profile.preferred_categories
     assert {
         OpportunityCategory.BUG_BOUNTY,
         OpportunityCategory.DEV_BOUNTY,
@@ -66,6 +66,10 @@ def test_default_income_profile_is_bounty_first_and_excludes_personal_ai_tasks()
         OpportunityCategory.API_DEVELOPMENT,
         OpportunityCategory.SDK_DEVELOPMENT,
         OpportunityCategory.SMART_CONTRACTS,
+        OpportunityCategory.AI_ENGINEERING,
+        OpportunityCategory.ML_ENGINEERING,
+        OpportunityCategory.LLM_ENGINEERING,
+        OpportunityCategory.PROMPT_ENGINEERING,
     } <= set(profile.preferred_categories)
 
 
@@ -119,6 +123,7 @@ def test_recommender_keeps_reward_work_and_drops_jobs_freelance_and_personal_ai(
     filtered = IntelligentRecommender()._apply_profile_filter(opportunities, profile)
 
     assert [item.id for item in filtered] == [
+        "ai-evaluation-task",
         "infrastructure-bounty",
         "oss-task",
         "legacy-contract-bounty",
@@ -171,8 +176,8 @@ def test_workbank_cycle_applies_the_same_exclusions(tmp_path, monkeypatch) -> No
             compensation_type=CompensationType.UNKNOWN,
         ),
         _opportunity(
-            "ai-evaluation-task",
-            category=OpportunityCategory.AI_EVALUATION,
+            "data-annotation-task",
+            category=OpportunityCategory.DATA_ANNOTATION,
             employment_type=EmploymentType.MICROTASK,
             kind=OpportunityKind.TASK,
             compensation_type=CompensationType.TASK_REWARD,
@@ -194,4 +199,4 @@ def test_workbank_cycle_applies_the_same_exclusions(tmp_path, monkeypatch) -> No
     assert bank.get_item("infrastructure-bounty") is not None
     assert bank.get_item("full-time-role") is None
     assert bank.get_item("freelance-contract") is None
-    assert bank.get_item("ai-evaluation-task") is None
+    assert bank.get_item("data-annotation-task") is None
