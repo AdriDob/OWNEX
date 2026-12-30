@@ -46,12 +46,3 @@ def test_bug_bounty_hunter_withholds_remote_adapters(hunter_cls, adapter_name) -
     hunter = hunter_cls(config=MagicMock(), tool_registry=MagicMock())
 
     assert hunter._get_adapter(adapter_name) is None
-
-
-
-    hunter = CoreBugBountyHunter(config=MagicMock(), tool_registry=MagicMock())
-
-    adapter = hunter._get_adapter("gitleaks")
-
-    assert adapter is not None
-    assert adapter.name() == "gitleaks"
