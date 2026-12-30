@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from api.routers.direct_work import _income_max_profile
 from cores.direct_work_engine.models import (
     CompensationType,
     EmploymentType,
@@ -12,7 +13,6 @@ from cores.direct_work_engine.models import (
     WorkPlatform,
 )
 from cores.direct_work_engine.recommendation import IntelligentRecommender
-from api.routers.direct_work import _income_max_profile
 
 
 def _opportunity(
@@ -107,11 +107,22 @@ def test_recommender_keeps_reward_work_and_drops_jobs_freelance_and_personal_ai(
             kind=OpportunityKind.BOUNTY,
             compensation_type=CompensationType.BOUNTY_REWARD,
         ),
+        _opportunity(
+            "legacy-contract-bounty",
+            category=OpportunityCategory.BACKEND,
+            employment_type=EmploymentType.CONTRACT,
+            kind=OpportunityKind.BOUNTY,
+            compensation_type=CompensationType.BOUNTY_REWARD,
+        ),
     ]
 
     filtered = IntelligentRecommender()._apply_profile_filter(opportunities, profile)
 
-    assert [item.id for item in filtered] == ["infrastructure-bounty", "oss-task"]
+    assert [item.id for item in filtered] == [
+        "infrastructure-bounty",
+        "oss-task",
+        "legacy-contract-bounty",
+    ]
 
 
 def test_workbank_cycle_applies_the_same_exclusions(tmp_path, monkeypatch) -> None:
