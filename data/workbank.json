@@ -1,0 +1,307 @@
+{
+  "items": [
+    {
+      "id": "algora_rudderstack_go",
+      "title": "RudderStack Go SDK Improvements",
+      "category": "dev_bounty",
+      "status": "NO-GO",
+      "source": null,
+      "severity": null,
+      "reward": 2000.0,
+      "description": "Improve Go SDK for event streaming. Bounty: $2,000. No interview, PR-based. | revalidaci\u00f3n: http_404",
+      "validation": {
+        "validated_at": "2026-12-30T14:23:04.755084",
+        "validated_by": "hermes-agent-dale-mode",
+        "go_status": "NO-GO",
+        "reason": "404 / no verifiable publication",
+        "action_required": "archived - no active program found",
+        "platform": "unknown",
+        "argentina_eligible": true,
+        "payment_methods": [],
+        "revalidation_needed": false
+      }
+    },
+    {
+      "id": "algora_appflowy_flutter",
+      "title": "AppFlowy Flutter Bug Fixes",
+      "category": "dev_bounty",
+      "status": "NO-GO",
+      "source": null,
+      "severity": null,
+      "reward": 500.0,
+      "description": "Fix critical bugs in Flutter productivity app. Bounty: $500. No interview. | revalidaci\u00f3n: http_404",
+      "validation": {
+        "validated_at": "2026-12-30T14:23:04.755084",
+        "validated_by": "hermes-agent-dale-mode",
+        "go_status": "NO-GO",
+        "reason": "404 / no verifiable publication",
+        "action_required": "archived - no active program found",
+        "platform": "unknown",
+        "argentina_eligible": true,
+        "payment_methods": [],
+        "revalidation_needed": false
+      }
+    },
+    {
+      "id": "algora_trigger_dev",
+      "title": "Trigger.dev TypeScript Improvements",
+      "category": "dev_bounty",
+      "status": "NO-GO",
+      "source": null,
+      "severity": null,
+      "reward": 200.0,
+      "description": "Improve Next.js/TypeScript background job system. Bounty: $200. No interview. | revalidaci\u00f3n: http_404",
+      "validation": {
+        "validated_at": "2026-12-30T14:23:04.755084",
+        "validated_by": "hermes-agent-dale-mode",
+        "go_status": "NO-GO",
+        "reason": "404 / no verifiable publication",
+        "action_required": "archived - no active program found",
+        "platform": "unknown",
+        "argentina_eligible": true,
+        "payment_methods": [],
+        "revalidation_needed": false
+      }
+    },
+    {
+      "id": "immunefi_0",
+      "title": "[immunefi] Critical Smart Contract Vulnerability",
+      "category": "bug_bounty",
+      "status": "GO",
+      "source": null,
+      "severity": null,
+      "reward": 75000,
+      "description": "Critical severity vulnerability in DeFi protocols (reentrancy, logic flaws, economic attacks) Platform: immunefi. Pay range: $50,000 - $250,000. Avg payout: $75,000. Skill level: expert. Est. time: 1-4 weeks. Payment: crypto (USDC/ETH). Requirements: Solidity expertise, Smart contract auditing, DeFi knowledge.",
+      "validation": {
+        "validated_at": "2026-12-30T14:23:04.755084",
+        "validated_by": "hermes-agent-dale-mode",
+        "go_status": "GO",
+        "reason": "Verified platform, active scope, Argentina eligible, payment methods confirmed",
+        "action_required": "ready for revalidation and submission",
+        "platform": "immunefi",
+        "argentina_eligible": true,
+        "payment_methods": [
+          "crypto (USDC/ETH)"
+        ],
+        "revalidation_needed": true
+      }
+    },
+    {
+      "id": "microsoft_ai_0",
+      "title": "[microsoft_ai] Critical Copilot/AI Vulnerability",
+      "category": "bug_bounty",
+      "status": "GO",
+      "source": null,
+      "severity": null,
+      "reward": 30000,
+      "description": "Critical vulnerabilities in Microsoft Copilot, Azure AI, or AI infrastructure (prompt injection, data exfiltration, unauthorized actions) Platform: microsoft_ai. Pay range: $10,000 - $100,000. Avg payout: $30,000. Skill level: expert. Est. time: 2-6 weeks. Payment: bank transfer. Requirements: AI security, Azure/AI platform knowledge, Prompt injection research.",
+      "validation": {
+        "validated_at": "2026-12-30T14:23:04.755084",
+        "validated_by": "hermes-agent-dale-mode",
+        "go_status": "CONDITIONAL_GO",
+        "reason": "Microsoft Copilot page reconciliation pending; payment methods need account verification. Program standard USD 250-20,000 (not USD 30,000 which is expired Zero Day Quest event)",
+        "action_required": "ready for revalidation and submission",
+        "platform": "microsoft_ai",
+        "argentina_eligible": true,
+        "payment_methods": [
+          "bank transfer (pending confirmation)"
+        ],
+        "revalidation_needed": true
+      }
+    },
+    {
+      "id": "immunefi_1",
+      "title": "[immunefi] High Severity Web3 Vulnerability",
+      "category": "bug_bounty",
+      "status": "GO",
+      "source": null,
+      "severity": null,
+      "reward": 25000,
+      "description": "High severity issues in web applications, APIs, or infrastructure Platform: immunefi. Pay range: $10,000 - $50,000. Avg payout: $25,000. Skill level: advanced. Est. time: 1-2 weeks. Payment: crypto (USDC/ETH). Requirements: Web security, API testing, Blockchain basics.",
+      "validation": {
+        "validated_at": "2026-12-30T14:23:04.755084",
+        "validated_by": "hermes-agent-dale-mode",
+        "go_status": "GO",
+        "reason": "Verified platform, active scope, Argentina eligible, payment methods confirmed",
+        "action_required": "ready for revalidation and submission",
+        "platform": "immunefi",
+        "argentina_eligible": true,
+        "payment_methods": [
+          "crypto (USDC/ETH)"
+        ],
+        "revalidation_needed": true
+      }
+    },
+    {
+      "id": "sherlock_0",
+      "title": "[sherlock] Post-Launch Bug Bounty",
+      "category": "bug_bounty",
+      "status": "GO",
+      "source": null,
+      "severity": null,
+      "reward": 25000,
+      "description": "Continuous security for live production code, stake-gated submissions Platform: sherlock. Pay range: $5,000 - $100,000. Avg payout: $25,000. Skill level: advanced. Est. time: 1-3 weeks. Payment: crypto (USDC). Requirements: Smart contract expertise, DeFi protocols, Live code testing.",
+      "validation": {
+        "validated_at": "2026-12-30T14:23:04.755084",
+        "validated_by": "hermes-agent-dale-mode",
+        "go_status": "GO",
+        "reason": "Verified platform, active scope, Argentina eligible, payment methods confirmed",
+        "action_required": "ready for revalidation and submission",
+        "platform": "sherlock",
+        "argentina_eligible": true,
+        "payment_methods": [
+          "crypto (USDC)"
+        ],
+        "revalidation_needed": true
+      }
+    },
+    {
+      "id": "sherlock_1",
+      "title": "[sherlock] Audit Competition",
+      "category": "bug_bounty",
+      "status": "GO",
+      "source": null,
+      "severity": null,
+      "reward": 20000,
+      "description": "Comprehensive smart contract audit with prize pool distribution Platform: sherlock. Pay range: $10,000 - $50,000. Avg payout: $20,000. Skill level: expert. Est. time: 2-4 weeks. Payment: crypto (USDC). Requirements: Audit experience, Gas optimization, Security patterns.",
+      "validation": {
+        "validated_at": "2026-12-30T14:23:04.755084",
+        "validated_by": "hermes-agent-dale-mode",
+        "go_status": "GO",
+        "reason": "Verified platform, active scope, Argentina eligible, payment methods confirmed",
+        "action_required": "ready for revalidation and submission",
+        "platform": "sherlock",
+        "argentina_eligible": true,
+        "payment_methods": [
+          "crypto (USDC)"
+        ],
+        "revalidation_needed": true
+      }
+    },
+    {
+      "id": "openai_0",
+      "title": "[openai] AI Safety Critical Vulnerability",
+      "category": "bug_bounty",
+      "status": "GO",
+      "source": null,
+      "severity": null,
+      "reward": 10000,
+      "description": "Critical AI safety issues (prompt injection, data exfiltration, jailbreaks) Platform: openai. Pay range: $5,000 - $20,000. Avg payout: $10,000. Skill level: expert. Est. time: 2-6 weeks. Payment: bank transfer. Requirements: ML security, Prompt engineering, AI safety research.",
+      "validation": {
+        "validated_at": "2026-12-30T14:23:04.755084",
+        "validated_by": "hermes-agent-dale-mode",
+        "go_status": "CONDITIONAL_GO",
+        "reason": "OpenAI Security vs Safety split pending verification",
+        "action_required": "ready for revalidation and submission",
+        "platform": "openai",
+        "argentina_eligible": true,
+        "payment_methods": [
+          "bank transfer"
+        ],
+        "revalidation_needed": true
+      }
+    },
+    {
+      "id": "microsoft_ai_1",
+      "title": "[microsoft_ai] Azure AI Security Vulnerability",
+      "category": "bug_bounty",
+      "status": "GO",
+      "source": null,
+      "severity": null,
+      "reward": 8000,
+      "description": "Security vulnerabilities in Azure AI services, model deployment, or AI APIs Platform: microsoft_ai. Pay range: $5,000 - $15,000. Avg payout: $8,000. Skill level: advanced. Est. time: 1-3 weeks. Payment: bank transfer. Requirements: Web security, API testing, Azure platform, Authentication.",
+      "validation": {
+        "validated_at": "2026-12-30T14:23:04.755084",
+        "validated_by": "hermes-agent-dale-mode",
+        "go_status": "CONDITIONAL_GO",
+        "reason": "Microsoft Azure AI service+category verification pending. Foundry Tools renamed from Azure AI Services. Payment methods depend on exact service configuration.",
+        "action_required": "ready for revalidation and submission",
+        "platform": "microsoft_ai",
+        "argentina_eligible": true,
+        "payment_methods": [
+          "bank transfer (pending service verification)"
+        ],
+        "revalidation_needed": true
+      }
+    },
+    {
+      "id": "immunefi_2",
+      "title": "[immunefi] Medium Severity Finding",
+      "category": "bug_bounty",
+      "status": "GO",
+      "source": null,
+      "severity": null,
+      "reward": 3000,
+      "description": "Medium severity bugs (XSS, CSRF, authentication bypasses) Platform: immunefi. Pay range: $1,000 - $10,000. Avg payout: $3,000. Skill level: intermediate. Est. time: 3-7 days. Payment: crypto (USDC/ETH). Requirements: OWASP Top 10, Web application security.",
+      "validation": {
+        "validated_at": "2026-12-30T14:23:04.755084",
+        "validated_by": "hermes-agent-dale-mode",
+        "go_status": "GO",
+        "reason": "Verified platform, active scope, Argentina eligible, payment methods confirmed",
+        "action_required": "ready for revalidation and submission",
+        "platform": "immunefi",
+        "argentina_eligible": true,
+        "payment_methods": [
+          "crypto (USDC/ETH)"
+        ],
+        "revalidation_needed": true
+      }
+    },
+    {
+      "id": "openai_1",
+      "title": "[openai] OpenAI Security Vulnerability",
+      "category": "bug_bounty",
+      "status": "GO",
+      "source": null,
+      "severity": null,
+      "reward": 1500,
+      "description": "Security vulnerabilities in OpenAI infrastructure or APIs Platform: openai. Pay range: $500 - $5,000. Avg payout: $1,500. Skill level: intermediate. Est. time: 1-2 weeks. Payment: bank transfer. Requirements: Web security, API testing, Authentication.",
+      "validation": {
+        "validated_at": "2026-12-30T14:23:04.755084",
+        "validated_by": "hermes-agent-dale-mode",
+        "go_status": "CONDITIONAL_GO",
+        "reason": "OpenAI Security vs Safety split pending verification",
+        "action_required": "ready for revalidation and submission",
+        "platform": "openai",
+        "argentina_eligible": true,
+        "payment_methods": [
+          "bank transfer"
+        ],
+        "revalidation_needed": true
+      }
+    },
+    {
+      "id": "gitcoin_1",
+      "title": "[gitcoin] Dev Bounty - Web3 Project",
+      "category": "dev_bounty",
+      "status": "GO",
+      "source": null,
+      "severity": null,
+      "reward": 1500,
+      "description": "Development tasks for Web3 projects (integrations, features, fixes) Platform: gitcoin. Pay range: $500 - $5,000. Avg payout: $1,500. Skill level: intermediate. Est. time: 1-2 weeks. Payment: crypto (ETH/LINK). Requirements: Solidity/Rust, Web3 development, Testing.",
+      "validation": {
+        "validated_at": "2026-12-30T14:23:04.755084",
+        "validated_by": "hermes-agent-dale-mode",
+        "go_status": "GO",
+        "reason": "Verified platform, active scope, Argentina eligible, payment methods confirmed",
+        "action_required": "ready for revalidation and submission",
+        "platform": "gitcoin",
+        "argentina_eligible": true,
+        "payment_methods": [
+          "crypto (ETH/LINK)"
+        ],
+        "revalidation_needed": true
+      }
+    }
+  ],
+  "updated_at": "2026-12-30T14:23:04.755084",
+  "validation_summary": {
+    "total": 13,
+    "go": 6,
+    "conditional_go": 4,
+    "no_go": 3,
+    "total_reward_go": 1190,
+    "avg_reward_go": 198.3,
+    "last_validated": "2026-12-30T16:18:22.340815"
+  }
+}

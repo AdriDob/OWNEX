@@ -1,0 +1,16 @@
+# Timezone Configuration — OWNEX WorkBank Integrity Gate
+# Verificar zona horaria del sistema y consistencia de timestamps
+
+system_timezone: UTC
+local_timezone: America/Argentina/Buenos_Aires
+report_timestamp_format: "%Y-%m-%dT%H:%M:%S%z"  # ISO with offset
+
+# Timestamp verification
+# El timestamp 2026-12-30T14:25:29 del informe original no coincide con hora local
+# de esta conversación. Comprobar reloj del equipo y ajustar zona accordingly.
+
+last_validated: 2026-12-30T16:39:51
+timestamp_source: "hermes-agent-dale-mode-execution"
+
+# Para consistencia futura, todas las verificaciones y reportes deben usar el mismo
+# formato de timestamp y zona horaria documentada.
