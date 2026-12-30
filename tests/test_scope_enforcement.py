@@ -74,6 +74,31 @@ class TestEnforcer:
         with pytest.raises(ScopeViolationError):
             enforcer.enforce_endpoint("h1-1", "https://sub.example.com/")
 
+    def test_enforce_unknown_endpoint_raises(self) -> None:
+        enforcer = make_enforcer()
+        with pytest.raises(ScopeViolationError):
+            enforcer.enforce_endpoint("unknown-program", "https://unknown.example/")
+
+    def test_enforce_unknown_asset_raises(self) -> None:
+        enforcer = make_enforcer()
+        with pytest.raises(ScopeViolationError):
+            enforcer.enforce_asset("unknown-program", AssetType.DOMAIN, "unknown.example")
+
+    def test_url_scope_rule_is_applied_to_endpoint(self) -> None:
+        policy = ProgramScopePolicy(
+            program_id="url-program",
+            program_name="URL scoped",
+            platform="hackerone",
+            rules=[
+                ScopeRule(
+                    asset_type=AssetType.URL,
+                    pattern=r"https://api\\.example\\.com/health",
+                    is_in_scope=True,
+                )
+            ],
+        )
+        assert policy.is_endpoint_in_scope("https://api.example.com/health") == ScopeDecision.IN_SCOPE
+
     def test_enforce_asset_raises(self) -> None:
         enforcer = make_enforcer(WILDCARD_SCOPE)
         with pytest.raises(ScopeViolationError):
