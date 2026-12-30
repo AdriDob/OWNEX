@@ -37,3 +37,21 @@ def test_bug_bounty_hunter_refuses_active_pipeline(hunter_cls) -> None:
     assert hunter._pipeline["status"] == "blocked"
     assert hunter._pipeline["reason"] == "verified_program_scope_required_before_active_scanning"
     registry.get.assert_not_called()
+
+
+
+@pytest.mark.parametrize("hunter_cls", [CoreBugBountyHunter, CoresBugBountyHunter])
+@pytest.mark.parametrize("adapter_name", ["nuclei", "katana", "ffuf", "subfinder", "assetfinder", "gau", "sqlmap", "xsstrike"])
+def test_bug_bounty_hunter_withholds_remote_adapters(hunter_cls, adapter_name) -> None:
+    hunter = hunter_cls(config=MagicMock(), tool_registry=MagicMock())
+
+    assert hunter._get_adapter(adapter_name) is None
+
+
+def test_bug_bounty_hunter_keeps_offline_gitleaks_adapter_available() -> None:
+    hunter = CoreBugBountyHunter(config=MagicMock(), tool_registry=MagicMock())
+
+    adapter = hunter._get_adapter("gitleaks")
+
+    assert adapter is not None
+    assert adapter.name() == "gitleaks"
