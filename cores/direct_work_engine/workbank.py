@@ -370,6 +370,8 @@ def _selection_entry(item: WorkItem) -> dict:
         reasons.append(item.access_requirement or "platform access needs a human step")
     if is_task_amount and not personal_assistance:
         reasons.append("reward is classified as a per-task amount, not a program ceiling")
+    elif personal_assistance:
+        pass
     elif basis == "program_max_payout":
         reasons.append("published amount is a program maximum; it is not an individual task reward")
     elif basis == "contest_prize_pool":
