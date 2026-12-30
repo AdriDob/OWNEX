@@ -112,7 +112,8 @@ def test_selector_does_not_treat_program_max_or_prize_pool_as_task_rewards(tmp_p
 
     assert report["counts"] == {
         "ready_for_delivery": 1,
-        "needs_access_task_reward": 1,
+        "needs_access_task_reward": 0,
+        "personal_assistance_tasks": 1,
         "security_program_leads": 1,
         "contest_prize_pools": 1,
         "reward_basis_review": 0,
@@ -129,7 +130,12 @@ def test_selector_does_not_treat_program_max_or_prize_pool_as_task_rewards(tmp_p
     assert report["contest_prize_pools"][0]["individual_task_reward"] is None
     assert report["security_program_leads"][0]["status"] == "research_required"
     assert report["security_program_leads"][0]["ready_to_deliver"] is False
-    assert report["needs_access_task_reward"][0]["reward_basis"] == "task_amount"
+    assert report["personal_assistance_tasks"][0]["id"] == "ai-evaluation"
+    assert report["personal_assistance_tasks"][0]["individual_task_reward"] is None
+    assert report["personal_assistance_tasks"][0]["personal_task_reward"] == 45.0
+    assert report["personal_assistance_tasks"][0]["ownex_income_eligible"] is False
+    assert report["personal_assistance_tasks"][0]["income_lane"] == "personal_assistance"
+    assert bank.delivery_block_reason("ai-evaluation").startswith("Esta tarea pertenece al carril de asistencia personal")
     assert [item.id for item in bank.best_ready()] == ["oss-task"]
     assert bank.to_dict()["ready_to_deliver"] == 1
 
