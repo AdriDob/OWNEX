@@ -89,7 +89,7 @@ class RevenuePipeline:
         evidence: dict[str, Any] | None = None,
         api_key: str = "",
     ) -> PipelineResult:
-        """Fail closed: duplicate revenue path has no report-bound approval."""
+        """Fail closed: submission requires persistent report-bound approval."""
         return PipelineResult(
             success=False,
             error=(
