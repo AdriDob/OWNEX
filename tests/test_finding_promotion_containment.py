@@ -20,9 +20,15 @@ from cores.validation.bridge import ValidationBridge as LegacyValidationBridge
 from cores.validation.promoter import ValidationPromoter as LegacyValidationPromoter
 
 
-def test_verdict_handler_never_promotes_confirmed_without_attestations(monkeypatch) -> None:
+def test_verdict_handler_downgrades_confirmed_without_attestations(monkeypatch) -> None:
     handler = VerdictHandler(session=MagicMock())
-    monkeypatch.setattr(handler, "_save_verdict", lambda *args, **kwargs: SimpleNamespace(id=1))
+    saved_statuses = []
+
+    def save_verdict(verdict, *args, **kwargs):
+        saved_statuses.append(verdict.status)
+        return SimpleNamespace(id=1)
+
+    monkeypatch.setattr(handler, "_save_verdict", save_verdict)
     monkeypatch.setattr(handler, "_save_evidence", lambda *args, **kwargs: None)
 
     def unexpected_create(*args, **kwargs):
@@ -39,6 +45,8 @@ def test_verdict_handler_never_promotes_confirmed_without_attestations(monkeypat
     )
 
     assert result is None
+    assert verdict.status == "inconclusive"
+    assert saved_statuses == ["inconclusive"]
 
 
 def test_verdict_handler_private_finding_creator_is_fail_closed() -> None:
