@@ -11,6 +11,7 @@ import {
   fetchDirectWorkDailyBrief,
   fetchDirectWorkRecommendations,
   fetchDirectWorkWorkBank,
+  fetchWorkBankRecommendations,
   fetchSourceIntel,
   prepareDelivery,
   probeSourceCandidate,
@@ -21,11 +22,14 @@ import {
   type DirectWorkRanked,
   type SourceIntelResponse,
   type WorkBankState,
+  type WorkBankSelectionReport,
+  type WorkBankSelectionItem,
   type DiscoveredSourceCandidate,
 } from '@/services/ownexData'
 
 const router = useRouter()
 const bank = ref<WorkBankState | null>(null)
+const selectionReport = ref<WorkBankSelectionReport | null>(null)
 const sourceCandidates = ref<DiscoveredSourceCandidate[]>([])
 const sourceCandidateTotal = ref(0)
 const sourceFeedsUnsupported = ref<string[]>([])
@@ -53,6 +57,7 @@ async function loadAll() {
     fetchDirectWorkRecommendations(),
     fetchDeliveryQueue(),
     fetchSourceIntel(),
+    fetchWorkBankRecommendations(10),
   ])
   loading.value = false
 
@@ -61,6 +66,7 @@ async function loadAll() {
   if (results[2].status === 'fulfilled') ranked.value = results[2].value
   if (results[3].status === 'fulfilled') deliveryQueue.value = results[3].value.items
   if (results[4].status === 'fulfilled') radar.value = results[4].value
+  if (results[5].status === 'fulfilled') selectionReport.value = results[5].value
 
   if (results.every((r) => r.status === 'rejected')) {
     error.value = 'Direct Work no disponible'
@@ -94,11 +100,52 @@ async function runCycle() {
   bank.value = null
   try {
     bank.value = await runDirectWorkCycle()
+    try {
+      selectionReport.value = await fetchWorkBankRecommendations(10)
+    } catch {
+      selectionReport.value = null
+    }
   } catch {
     error.value = 'No se pudo ejecutar el ciclo del Work Bank'
   } finally {
     running.value = false
   }
+}
+
+
+function selectionActionLabel(type: string): string {
+  const labels: Record<string, string> = {
+    prepare_delivery: 'Preparar una entrega por tarea',
+    resolve_access: 'Resolver el acceso humano pendiente',
+    research_program_target: 'Investigar un target concreto del programa',
+    review_contest_rules: 'Revisar reglas y premio individual del concurso',
+    review_reward_basis: 'Verificar cómo se calcula la recompensa',
+  }
+  return labels[type] ?? 'Revisar la próxima acción'
+}
+
+function rewardBasisLabel(basis: string): string {
+  const labels: Record<string, string> = {
+    task_amount: 'recompensa individual anunciada',
+    program_max_payout: 'máximo del programa · no es pago individual',
+    contest_prize_pool: 'pool compartido · no es pago individual',
+    not_task_reward: 'no es una recompensa por tarea',
+    unknown: 'tipo de recompensa sin verificar',
+  }
+  return labels[basis] ?? 'tipo de recompensa sin verificar'
+}
+
+function moneyLabel(value: number, currency = 'USD'): string {
+  return `${currency} ${new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }).format(value)}`
+}
+
+function selectionTitle(item: WorkBankSelectionItem): string {
+  return item.title || item.id
+}
+
+function openSelectionNextAction(): void {
+  const itemId = selectionReport.value?.next_action.item_id
+  if (itemId) void openTask(itemId)
 }
 
 function targetsProgress(targets: WorkBankState['targets']) {
@@ -303,6 +350,96 @@ onUnmounted(() => { if (refreshTimer) clearInterval(refreshTimer) })
         </div>
       </div>
 
+
+      <!-- Evidence-aware first-payout selection -->
+      <section v-if="selectionReport" class="dw-selection">
+        <div class="dw-radar-head">
+          <span class="dw-deliver-label">Selección · primer cobro</span>
+          <span class="dw-sub">{{ selectionReport.counts.ready_for_delivery }} listas · {{ selectionReport.counts.needs_access_task_reward }} requieren acceso · {{ selectionReport.counts.personal_assistance_tasks }} de asistencia personal</span>
+        </div>
+        <div class="dw-selection-next">
+          <span class="dw-sub">Siguiente paso recomendado por OWNEX</span>
+          <strong>{{ selectionActionLabel(selectionReport.next_action.type) }}</strong>
+          <span v-if="selectionReport.next_action.title" class="dw-sub">{{ selectionReport.next_action.title }}</span>
+          <button v-if="selectionReport.next_action.item_id" class="dw-btn" @click="openSelectionNextAction">Abrir trabajo</button>
+        </div>
+
+        <div v-if="selectionReport.ready_for_delivery.length" class="dw-selection-group">
+          <span class="dw-deliver-label">Tareas individuales listas para preparar · {{ selectionReport.ready_for_delivery.length }}</span>
+          <article v-for="item in selectionReport.ready_for_delivery.slice(0, 5)" :key="item.id" class="dw-deliver-item">
+            <div class="dw-deliver-main">
+              <span class="dw-title">{{ selectionTitle(item) }}</span>
+              <span class="dw-sub">{{ item.platform }} · {{ moneyLabel(item.individual_task_reward ?? item.reward, item.currency ?? 'USD') }} · {{ rewardBasisLabel(item.reward_basis) }}</span>
+              <span class="dw-sub">{{ item.eligibility_status ?? 'UNKNOWN' }} · {{ item.access_status }}<template v-if="item.access_requirement"> · {{ item.access_requirement }}</template></span>
+              <span v-if="item.reward_per_hour != null" class="dw-sub">Tasa anunciada aproximada: {{ moneyLabel(item.reward_per_hour, 'USD') }}/h</span>
+            </div>
+            <div class="dw-deliver-actions">
+              <button class="dw-btn dw-btn-success" :disabled="preparing === item.id" @click="handlePrepare(item.id)">{{ preparing === item.id ? 'Preparando…' : 'Preparar' }}</button>
+              <button class="dw-btn" @click="openTask(item.id)">Detalle</button>
+            </div>
+          </article>
+        </div>
+
+        <details v-if="selectionReport.personal_assistance_tasks.length" class="dw-selection-research">
+          <summary>Asistencia personal · fuera de ingresos OWNEX · {{ selectionReport.personal_assistance_tasks.length }}</summary>
+          <article v-for="item in selectionReport.personal_assistance_tasks.slice(0, 5)" :key="item.id" class="dw-deliver-item">
+            <div class="dw-deliver-main">
+              <span class="dw-title">{{ selectionTitle(item) }}</span>
+              <span class="dw-sub">{{ item.platform }} · tarea personal; no se contabiliza como ingreso OWNEX</span>
+              <span class="dw-sub">{{ item.personal_task_reward != null ? 'Compensación personal anunciada: ' + moneyLabel(item.personal_task_reward, item.currency ?? 'USD') : 'Compensación personal no verificada' }}</span>
+              <span class="dw-sub">{{ item.access_requirement || 'OWNEX puede asistir con el análisis o la preparación de la tarea' }}</span>
+            </div>
+            <button class="dw-btn" @click="openTask(item.id)">Abrir para asistencia</button>
+          </article>
+        </details>
+
+        <div v-if="selectionReport.needs_access_task_reward.length" class="dw-selection-group">
+          <span class="dw-deliver-label">Tareas con recompensa individual · acceso pendiente · {{ selectionReport.needs_access_task_reward.length }}</span>
+          <article v-for="item in selectionReport.needs_access_task_reward.slice(0, 5)" :key="item.id" class="dw-deliver-item">
+            <div class="dw-deliver-main">
+              <span class="dw-title">{{ selectionTitle(item) }}</span>
+              <span class="dw-sub">{{ item.platform }} · {{ item.individual_task_reward != null ? moneyLabel(item.individual_task_reward, item.currency ?? 'USD') : 'importe individual desconocido' }}</span>
+              <span class="dw-sub">{{ item.access_requirement || 'Revisar cuenta, elegibilidad y retiro' }}</span>
+            </div>
+            <button class="dw-btn" @click="openTask(item.id)">Resolver acceso</button>
+          </article>
+        </div>
+
+        <details v-if="selectionReport.security_program_leads.length" class="dw-selection-research">
+          <summary>Programas de seguridad para investigar · {{ selectionReport.security_program_leads.length }}</summary>
+          <article v-for="item in selectionReport.security_program_leads.slice(0, 5)" :key="item.id" class="dw-deliver-item">
+            <div class="dw-deliver-main">
+              <span class="dw-title">{{ selectionTitle(item) }}</span>
+              <span class="dw-sub">{{ item.platform }} · {{ moneyLabel(item.reward, item.currency ?? 'USD') }} · máximo publicado del programa; no pago individual</span>
+            </div>
+            <button class="dw-btn" @click="openTask(item.id)">Investigar</button>
+          </article>
+        </details>
+
+        <details v-if="selectionReport.contest_prize_pools.length" class="dw-selection-research">
+          <summary>Concursos y pools compartidos · {{ selectionReport.contest_prize_pools.length }}</summary>
+          <article v-for="item in selectionReport.contest_prize_pools.slice(0, 5)" :key="item.id" class="dw-deliver-item">
+            <div class="dw-deliver-main">
+              <span class="dw-title">{{ selectionTitle(item) }}</span>
+              <span class="dw-sub">{{ item.platform }} · {{ moneyLabel(item.reward, item.currency ?? 'USD') }} · pool total; premio individual desconocido</span>
+            </div>
+            <button class="dw-btn" @click="openTask(item.id)">Revisar reglas</button>
+          </article>
+        </details>
+
+        <details v-if="selectionReport.reward_basis_review.length" class="dw-selection-research">
+          <summary>Recompensas pendientes de clasificación · {{ selectionReport.reward_basis_review.length }}</summary>
+          <article v-for="item in selectionReport.reward_basis_review.slice(0, 5)" :key="item.id" class="dw-deliver-item">
+            <div class="dw-deliver-main">
+              <span class="dw-title">{{ selectionTitle(item) }}</span>
+              <span class="dw-sub">{{ item.platform }} · {{ item.reward ? moneyLabel(item.reward, item.currency ?? 'USD') : 'monto desconocido' }} · {{ rewardBasisLabel(item.reward_basis) }}</span>
+            </div>
+            <button class="dw-btn" @click="openTask(item.id)">Revisar</button>
+          </article>
+        </details>
+        <p class="dw-sub">{{ selectionReport.policy_note }}</p>
+      </section>
+
       <p v-if="bank?.persistence_error" class="dw-muted">Persistencia del Work Bank con error: {{ bank.persistence_error }}</p>
       <section v-if="bank?.items.length" class="dw-deliver">
         <span class="dw-deliver-label">Todos los trabajos · {{ bank.items.length }} registrados</span>
@@ -412,6 +549,46 @@ onUnmounted(() => { if (refreshTimer) clearInterval(refreshTimer) })
 </template>
 
 <style scoped>
+
+.dw-selection {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.75rem;
+  border: 1px solid rgba(0, 213, 255, 0.22);
+  border-radius: 10px;
+  background: rgba(0, 213, 255, 0.035);
+}
+.dw-selection-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.75rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+}
+.dw-selection-next strong {
+  font-size: 0.78rem;
+  color: #00d5ff;
+}
+.dw-selection-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.dw-selection-research {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-size: 0.74rem;
+  color: #b5b7c2;
+}
+.dw-selection-research summary {
+  cursor: pointer;
+  color: #b5b7c2;
+}
+
 .dw-radar {
   padding: 1rem;
   border: 1px solid var(--ownex-stroke, #2a2e37);
