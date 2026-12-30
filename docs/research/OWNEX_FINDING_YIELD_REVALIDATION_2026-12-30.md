@@ -126,3 +126,63 @@ Keep the first code patch narrow. Do not add a new scanner, orchestrator, reason
 - The canonical local checkout and any uncommitted local Hermes/Fbuff work are not visible in this session. No code was changed, no tests were claimed, no scheduler/runtime was started, and no external submission was made.
 
 Before code implementation, inspect the actual local worktree, changed files, worktrees, branch heads, agent checkpoints, and local tests. Integrate only after the owner validates the isolated patch.
+
+
+## 7. Third-pass review — alternate promotion and status mutation boundaries
+
+This pass was also static source inspection at the same remote `main` SHA. It adds three important qualifications to the findings above.
+
+### 7.1 Findings API allows direct status promotion
+
+In `api/routers/findings.py`:
+- `PUT /api/findings/{finding_id}/status` assigns `body.status` directly to `Finding.status` and commits. It does not restrict the allowed values in the request model, enforce a legal transition table, require a validation/evidence bundle, or record an approval object.
+- `PATCH /api/findings/{finding_id}` also accepts an arbitrary optional status and commits it.
+- Both routes publish `finding:status_changed` when the status changes.
+
+The API is behind the global authenticated-session middleware, but the route itself does not require a separate review permission or evidence check. Therefore any authenticated caller permitted to reach this route can currently mark a record `confirmed` through a generic status update. This is a data-integrity weakness even if the caller is the owner in normal UI usage.
+
+**Required fix:** allow only explicitly enumerated statuses; define legal transitions; do not let a generic edit endpoint assert `confirmed`. Confirmation must go through a dedicated action that checks a complete EvidenceBundle and verified scope, records reviewer identity/time/reason, and preserves the previous status/history. API authentication alone is not evidence.
+
+### 7.2 The ValidationPromoter is another promotion boundary
+
+Both `core/validation/promoter.py` and `cores/validation/promoter.py` contain the same confidence-based `ValidationPromoter` implementation in the reviewed source:
+- `promote()` calls `ConfidenceEngine.evaluate(result)`.
+- If `confidence.should_promote` is true, it can create a database Finding when a session was passed.
+- The creator stores the Finding with `status="open"`, not `confirmed`.
+- The stored notes include validation ID, PoC data, signals and attack candidate ID; there is no visible verified program-scope reference, source-kind/provenance contract, or human review record in this promotion call.
+
+The fact that the initial status is `open` is safer than setting it to `confirmed`, but score-driven persistence still allows a low-integrity candidate to enter the authoritative Findings table. The duplicate package paths also need a canonical import decision; do not delete either file until the architecture map and local import graph are checked.
+
+### 7.3 ValidationEngine does not receive a scope contract at its public boundary
+
+The reviewed `core/validation/engine.py::ValidationEngine.run(candidate, session=None, dry_run=False)` accepts no verified-scope argument or authorization object. In the non-dry-run path it calls `_execute_plan()`, which selects the configured probe engine or its HTTP adapter, and then calls the promoter. No scope check appears in this public run path.
+
+This does not prove that every upstream caller omits a scope check; it means the engine boundary cannot independently guarantee that it was authorized. The repair should make authorization a mandatory input to any active validation adapter/engine, or place one shared mandatory scope gate immediately before the network adapter so no alternate caller can bypass it.
+
+### 7.4 Auto-submit handler mismatch — correct interpretation
+
+Confirmed from the complete `cores/auto_submit/pipeline.py` source:
+- The class exposes `on_finding_confirmed()`, `_auto_submit()` and helper methods.
+- The class does **not** define `process_finding()`.
+- Both `core/cycles/tasks.py::auto_submit_pending_findings()` and `api/lifespan.py::_init_auto_report()` call `pipeline.process_finding()`.
+
+Consequently, these two callers appear broken in the current source and are expected to raise an attribute error when invoked. Do not describe them as successfully submitting reports. The actual direct submission path still exists in `AutoSubmitPipeline.on_finding_confirmed()`, and `POST /api/auto-submit/trigger/{finding_id}` explicitly invokes it with `elite_bypass=True` after the quality gate. The existing test `test_elite_auto_submits` also verifies the configurable auto-approval behavior by setting `never_submit_without_approval=False`.
+
+The proper fix is not to add a compatibility `process_finding()` alias that reactivates unsafe behavior. The safe direction is to make scheduled/event-driven callers queue only, and require an explicit persisted per-finding human approval before any method can reach `submit_report()`. Remove or redesign the elite-bypass endpoint so an elite score cannot stand in for an approval record.
+
+## 8. Revised complete P0/P1 boundary checklist
+
+The implementation must cover all of these independent boundaries, rather than only `ValidationExecutor`:
+
+1. Scheduled Security Cycle start/advance must be quarantined until verified scope and real recon/validation exist.
+2. Mock-backed `ValidationExecutor` must not emit confirmed verdicts or persist Findings.
+3. Recon must not synthesize endpoints, subdomains, technologies, or leak cached endpoints across targets.
+4. Attack-surface guesses must remain inferred and must not feed hypotheses as observed open ports/services.
+5. Generic Findings status update routes must not allow direct confirmation without evidence and review.
+6. `ValidationPromoter` must require scope/provenance/evidence invariants before it can persist an authoritative Finding.
+7. `ValidationEngine` must not permit active requests without mandatory scope authorization.
+8. All scheduled/event listeners must queue for review only; an external submission requires a persisted human approval.
+9. `elite_bypass` and configurable unattended auto-approval must not circumvent the approval invariant.
+10. The currently broken `process_finding()` callers must be corrected by queue-only semantics, not by restoring an unattended submit path.
+11. Regressions must cover every boundary and prove that unrelated jobs and WorkBank/Investment Lab/Twyne remain untouched.
+
