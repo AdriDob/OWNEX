@@ -17,7 +17,7 @@
   "dependencies": {
     "@capacitor/android": "^8.6.3",
     "@capacitor/cli": "^8.6.3",
-    "@capacitor/core": "^8.6.3",
+    "@capacitor/core": "^9.0.0",
     "@lucide/vue": "^1.22.0",
     "@supabase/supabase-js": "^2.39.0",
     "@tauri-apps/api": "^2.11.1",
