@@ -35,22 +35,52 @@ Sources:
 - [OpenAI Bug Bounty programs](https://openai.com/bug-bounty/)
 - [Introducing the OpenAI Safety Bug Bounty program — March 25, 2026](https://openai.com/index/safety-bug-bounty/)
 
-## 2. Microsoft Copilot: reconcile the program URL, not only the headline
+## 2. Microsoft Copilot: current official-page reconciliation (checked 2026-12-30)
 
-The public Microsoft bounty index has listed Copilot with a maximum of **$30,000**. The detailed Copilot program page retrieved for this audit lists a range of **$250–$20,000**. A separate Microsoft 365 Copilot event page lists **$250–$30,000**, but that event ran from February 17 through March 18, 2026 and was restricted to researchers participating in the Zero Day Quest Live Hacking Event.
+The three Microsoft pages are not one interchangeable reward schedule:
 
-These pages must not be blended into one reward schedule. In particular:
+### Standard Microsoft Copilot Bounty Program
 
-- The expired M365 event is not a currently open general opportunity.
-- The index maximum is not evidence that every Copilot asset or finding qualifies for that amount.
-- The detailed program page and the exact candidate URL must govern the record. Microsoft may revise published pages; re-check the page before beginning research.
+The detailed [Copilot Bounty Program page](https://www.microsoft.com/en-us/msrc/bounty-ai) currently states **$250–$20,000 USD**. Qualified findings must be **Critical or Important**, reproducible on the latest fully patched version, submitted through the MSRC Researcher Portal, and sufficiently documented for Microsoft to reproduce and fix.
 
-**Treatment for `microsoft_ai_0`:** retain `CONDITIONAL_GO` until the original record URL identifies which Copilot program and target it refers to. Do not record the headline maximum as an individual task reward.
+Its published reward table is severity- and report-completeness-dependent. Examples from the current table:
+
+| Vulnerability class | Critical, complete | Important, complete |
+|---|---:|---:|
+| Deserialization of untrusted data | $20,000 | $10,000 |
+| Code injection | $15,000 | $10,000 |
+| Authentication issues | $12,000 | $6,000 |
+| SSRF / improper access control | $12,000 | $6,000 |
+| SQL / command injection | $10,000 | $5,000 |
+| Information disclosure / inference manipulation | $10,000 | $5,000 |
+| Other in-scope vulnerability types | $5,000 | $2,500 |
+
+The table also shows significantly reduced awards for reports marked “Not Complete”; lower-severity Moderate and Low entries are $0 in this bounty table. These are conditional program award amounts, not fixed payments for an arbitrary task.
+
+**Scope-page host discrepancy:** the program description names `copilot.microsoft.com` and `m365.cloud.microsoft`; its separate Scope section names `copilot.com` and `copilot.cloud.microsoft`. Following the official links confirmed that `copilot.microsoft.com` redirects to `copilot.com`, while `m365.cloud.microsoft` and `copilot.cloud.microsoft` are distinct reachable product hosts. Do not infer that every Copilot subdomain, tenant, agent or integrated Microsoft 365 surface is included. Confirm the exact product and asset in the current MSRC program scope and researcher portal before testing.
+
+### Why the index still says “up to $30,000”
+
+The [general MSRC bounty index](https://www.microsoft.com/en-us/msrc/bounty-programs) still shows “up to $30,000” in the Copilot row. That summary does not override the detailed current standard-program page's $250–$20,000 description and reward table. It must not be entered as the individual reward or used to calculate WorkBank task EV.
+
+### Separate Microsoft 365 Copilot / Zero Day Quest event
+
+The separate [Microsoft 365 Copilot Bounty Program page](https://www.microsoft.com/en-us/msrc/bounty-m365-copilot) specifies **$250–$30,000**, but it was explicitly restricted to researchers participating in the Zero Day Quest Live Hacking Event and ran **February 17–March 18, 2026**. That period has ended. Its event-specific maximum is not available to a new researcher or a standard Copilot submission.
+
+### Candidate decision: `microsoft_ai_0`
+
+- Keep **`CONDITIONAL_GO`** pending the original candidate URL and exact target/asset match.
+- If its URL is the standard `/msrc/bounty-ai` program, record the program range as **$250–$20,000** and classify the amount as `program_max_payout`, never `task_amount`.
+- Do not apply the index's $30,000 figure to the standard program.
+- If its URL is the expired `/msrc/bounty-m365-copilot` event, classify that event opportunity as expired / **NO-GO for new participation**; only historical event participants were eligible for its awards.
+- Do not add any Microsoft figure to expected income or WorkBank first-payout EV. OWNEX's Reward Assurance policy gives program maxima zero individual-task reward credit.
+
+**Research outcome:** external page reconciliation is complete. **Candidate-record reconciliation is not complete** because the original `microsoft_ai_0` record and URL are not present in the GitHub repository snapshot accessible in this session. Therefore the candidate remains `CONDITIONAL_GO`; no canonical JSON status or reward field was changed.
 
 Sources:
-- [Microsoft bounty programs index](https://www.microsoft.com/en-us/msrc/bounty-programs)
 - [Microsoft Copilot Bounty Program](https://www.microsoft.com/en-us/msrc/bounty-ai)
-- [Microsoft 365 Copilot Bounty Program — time-limited event](https://www.microsoft.com/en-us/msrc/bounty-m365-copilot)
+- [MSRC Bounty Programs index](https://www.microsoft.com/en-us/msrc/bounty-programs)
+- [Microsoft 365 Copilot Bounty / Zero Day Quest event](https://www.microsoft.com/en-us/msrc/bounty-m365-copilot)
 
 ## 3. Argentina payout setup: platform documentation is not account-level proof
 
