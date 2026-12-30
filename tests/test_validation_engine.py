@@ -622,8 +622,8 @@ class TestValidationEngine:
         assert not decision.promoted
         assert len(decision.rejected_reason) > 0
 
-    def test_promoter_creates_finding_with_db_session(self, sample_validation_result):
-        """Verifica que promoter crea Finding en DB mockeada."""
+    def test_promoter_blocks_finding_without_scope_attestation(self, sample_validation_result):
+        """Confidence alone must not create a Finding without verified scope."""
         promoter = ValidationPromoter()
         candidate = AttackCandidate(
             vulnerability_type=VulnType.IDOR,
@@ -634,35 +634,16 @@ class TestValidationEngine:
             signals=["IDOR detected"],
             target_id=1,
         )
-
-        # Mock de sesión de DB con id real en el finding
-        from database import models
-
         mock_session = MagicMock()
-
-        # Interceptar session.add para asignar id al finding
-        real_finding = None
-
-        def _add_side_effect(obj):
-            nonlocal real_finding
-            if isinstance(obj, models.Finding):
-                real_finding = obj
-
-        mock_session.add.side_effect = _add_side_effect
-
-        def _flush_side_effect():
-            if real_finding is not None:
-                real_finding.id = 42
-
-        mock_session.flush.side_effect = _flush_side_effect
 
         decision = promoter.promote(candidate, sample_validation_result, session=mock_session)
 
-        assert decision.promoted
-        assert decision.finding_id == 42
+        assert not decision.promoted
+        assert decision.finding_id is None
         assert decision.target_id == 1
-        assert VulnType.IDOR.value in decision.title.lower()
-        assert decision.confidence.score >= 0.7
+        assert "verified program scope" in decision.rejected_reason
+        mock_session.add.assert_not_called()
+        mock_session.flush.assert_not_called()
 
 
 # ═══════════════════════════════════════════════════════════════
