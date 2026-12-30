@@ -436,58 +436,8 @@ def get_submission_history(limit: int = 50, offset: int = 0) -> dict[str, Any]:
 
 @router.post("/trigger/{finding_id}")
 def trigger_elite_submission(finding_id: int) -> dict[str, Any]:
-    """Disable the legacy elite bypass; all external submits require auditable approval."""
+    """Disable the legacy elite bypass; report-bound human approval is required."""
     raise HTTPException(
         status_code=503,
         detail="Elite submission bypass is disabled; report-bound human approval is required.",
     )
-(finding_id: int) -> dict[str, Any]:
-    """Disable the legacy elite bypass; all external submits require auditable approval."""
-    raise HTTPException(
-        status_code=503,
-        detail="Elite submission bypass is disabled; report-bound human approval is required.",
-    )
-
-    session = db.SessionLocal()
-    try:
-        finding = session.query(models.Finding).filter(models.Finding.id == finding_id).first()
-        if not finding:
-            raise HTTPException(status_code=404, detail=f"Finding {finding_id} not found")
-
-        thresholds = _get_elite_thresholds()
-
-        # Check elite gate
-        passes_elite, rejection_reason = _check_elite_gate(finding_id, thresholds)
-        if not passes_elite:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Finding does not pass elite gate: {rejection_reason}",
-            )
-
-        # Check rate limit
-        within_limit, rate_msg = _check_rate_limit(thresholds.max_submissions_per_hour)
-        if not within_limit:
-            raise HTTPException(status_code=429, detail=rate_msg)
-
-        # Trigger auto-submit pipeline with elite bypass
-        from cores.auto_submit.pipeline import get_auto_submit_pipeline
-
-        pipeline = get_auto_submit_pipeline()
-        result = pipeline.on_finding_confirmed(finding_id, {"elite_bypass": True})
-
-        logger.info("[AUTO-SUBMIT API] Triggered elite submission for finding %s: %s", finding_id, result)
-
-        return {
-            "success": True,
-            "action": "elite_submission",
-            "finding_id": finding_id,
-            "message": "Elite finding submitted",
-            "pipeline_result": result,
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("Failed to trigger elite submission for finding %s: %s", finding_id, e)
-        raise HTTPException(status_code=500, detail=f"Failed to trigger submission: {str(e)}") from e
-    finally:
-        session.close()
