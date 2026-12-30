@@ -133,3 +133,43 @@ The remote blob SHA for `next_actions.txt` also remains `f08693f4de46a8adce6fa49
 
 The clean PR must be cut from the current `main` SHA and contain only independently reviewed, corrected artifacts after the above issues are resolved. No merge is authorized.
 
+## 8. Review of generator rewrite d9bbf9a5 (remote verification)
+
+The remote branch head is `d9bbf9a5ba71c0298e203dd2d68347358dc48726`. It is still **36 commits ahead / 19 behind** current `main` (`4eb7acbeadabc099dc0bd57652e4a4645b488723`). Comparing it with the prior `210fd088` correction shows four changed files: the report, generator, next-actions file and timezone file. `data/workbank.json` itself did not change in this rewrite.
+
+### Improvements verified
+
+- The four `status` / `validation.go_status` mismatches remain fixed; the 13 records group as 6 GO, 4 CONDITIONAL_GO and 3 NO-GO.
+- Summing the raw numeric `reward` properties reproduces GO = 149,500; CONDITIONAL_GO = 49,500; NO-GO = 2,700; total = 201,700.
+- The generator no longer contains the prior hardcoded `new_candidates` list or hardcoded EV ranking list.
+- The report and next-actions files were updated.
+
+### Remaining fail-open / unsupported metadata
+
+The latest generator still contains unsupported defaults and hardcoded assumptions:
+
+1. In the generated source table it defaults every record to `currency = "USD"` and `reward_basis = "fixed-per-vulnerability"`, without those values being present in `data/workbank.json` or backed by candidate-specific evidence. The source table itself labels each candidate's verification status as `not_validated`.
+2. It constructs a hardcoded `known_urls` dictionary of generic platform/program homepages (e.g. Immunefi bounty directory, OpenAI security homepage, Azure AI homepage, Gitcoin homepage), not the original candidate-specific listing or policy URL. All 13 source URL values in the JSON remain absent/`source: null`; all evidence URLs remain absent.
+3. The data records still lack explicit `source_url`, `currency`, `reward_basis`, `verification_status` and `evidence_url` fields. The generated Markdown table does not add these fields to the underlying JSON records.
+4. The script asserts exactly 13 records, exactly 6/4/3 statuses, and exact amounts 149,500 / 49,500 / 2,700 / 201,700. These checks are snapshot-specific assertions, not dynamic validation rules; a legitimate next discovery batch will fail even when internally consistent.
+5. It hardcodes the NO-GO candidate IDs, default status reasons, report sections and the six pending-action descriptions rather than deriving all candidate-specific output from the records or a separate explicit configuration.
+6. The script reads `data/workbank.json` from a fixed relative path and writes `WORKBANK_INTEGRITY_REPORT.md`, `next_actions.txt` and `timezones.yaml` in the current working directory. There is no explicit input/output CLI argument or enforced isolated output directory.
+7. The report's aggregate tables label all nominal reward values as USD and all three states as `fixed-per-vulnerability`; this cannot be supported by the present JSON. Numeric sums are reproducible, but monetary meaning is not.
+
+### Test status
+
+The commit comparison contains no new automated test file or test-path changes. The source includes Python assertions that run when invoked, but Hermes' statement "Tests pass" is not independently reproducible from a committed targeted test suite or CI result for this generator. No test execution against an isolated temporary copy is evidenced by the published files.
+
+### Updated integration decision
+
+The status normalization and raw-number arithmetic improvements are accepted as partial progress. The generator is **not yet safe to treat as the canonical dynamic report generator**, and the report must not label unsupported currency, reward basis or generic platform URLs as candidate evidence. Before creating a clean canonical PR:
+
+- preserve unknown currency / reward basis as `UNKNOWN` until candidate-specific evidence exists;
+- never substitute a platform homepage for an original source URL;
+- make the generator accept explicit input and output paths, and write only into a caller-selected temporary/output directory;
+- remove hardcoded per-snapshot totals and IDs from reusable generation logic (optionally keep a separate snapshot-validation fixture);
+- add a committed pytest suite proving no source mutation, fail-closed behavior, dynamic grouping, unknown reward semantics and deterministic report generation;
+- reconcile candidate source URLs and individual reward terms, especially Superteam, before treating these values as payable rewards.
+
+The 13-item JSON remains a **review snapshot only**, not the frozen runtime WorkBank store. No merge is authorized.
+
