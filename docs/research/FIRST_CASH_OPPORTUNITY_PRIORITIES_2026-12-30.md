@@ -176,3 +176,17 @@ Estas son observaciones sobre el estado de `main` consultado, no cambios aplicad
 - Los programas pueden cambiar alcance, cantidades o términos; volver a verificar la página al inicio de cada sprint y guardar snapshot/fecha.
 - No se estiman probabilidades de hallazgo/aceptación sin un análisis del código/activos específicos.
 - No hay ingreso nuevo ni reporte externo enviado. WorkBank operativo y `main` permanecen sin cambios por esta tarea.
+
+
+## 9. Primer chequeo del repositorio Obyte (30 Dec 2026)
+
+Repository oficial: https://github.com/byteball/ocore  
+Wallet oficial: https://github.com/byteball/obyte-gui-wallet
+
+- `byteball/ocore` es público, JavaScript, MIT y no está archivado. El repositorio declara ser la core library utilizada por GUI wallet, headless wallet, relay y hub.
+- GitHub informa un push reciente en 30 Dec 2026. El commit más reciente observado fue `c2d46e507929a4eadf0c5087571fd24a102a1403` (`reject duplicate device addresses in new multisigs`). La actividad del mismo día contiene varios cambios de seguridad/validación de multisig.
+- Issue #308, “Light mode skips signature verification”, está abierto y públicamente descrito desde 14 Sep 2026: https://github.com/byteball/ocore/issues/308. **No es un hallazgo nuevo ni debe reutilizarse como reporte bounty.** Debe añadirse al registro de known/public issues para evitar una búsqueda duplicada.
+- El README indica `npm install` y `npm test` para trabajar en el repo, con pruebas AVA. Se debe confirmar que la versión y dependencias actuales permiten correr la suite sin alterar el sistema.
+- El historial no demuestra que un reporte nuevo sea aceptado ni que el pago a Argentina esté resuelto. El contador de reportes pagados y la mediana de resolución son señales históricas del programa, no garantía de pago ni tasa personal de aceptación.
+
+**Siguiente paso técnico sugerido:** hacer un triage read-only de los cambios recientes de multisig y de los demás targets de Obyte incluidos en la scope, comparando los commits de las últimas semanas con pruebas existentes y advisories. Excluir explícitamente issue #308 y cualquier hallazgo ya publicado. Toda PoC debe correr localmente contra el código clonado; no hacer fuzzing de nodos en producción ni interactuar con wallets de terceros.
