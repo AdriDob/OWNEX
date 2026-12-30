@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { api, getToken } from '@/lib/api'
-import { type ChatAttachment, type ChatMsg, useChatStore } from '@/stores/chat'
+import { type ChatAttachment, type ChatMsg, threadMatches, useChatStore } from '@/stores/chat'
 
 type ChatMode = 'chat' | 'reason' | 'code'
 
@@ -61,8 +61,27 @@ const TEXT_ATTACHMENT_EXTENSIONS = new Set([
 
 const route = useRoute()
 const chat = useChatStore()
-const { threads, activeId, activeThread, newThread, selectThread, deleteThread, appendMessage, clearThread } = chat
+const {
+  threads,
+  visibleThreads,
+  archivedThreads,
+  activeId,
+  activeThread,
+  newThread,
+  selectThread,
+  archiveThread,
+  restoreThread,
+  deleteThread,
+  appendMessage,
+  clearThread,
+  retryLastUserMessage,
+} = chat
 const chatHistory = computed<ChatMsg[]>(() => activeThread.value?.messages ?? [])
+const threadQuery = ref('')
+const showArchived = ref(false)
+const matchingVisibleThreads = computed(() => visibleThreads.value.filter((t) => threadMatches(t, threadQuery.value)))
+const matchingArchivedThreads = computed(() => archivedThreads.value.filter((t) => threadMatches(t, threadQuery.value)))
+const canRetry = computed(() => !!chatHistory.value[chatHistory.value.length - 1]?.error)
 
 const chatInput = ref('')
 const pendingAttachments = ref<ChatAttachment[]>([])
@@ -189,13 +208,14 @@ async function sendChat(text?: string) {
     attachments: attachments.map(({ name, mime_type, size }) => ({ name, mime_type, size })),
   })
 
+  const thread = activeThread.value
   const history = chatHistory.value
     .slice(-20, -1)
     .map((m) => ({ role: m.role, content: m.content }))
 
   appendMessage({ role: 'assistant', content: '' })
-  const replyIndex = chatHistory.value.length - 1
-  const reply = () => chatHistory.value[replyIndex]
+  const replyIndex = thread.messages.length - 1
+  const reply = () => thread.messages[replyIndex] ?? { role: 'assistant' as const, content: '' }
   chatSending.value = true
 
   const ctrl = new AbortController()
@@ -288,6 +308,31 @@ function removeThread(id: string) {
   deleteThread(id)
 }
 
+function archiveCurrentThread() {
+  abortCtrl.value?.abort()
+  chatError.value = null
+  archiveThread(activeId.value)
+}
+
+function toggleArchiveView() {
+  showArchived.value = !showArchived.value
+}
+
+function restoreThreadById(id: string) {
+  abortCtrl.value?.abort()
+  chatError.value = null
+  restoreThread(id)
+}
+
+function retryLast() {
+  if (chatSending.value) return
+  const user = retryLastUserMessage()
+  if (!user) return
+  chatError.value = null
+  contextCache = null
+  void sendChat(user.content)
+}
+
 onMounted(() => {
   void buildContext()
 })
@@ -315,26 +360,47 @@ defineExpose({ clear })
           </button>
         </div>
       </div>
-      <button class="text-xs text-muted-foreground hover:text-foreground" @click="clear">Limpiar</button>
+      <div class="flex items-center gap-2">
+        <button
+          v-if="canRetry"
+          class="text-xs text-muted-foreground hover:text-foreground"
+          title="Reintentar el último mensaje"
+          @click="retryLast"
+        >
+          Reintentar
+        </button>
+        <button class="text-xs text-muted-foreground hover:text-foreground" @click="clear">Limpiar</button>
+      </div>
     </div>
 
-    <div class="mb-2 flex items-center gap-1 overflow-x-auto border-b border-border pb-2 text-xs">
-      <button
-        v-for="t in threads"
-        :key="t.id"
-        class="max-w-32 shrink-0 truncate rounded px-2 py-0.5 transition-colors"
-        :class="t.id === activeId ? 'bg-primary/20 text-foreground' : 'text-muted-foreground hover:bg-surface-hover'"
-        :title="t.title"
-        @click="openThread(t.id)"
-      >
-        {{ t.title }}
-      </button>
+    <div class="mb-2 flex items-center gap-1 border-b border-border pb-2 text-xs">
+      <input
+        v-model="threadQuery"
+        type="search"
+        placeholder="Buscar hilos…"
+        class="min-w-0 flex-1 rounded border border-border bg-background px-2 py-0.5 text-xs"
+      />
       <button
         class="shrink-0 rounded px-2 py-0.5 text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
         title="Nueva conversación"
         @click="startThread"
       >
         +
+      </button>
+      <button
+        v-if="visibleThreads.length > 1"
+        class="shrink-0 rounded px-2 py-0.5 text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+        title="Archivar conversación actual"
+        @click="archiveCurrentThread"
+      >
+        Archivar
+      </button>
+      <button
+        class="shrink-0 rounded px-2 py-0.5 text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+        :title="showArchived ? 'Ocultar archivados' : 'Ver hilos archivados'"
+        @click="toggleArchiveView"
+      >
+        Archivados ({{ archivedThreads.length }})
       </button>
       <button
         v-if="threads.length > 1"
@@ -344,6 +410,41 @@ defineExpose({ clear })
       >
         ×
       </button>
+    </div>
+
+    <div class="mb-2 flex items-center gap-1 overflow-x-auto text-xs">
+      <button
+        v-for="t in matchingVisibleThreads"
+        :key="t.id"
+        class="max-w-32 shrink-0 truncate rounded px-2 py-0.5 transition-colors"
+        :class="t.id === activeId ? 'bg-primary/20 text-foreground' : 'text-muted-foreground hover:bg-surface-hover'"
+        :title="t.title"
+        @click="openThread(t.id)"
+      >
+        {{ t.title }}
+      </button>
+      <span v-if="!matchingVisibleThreads.length" class="text-muted-foreground">Sin hilos coincidentes</span>
+    </div>
+
+    <div v-if="showArchived" class="mb-2 flex items-center gap-1 overflow-x-auto border-b border-border pb-2 text-xs">
+      <span class="shrink-0 text-muted-foreground">Archivados:</span>
+      <template v-for="t in matchingArchivedThreads" :key="t.id">
+        <button
+          class="max-w-32 shrink-0 truncate rounded px-2 py-0.5 text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+          :title="`Restaurar: ${t.title}`"
+          @click="restoreThreadById(t.id)"
+        >
+          {{ t.title }}
+        </button>
+        <button
+          class="shrink-0 rounded px-1 text-muted-foreground hover:text-destructive"
+          :title="`Borrar: ${t.title}`"
+          @click="removeThread(t.id)"
+        >
+          ×
+        </button>
+      </template>
+      <span v-if="!matchingArchivedThreads.length" class="text-muted-foreground">Ninguno</span>
     </div>
 
     <div class="mb-2 flex-1 space-y-2 overflow-y-auto rounded bg-background p-3">

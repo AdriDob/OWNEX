@@ -32,11 +32,13 @@ export interface ChatThread {
   created_at: string
   updated_at: string
   messages: ChatMsg[]
+  archived?: boolean
 }
 
 const STORAGE_KEY = 'ownex-workspace-conversations-v1'
 const LEGACY_KEY = 'ownex-workspace-chat-history'
 const MAX_THREADS = 30
+const MAX_ARCHIVED_THREADS = 30
 const MAX_MESSAGES = 200
 
 function newId(): string {
@@ -62,8 +64,11 @@ function loadThreads(): { threads: ChatThread[]; activeId: string } {
         ? parsed.threads.filter((t) => t && typeof t.id === 'string' && Array.isArray(t.messages))
         : []
       if (threads.length) {
+        const visible = threads.filter((t) => !t.archived)
         const activeId =
-          threads.find((t) => t.id === parsed.active_id)?.id ?? threads[threads.length - 1].id
+          visible.find((t) => t.id === parsed.active_id)?.id ??
+          visible[visible.length - 1]?.id ??
+          threads[threads.length - 1].id
         return { threads, activeId }
       }
     }
@@ -102,22 +107,56 @@ function persist() {
 // before the first message is sent.
 persist()
 
+const visibleThreads = computed<ChatThread[]>(() => threads.value.filter((t) => !t.archived))
+const archivedThreads = computed<ChatThread[]>(() => threads.value.filter((t) => t.archived))
 const activeThread = computed<ChatThread>(
-  () => threads.value.find((t) => t.id === activeId.value) ?? threads.value[threads.value.length - 1],
+  () =>
+    visibleThreads.value.find((t) => t.id === activeId.value) ??
+    visibleThreads.value[visibleThreads.value.length - 1] ??
+    threads.value[threads.value.length - 1],
 )
 
 watch([threads, activeId], persist, { deep: true })
 
+function trimThreads(activeLimit: number, archivedLimit: number): void {
+  const active = threads.value.filter((t) => !t.archived)
+  if (active.length > activeLimit) {
+    for (const old of active.slice(0, active.length - activeLimit)) old.archived = true
+  }
+  const archived = threads.value.filter((t) => t.archived)
+  if (archived.length > archivedLimit) {
+    const drop = new Set(archived.slice(0, archived.length - archivedLimit).map((t) => t.id))
+    threads.value = threads.value.filter((t) => !drop.has(t.id))
+  }
+}
+
 function newThread(): string {
   const thread = makeThread()
   threads.value.push(thread)
-  if (threads.value.length > MAX_THREADS) threads.value.splice(0, threads.value.length - MAX_THREADS)
+  trimThreads(MAX_THREADS, MAX_ARCHIVED_THREADS)
   activeId.value = thread.id
   return thread.id
 }
 
 function selectThread(id: string): void {
-  if (threads.value.some((t) => t.id === id)) activeId.value = id
+  if (visibleThreads.value.some((t) => t.id === id)) activeId.value = id
+}
+
+function archiveThread(id = activeId.value): void {
+  const thread = threads.value.find((t) => t.id === id)
+  if (!thread || thread.archived) return
+  thread.archived = true
+  if (activeId.value === id) {
+    activeId.value = visibleThreads.value[visibleThreads.value.length - 1]?.id ?? newThread()
+  }
+}
+
+function restoreThread(id: string): void {
+  const thread = threads.value.find((t) => t.id === id)
+  if (!thread) return
+  thread.archived = false
+  trimThreads(MAX_THREADS, MAX_ARCHIVED_THREADS)
+  activeId.value = thread.id
 }
 
 function deleteThread(id: string): void {
@@ -127,8 +166,34 @@ function deleteThread(id: string): void {
   if (!threads.value.length) {
     newThread()
   } else if (activeId.value === id) {
-    activeId.value = threads.value[Math.max(0, idx - 1)].id
+    activeId.value = visibleThreads.value[visibleThreads.value.length - 1]?.id ?? newThread()
   }
+}
+
+function normalizeQuery(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .trim()
+}
+
+function threadMatches(thread: ChatThread, query: string): boolean {
+  const q = normalizeQuery(query)
+  if (!q) return true
+  return (
+    normalizeQuery(thread.title).includes(q) ||
+    thread.messages.some((m) => normalizeQuery(m.content).includes(q))
+  )
+}
+
+function retryLastUserMessage(): ChatMsg | null {
+  const messages = activeThread.value.messages
+  while (messages.length && messages[messages.length - 1].error) messages.pop()
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'user') return messages[i]
+  }
+  return null
 }
 
 function appendMessage(message: ChatMsg): number {
@@ -153,5 +218,21 @@ function clearThread(id = activeId.value): void {
 }
 
 export function useChatStore() {
-  return { threads, activeId, activeThread, newThread, selectThread, deleteThread, appendMessage, clearThread }
+  return {
+    threads,
+    visibleThreads,
+    archivedThreads,
+    activeId,
+    activeThread,
+    newThread,
+    selectThread,
+    archiveThread,
+    restoreThread,
+    deleteThread,
+    appendMessage,
+    clearThread,
+    retryLastUserMessage,
+  }
 }
+
+export { threadMatches }
