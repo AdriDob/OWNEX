@@ -186,3 +186,77 @@ The implementation must cover all of these independent boundaries, rather than o
 10. The currently broken `process_finding()` callers must be corrected by queue-only semantics, not by restoring an unattended submit path.
 11. Regressions must cover every boundary and prove that unrelated jobs and WorkBank/Investment Lab/Twyne remain untouched.
 
+
+
+## 9. Fourth-pass review — actual scope enforcement and direct submit API
+
+### 9.1 The existing ScopeEnforcer is not a fail-closed gate
+
+An implementation already exists at `cores/scope_enforcement.py`, but its behavior does not meet the security contract:
+
+- `ScopeEnforcer.enforce_endpoint()` raises only when the decision is `OUT_OF_SCOPE`. For `UNKNOWN`, it logs a warning and returns normally.
+- `ScopeEnforcer.enforce_asset()` likewise raises only for `OUT_OF_SCOPE`; an unknown/missing program policy returns normally.
+- The policy store is an in-memory dictionary populated through `register_policy()`. The inspected implementation does not load or refresh authoritative program/asset policy from the database.
+- A repository code search for `get_scope_enforcer`, `enforce_endpoint(`, and `enforce_asset(` found only the implementation and its unit tests, not a production validation callsite. Therefore the existence of this component is not proof that active scans are protected by it.
+
+**Implication:** calling the current `enforce_endpoint()` without changing its semantics would still permit unknown-scope traffic. The security boundary must reject both `OUT_OF_SCOPE` and `UNKNOWN`, and it must require an identifiable, current, verified policy rather than a string target or an ephemeral optional object.
+
+### 9.2 URL-type scope rules are parsed but not evaluated for full endpoints
+
+The platform parsers map:
+- HackerOne asset type `URL` → `AssetType.URL`;
+- Bugcrowd `website` → `AssetType.URL`;
+- Intigriti `url` → `AssetType.URL`.
+
+But `ProgramScopePolicy.is_endpoint_in_scope()` checks `DOMAIN`, `SUBDOMAIN`, `WILDCARD`, `API_ENDPOINT`, `IP`, and `CIDR` rules. It does not evaluate `AssetType.URL` rules in either the exclusion or inclusion pass. The current test suite tests that URL rules are parsed, but does not test that URL-scope inclusions/exclusions actually affect `is_endpoint_in_scope()`.
+
+Other important coverage gaps:
+- `enforce_endpoint()` is not tested to raise for an unknown program or unknown endpoint.
+- `enforce_asset()` is not tested to raise for unknown policy/asset.
+- Wildcard matching compares `urlparse(url).netloc` (which can include a port) to a suffix. The behavior for explicit non-default ports needs explicit tests.
+- Policy freshness, program status, policy revision and rules-of-engagement are not checked at the enforcement boundary.
+
+Before reusing the component, tests must cover exact URLs, paths, ports, IP/CIDR, wildcard inclusion, explicit exclusions, redirects, malformed URLs, missing policies, stale policies and unknown assets. Exclusion precedence must hold for all supported asset types.
+
+### 9.3 A second direct report submission API bypasses the approval service
+
+`api/routers/revenue.py::POST /api/revenue/submit` accepts:
+- `finding_id`;
+- `platform`;
+- `program`;
+- `api_key` in the request body;
+- optional arbitrary `evidence` dict.
+
+It then directly calls `RevenuePipeline.submit_report()`. The route does not call the AutoSubmit review/approval workflow and does not verify a persisted per-finding approval record before submitting. The global authentication middleware provides an authenticated session for protected `/api/*` routes, but that is not the same as a separate explicit approval for this particular finding and report.
+
+This means protecting only `cores/auto_submit/pipeline.py` would leave an alternate external submission path open. All external report submission must converge on one service-level approval guard. No route, voice command, agent or scheduler should call `RevenuePipeline.submit_report()` directly.
+
+The voice `_submit_report()` method inspected in `cores/voice/advanced_commands.py` is only a spoken placeholder response and does not currently submit a report; do not treat it as an active direct submit path.
+
+### 9.4 Scope and submit invariants — revised acceptance tests
+
+Add these regression cases to the previous checklist:
+
+**Scope enforcement**
+1. Unknown program policy causes `ScopeViolationError` before any active request.
+2. Unknown endpoint/asset decision causes a block, not a warning-and-continue.
+3. URL-type inclusion rule is evaluated against the complete URL.
+4. URL-type exclusion rule always overrides an inclusion.
+5. Explicit port, scheme, path and redirect destination are checked against policy.
+6. Stale/unverified policy cannot authorize active testing.
+7. Verify every active validation/probe call path invokes the same mandatory gate; no secondary caller can call an HTTP adapter directly without an authorization decision.
+
+**Submission**
+8. `POST /api/revenue/submit` cannot invoke `RevenuePipeline.submit_report()` without the explicit persisted approval for the same finding, platform and report content.
+9. Changing finding ID, platform, program, or report evidence after approval invalidates the approval or requires a fresh approval.
+10. No automated caller can forge the approval context by passing `manual_approval=True` or `elite_bypass=True` in an ordinary payload.
+11. The approval record must identify the authenticated reviewer, finding ID, report content digest, platform/program, timestamp and decision.
+12. All submit entry points converge on the same protected method; direct calls to `RevenuePipeline.submit_report()` are not exposed to general application code without a valid authorization object.
+
+## 10. Fourth-pass repository status
+
+- Source ref reviewed: remote `main` at `4eb7acbeadabc099dc0bd57652e4a4645b488723`.
+- The scope component exists but currently has fail-open unknown semantics, incomplete URL-rule evaluation, in-memory policies, and no production callsites found by code search.
+- A direct authenticated `/api/revenue/submit` endpoint invokes external submission without the per-finding approval workflow.
+- The voice submit command inspected is a placeholder and is not an active submission mechanism.
+- The canonical local checkout remains unavailable in this environment. No source code or runtime stores were changed; no tests or live scans were run; no external submission was made.
