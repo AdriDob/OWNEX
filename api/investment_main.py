@@ -8,6 +8,7 @@ backend startup so that ``/api/investment/*`` endpoints become available
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from fastapi import APIRouter, FastAPI
 from ownex_investment_engine import (

@@ -54,7 +54,6 @@ def parse_session_body(body):
 
 def compute_stats(sessions):
     """Compute statistics from sessions."""
-    now = datetime.now()
     total_sessions = len(sessions)
     total_hours = 0
     daily_hours = {}
@@ -130,7 +129,7 @@ def generate_html(stats):
 
     # Weekly summary
     weekly_items = []
-    for (wy, ww), h in stats["weekly_hours"].items():
+    for (wy, _ww), h in stats["weekly_hours"].items():
         weekly_items.append(f"  <li>Week {wy}: {h:.1f} h</li>")
     weekly_html = "<ul>" + "\n".join(weekly_items) + "</ul>" if weekly_items else "  <li>Sin datos</li>"
 
@@ -157,11 +156,11 @@ def generate_html(stats):
         .container {{ max-width: 900px; margin: 0 auto; }}
         h1 {{ color: #10b981; border-bottom: 1px solid #333; padding-bottom: 1rem; }}
         .stats {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin: 2rem 0; }}
-        .stat-card {{ 
-            background: #1a1a1a; 
-            padding: 1.5rem; 
-            border-radius: 8px; 
-            border: 1px solid #333; 
+        .stat-card {{
+            background: #1a1a1a;
+            padding: 1.5rem;
+            border-radius: 8px;
+            border: 1px solid #333;
         }}
         .stat-number {{ font-size: 2rem; font-weight: bold; color: #10b981; }}
         .stat-label {{ color: #888; margin-top: 0.5rem; }}

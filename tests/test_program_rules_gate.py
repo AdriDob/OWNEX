@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 
 import pytest
 
@@ -27,7 +28,7 @@ def _evidenced_rule(platform: str, state: AutomationEligibility, program_id: str
         classification=state,
         rules_url="https://example.com/rules",
         evidence_snippet="official rule text",
-        verified_at="2026-11-27",
+        verified_at=datetime.now(UTC).isoformat(),
         verified_by="tester",
     )
 

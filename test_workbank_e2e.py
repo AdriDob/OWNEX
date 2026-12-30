@@ -49,10 +49,7 @@ print("3. Convertir job dict -> Opportunity (adaptador formal):")
 
 
 # Usar el job que tenga argentina_ok=True si existe, sino el primero
-if eligible_jobs:
-    demo_job = eligible_jobs[0]
-else:
-    demo_job = jobs[0] if jobs else {}
+demo_job = eligible_jobs[0] if eligible_jobs else (jobs[0] if jobs else {})
 
 # Build Opportunity from job dict - mimicking candidate_to_opportunity logic
 payment_val = float(demo_job.get("salary_min", 0)) if demo_job.get("salary_min") else 0.0
@@ -177,7 +174,8 @@ if wb._items:
 print()
 print("   Estructura JSON almacenada (muestra):")
 try:
-    stored_data = json.loads(open(STORE_PATH).read())
+    with open(STORE_PATH) as _f:
+        stored_data = json.loads(_f.read())
     # Show first item keys
     if stored_data.get("items"):
         first_stored = stored_data["items"][0]

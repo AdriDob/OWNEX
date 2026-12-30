@@ -180,7 +180,7 @@ async def main():
 
     # Print synthesis
     print("=== Síntesis por categoría ===")
-    for key, data in results.items():
+    for data in results.values():
         r = data["results"]
         total = len(r)
         successful = sum(1 for r in r if r["success"])

@@ -57,6 +57,51 @@ class TestE2EFlow:
     endpoint_id: int | None = None
     finding_id: int | None = None
 
+    def _ensure_target(self, client, db_session) -> int:
+        """Resolve or create the target so each xdist worker is independent."""
+        target_id = self.__class__.target_id
+        target = None
+        if target_id is not None:
+            target = db_session.query(models.Target).filter(models.Target.id == target_id).first()
+        if target is None:
+            target = db_session.query(models.Target).filter(models.Target.name == self.TARGET_NAME).first()
+        if target is None:
+            resp = client.post(
+                "/api/targets",
+                json={"name": self.TARGET_NAME, "domain": self.TARGET_DOMAIN},
+            )
+            assert resp.status_code == 200, f"Target creation failed: {resp.text}"
+            target_id = resp.json()["id"]
+        else:
+            target_id = target.id
+        self.__class__.target_id = target_id
+        return target_id
+
+    def _ensure_endpoint(self, client, db_session) -> tuple[int, int]:
+        """Resolve or create the endpoint chain for this worker."""
+        target_id = self._ensure_target(client, db_session)
+        endpoint_id = self.__class__.endpoint_id
+        endpoint = None
+        if endpoint_id is not None:
+            endpoint = db_session.query(models.Endpoint).filter(models.Endpoint.id == endpoint_id).first()
+        if endpoint is None:
+            endpoint = (
+                db_session.query(models.Endpoint)
+                .filter(models.Endpoint.target_id == target_id, models.Endpoint.path == "/api/test")
+                .first()
+            )
+        if endpoint is None:
+            resp = client.post(
+                "/api/endpoints",
+                json={"target_id": target_id, "path": "/api/test", "method": "GET"},
+            )
+            assert resp.status_code in (200, 201), f"Endpoint creation failed: {resp.text}"
+            endpoint_id = resp.json()["id"]
+        else:
+            endpoint_id = endpoint.id
+        self.__class__.endpoint_id = endpoint_id
+        return target_id, endpoint_id
+
     def test_01_health(self, client):
         """Sanity check: API is alive."""
         resp = client.get("/api/health")
@@ -98,19 +143,29 @@ class TestE2EFlow:
         names = [item["name"] for item in data["items"]]
         assert self.TARGET_NAME in names, f"Target not in listing ({len(names)} items)"
 
-    def test_05_get_target_detail(self, client):
+    def test_05_get_target_detail(self, client, db_session):
         """Verify target detail endpoint."""
-        resp = client.get(f"/api/targets/{self.__class__.target_id}")
+        target_id = self._ensure_target(client, db_session)
+        resp = client.get(f"/api/targets/{target_id}")
         assert resp.status_code == 200, resp.text
         data = resp.json()
         assert data["name"] == self.TARGET_NAME
 
     def test_06_create_endpoint(self, client, db_session):
         """Create an endpoint and verify it persists."""
+        target_id = self._ensure_target(client, db_session)
+        existing = (
+            db_session.query(models.Endpoint)
+            .filter(models.Endpoint.target_id == target_id, models.Endpoint.path == "/api/test")
+            .first()
+        )
+        if existing is not None:
+            self.__class__.endpoint_id = existing.id
+            return
         resp = client.post(
             "/api/endpoints",
             json={
-                "target_id": self.__class__.target_id,
+                "target_id": target_id,
                 "path": "/api/test",
                 "method": "GET",
             },
@@ -127,9 +182,10 @@ class TestE2EFlow:
 
         self.__class__.endpoint_id = ep_id
 
-    def test_07_list_endpoints(self, client):
+    def test_07_list_endpoints(self, client, db_session):
         """Verify endpoint is listed."""
-        resp = client.get(f"/api/endpoints?target_id={self.__class__.target_id}")
+        target_id, _endpoint_id = self._ensure_endpoint(client, db_session)
+        resp = client.get(f"/api/endpoints?target_id={target_id}")
         assert resp.status_code == 200, resp.text
         data = resp.json()
         paths = [e["path"] for e in data.get("items", data if isinstance(data, list) else [])]
@@ -137,11 +193,12 @@ class TestE2EFlow:
 
     def test_08_create_finding(self, client, db_session):
         """Create a finding and verify persistence."""
+        target_id, endpoint_id = self._ensure_endpoint(client, db_session)
         resp = client.post(
             "/api/findings",
             json={
-                "target_id": self.__class__.target_id,
-                "endpoint_id": self.__class__.endpoint_id,
+                "target_id": target_id,
+                "endpoint_id": endpoint_id,
                 "severity": "high",
                 "title": "E2E Test Finding",
                 "description": "Test finding from E2E validation",

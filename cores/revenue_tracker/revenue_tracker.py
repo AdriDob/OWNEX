@@ -222,17 +222,6 @@ class RevenueOpportunity:
         # For now, return None if no deadline and no payment method reference
         return None
 
-    def compute_expected_cash_date(self) -> datetime | None:
-        """Compute expected cash date based on deadline or payment method days.
-
-        Rule: if deadline is set, use it. Otherwise, compute from created_at + days.
-        This integrates with PaymentMethod.days for the cashflow pipeline (Fase A).
-        """
-        if self.deadline is not None:
-            return self.deadline
-        # Fallback: compute from created_at + days (would need payment_method reference)
-        # For now, return None if no deadline and no payment method reference
-        return None
 
     def get_potential_earnings(self) -> Decimal:
         """Get potential earnings (amount * success_rate)"""

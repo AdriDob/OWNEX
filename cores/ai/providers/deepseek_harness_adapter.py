@@ -5,6 +5,7 @@ Purpose: Define the adapter module that integrates DeepSeek Harness as a first-c
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import AsyncGenerator
 

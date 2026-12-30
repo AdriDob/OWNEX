@@ -9,6 +9,7 @@ Usage:
     Then visit http://localhost:8000
 """
 
+import json
 import os
 import re
 from datetime import datetime, timedelta
@@ -149,27 +150,27 @@ async def dashboard():
             .container {{ max-width: 900px; margin: 0 auto; }}
             h1 {{ color: #10b981; border-bottom: 1px solid #333; padding-bottom: 1rem; }}
             .stats {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin: 2rem 0; }}
-            .stat-card {{ 
-                background: #1a1a1a; 
-                padding: 1.5rem; 
-                border-radius: 8px; 
+            .stat-card {{
+                background: #1a1a1a;
+                padding: 1.5rem;
+                border-radius: 8px;
                 border: 1px solid #333;
             }}
             .stat-number {{ font-size: 2rem; font-weight: bold; color: #10b981; }}
             .stat-label {{ color: #888; margin-top: 0.5rem; }}
             .section {{ margin: 2rem 0; }}
             h2 {{ color: #f59e0b; margin-top: 0; }}
-            pre {{ 
-                background: #1a1a1a; 
-                padding: 1rem; 
-                border-radius: 6px; 
+            pre {{
+                background: #1a1a1a;
+                padding: 1rem;
+                border-radius: 6px;
                 overflow-x: auto;
                 border: 1px solid #333;
             }}
-            .summary {{ 
-                background: #1a1a1a; 
-                padding: 1rem; 
-                border-radius: 6px; 
+            .summary {{
+                background: #1a1a1a;
+                padding: 1rem;
+                border-radius: 6px;
                 margin: 1rem 0;
                 border: 1px solid #333;
             }}
@@ -181,7 +182,7 @@ async def dashboard():
     <body>
         <div class="container">
             <h1>OWNEX Bounty Work Dashboard</h1>
-            
+
             <div class="stats">
                 <div class="stat-card">
                     <div class="stat-number">{stats["total_sessions"]}</div>
@@ -200,31 +201,31 @@ async def dashboard():
                     <div class="stat-label">Fuentes consultadas</div>
                 </div>
             </div>
-            
+
             <section class="section">
                 <h2>📅 Horas por día (últimos 30 días)</h2>
                 <pre>
 {stats["daily_hours"] if stats["daily_hours"] else "Sin datos de horas por día"}</pre>
             </section>
-            
+
             <section class="section">
                 <h2>📊 Distribución semanal</h2>
                 <pre>
 {json.dumps(stats["weekly_hours"], indent=2, default=lambda o: str(o))}</pre>
             </section>
-            
+
             <section class="section">
                 <h2>📈 Distribución mensual</h2>
                 <pre>
 {json.dumps(stats["monthly_hours"], indent=2, default=lambda o: str(o))}</pre>
             </section>
-            
+
             <section class="section">
                 <h2>💰 Plataformas por frecuencia</h2>
                 <pre>
 {json.dumps(stats["platform_counts"], indent=2)}</pre>
             </section>
-            
+
             <section class="section">
                 <h2>📈 Ingresos efectivos/hora</h2>
                 <p>Ingreso por hora calculado: <span class="{
