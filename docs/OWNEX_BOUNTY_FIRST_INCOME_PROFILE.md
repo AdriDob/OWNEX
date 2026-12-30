@@ -7,16 +7,16 @@
 - Security and vulnerability bounties.
 - Competitive audits, hackathons and technical prize challenges.
 - Funded development issues and sponsored Open Source work.
-- Agent-native reward tasks.
+- Agent-native reward tasks and AI-evaluation tasks with explicit task/reward terms.
 - Outcome-based QA, infrastructure, DevOps, API/SDK, data-engineering and technical-documentation tasks.
 
 ## Excluded from OWNEX's default revenue lane
 
 - Full-time and part-time employment.
 - Contract/freelance/retainer/project hiring workflows.
-- AI evaluation, data annotation and synthetic-data tasks intended for the user's personal platform accounts.
+- Data annotation and synthetic-data tasks without a defined paid task/reward model.
 
-Mindrift, Outlier and similar platforms remain available for user-requested personal assistance, but are not treated as OWNEX revenue engines.
+AI-evaluation platforms such as Mindrift and Outlier remain within the OWNEX income engine when the task terms, Argentina eligibility and payout path can be checked.
 
 ## Filtering contract
 
