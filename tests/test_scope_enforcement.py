@@ -92,7 +92,7 @@ class TestEnforcer:
             rules=[
                 ScopeRule(
                     asset_type=AssetType.URL,
-                    pattern=r"https://api\\.example\\.com/health",
+                    pattern="https://api\\.example\\.com/health",
                     is_in_scope=True,
                 )
             ],
