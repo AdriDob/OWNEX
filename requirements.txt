@@ -1,20 +1,20 @@
 python-dotenv>=1.0.0
 fastapi>=0.95.0
-uvicorn[standard]>=0.22.0
+uvicorn[standard]>=0.55.0
 # streamlit>=1.30.0  -- removed: no Streamlit dashboard, uses React frontend
 httpx>=0.24.0
 sqlalchemy>=2.0.0
 alembic>=1.13.0
 pydantic>=2.2.0
 requests>=2.31.0
-beautifulsoup4>=4.12.0
+beautifulsoup4>=4.15.0
 supabase>=2.0.0
 Pillow>=10.0.0
-PySide6>=6.6.0
+PySide6>=6.12.1
 qasync>=0.24.0
 
-jinja2>=3.0.0
-cvss>=3.0.0
+jinja2>=3.1.6
+cvss>=3.6
 psutil>=6.0.0
 pywin32>=306; sys_platform == 'win32'
 pywebview>=6.0.0
@@ -25,7 +25,7 @@ psycopg2-binary>=2.9.0
 cryptography>=41.0.0
 playwright>=1.40.0
 ruff==0.15.20
-mypy>=1.11.0
+mypy>=2.4.1
 pytest>=8.0.0
 pytest-cov>=5.0.0
 pytest-asyncio>=0.24.0
@@ -38,8 +38,8 @@ prometheus_client>=0.20.0
 email-validator>=2.0.0
 pydantic-settings>=2.0.0
 python-multipart>=0.0.9
-numpy>=1.26.0
-pandas>=2.0.0
+numpy>=2.4.6
+pandas>=3.1.2
 base58>=2.1.0
 solders>=0.3.0
 # taipy>=4.0.0  -- removed: dashboard_taipy/ directory does not exist
