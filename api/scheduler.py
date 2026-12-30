@@ -853,73 +853,12 @@ class ScanScheduler:
             session.close()
 
     async def _stage_ai_bounty(self):
-        logger.info("[AI_BOUNTY] Checking AI bounty programs...")
-        try:
-            from core.ai_bounty.engine import AIBountyEngine
+        """Fail closed until AI bounty targets have verified program scope."""
+        logger.warning(
+            "[AI_BOUNTY] Stage skipped: verified program scope and authorization are not integrated."
+        )
+        self._last_run["ai_bounty"] = datetime.now(UTC).timestamp()
 
-            engine = AIBountyEngine()
-            challenges = engine.discover_all()
-            logger.info("[AI_BOUNTY] %d AI bounty programs tracked", len(challenges))
-
-            total_findings = 0
-            for c in challenges:
-                if not c.targets:
-                    logger.info("[AI_BOUNTY] %s/%s: no targets to scan", c.platform, c.challenge_id)
-                    continue
-
-                logger.info(
-                    "[AI_BOUNTY] Scanning %s/%s: %d targets — %s",
-                    c.platform,
-                    c.challenge_id,
-                    len(c.targets),
-                    ", ".join(c.targets),
-                )
-
-                scan_result = engine.scan_challenge(
-                    platform=c.platform,
-                    challenge_id=c.challenge_id,
-                )
-                findings = scan_result.get("findings", [])
-                errors = scan_result.get("errors", [])
-                total_findings += len(findings)
-
-                if findings:
-                    logger.info(
-                        "[AI_BOUNTY] %s/%s: %d findings (%.0fms)",
-                        c.platform,
-                        c.challenge_id,
-                        len(findings),
-                        scan_result.get("scan_duration_ms", 0),
-                    )
-                if errors:
-                    for err in errors:
-                        logger.warning("[AI_BOUNTY] %s/%s scan error: %s", c.platform, c.challenge_id, err)
-
-                result = engine.assess_opportunity(c.platform, c.challenge_id)
-                if result.get("recommended_action") in ("high_priority", "worth_pursuing"):
-                    logger.info(
-                        "[AI_BOUNTY] %s/%s: EV=$%s/h — %s",
-                        c.platform,
-                        c.challenge_id,
-                        result.get("expected_value_per_hour", 0),
-                        result.get("recommended_action"),
-                    )
-
-            stats = engine.get_stats()
-            logger.info(
-                "[AI_BOUNTY] Stats: %d scans, %d findings (%d new), %d reports queued",
-                stats.get("total_scans", 0),
-                stats.get("total_findings", 0),
-                total_findings,
-                stats.get("total_reports_queued", 0),
-            )
-
-            self._last_run["ai_bounty"] = datetime.now(UTC).timestamp()
-        except ImportError as exc:
-            logger.warning("[AI_BOUNTY] Module not available: %s", exc)
-        except Exception as exc:
-            logger.warning("[AI_BOUNTY] Stage failed: %s", exc)
-            logger.debug("[AI_BOUNTY] Stage failure detail:", exc_info=True)
 
 
 # Tech tag → vuln type mapping bridges technology fingerprinting with
