@@ -1,0 +1,68 @@
+name: Reward Assurance
+
+on:
+  pull_request:
+    branches: [main, feat/reward-assurance-prioritization]
+    paths:
+      - "cores/opportunity/live_pipeline.py"
+      - "cores/opportunity/task_classifier.py"
+      - "tests/test_live_pipeline.py"
+      - "tests/test_task_classifier.py"
+      - "tests/test_payout_readiness.py"
+      - "cores/opportunity/payout_readiness.py"
+      - "docs/REWARD_ASSURANCE_POLICY.md"
+      - ".github/workflows/reward-assurance.yml"
+permissions:
+  contents: read
+
+concurrency:
+  group: reward-assurance-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reward-assurance-tests:
+    name: Reward Assurance tests + targeted Ruff
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install project dependencies
+        run: pip install -r requirements.txt -q
+      - name: Lint changed Python files
+        run: |
+          python -m pip install "ruff==0.15.20"
+          targets=()
+          for path in \
+            cores/opportunity/live_pipeline.py \
+            cores/opportunity/task_classifier.py \
+            cores/opportunity/payout_readiness.py \
+            tests/test_live_pipeline.py \
+            tests/test_task_classifier.py \
+            tests/test_payout_readiness.py; do
+            [[ -f "$path" ]] && targets+=("$path")
+          done
+          if ((${#targets[@]} == 0)); then
+            echo "No Reward Assurance Python files exist in this revision."
+          else
+            python -m ruff check "${targets[@]}"
+          fi
+      - name: Run reward assurance regression suites
+        run: |
+          targets=()
+          for path in \
+            tests/test_task_classifier.py \
+            tests/test_live_pipeline.py \
+            tests/test_payout_readiness.py; do
+            [[ -f "$path" ]] && targets+=("$path")
+          done
+          if ((${#targets[@]} == 0)); then
+            echo "No Reward Assurance regression tests exist in this revision."
+          else
+            python -m pytest "${targets[@]}" -q --tb=short -m "not network and not integration"
+          fi

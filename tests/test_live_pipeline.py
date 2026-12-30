@@ -15,6 +15,7 @@ from cores.opportunity.live_pipeline import (
     LiveStore,
     _platform_for,
     _to_live,
+    estimate_task,
     get_live_opportunities,
     live_opportunity_stats,
     platform_track_record,
@@ -94,11 +95,28 @@ class TestStore:
         assert store.all(status="expired")[0].id == "2"
 
     def test_persistence_roundtrip(self, store, tmp_path):
-        store.upsert(LiveOpportunity(id="1", platform="algora", adapter="a", title="t", url="u", reward=10.0))
+        reward_terms = {
+            "basis": "fixed_reward_schedule",
+            "verification_status": "source_verified",
+            "evidence_url": "https://example.org/security/policy",
+            "typical_reward_usd": 125.0,
+        }
+        store.upsert(
+            LiveOpportunity(
+                id="1",
+                platform="algora",
+                adapter="a",
+                title="t",
+                url="u",
+                reward=10.0,
+                reward_terms=reward_terms,
+            )
+        )
         store.save()
         store2 = LiveStore(tmp_path / "live.json")
         assert store2.stats()["total"] == 1
         assert store2.all()[0].reward == 10.0
+        assert store2.all()[0].reward_terms == reward_terms
 
 
 class TestScan:
@@ -930,6 +948,44 @@ class TestAiCostScoring:
         assert s["estimated_net_reward_usd"] < 0
         assert s["breakdown"]["reward_per_hour_fit"] == 3.0
 
+    @pytest.mark.parametrize("currency", ["EUR", "SOL", "USDC", "USDT"])
+    def test_non_usd_amount_is_not_assumed_to_be_usd(self, currency):
+        opp = LiveOpportunity(
+            id=f"non-usd-{currency.lower()}",
+            platform="algora",
+            adapter="algora",
+            title="Issue bounty",
+            url="https://github.com/example/project/issues/1",
+            reward=500.0,
+            currency=currency,
+            category="dev_bounty",
+        )
+
+        estimate = estimate_task(opp)
+        assert estimate["effective_reward_amount"] == 500.0
+        assert estimate["effective_reward_usd"] is None
+        assert estimate["reward_value_status"] == "UNCONVERTED_CURRENCY"
+
+        # A caller-supplied estimate cannot turn a non-USD nominal amount
+        # into USD merely by populating the legacy effective_reward_usd field.
+        score = score_opportunity(
+            opp,
+            estimate={
+                "effective_reward_usd": 500.0,
+                "effective_reward_amount": 500.0,
+                "estimated_effort_hours": 4.0,
+            },
+        )
+        assert score["advertised_reward_amount"] == 500.0
+        assert score["advertised_reward_currency"] == currency
+        assert score["advertised_reward_usd"] is None
+        assert score["reward_value_status"] == "UNCONVERTED_CURRENCY"
+        assert score["estimated_reward_usd"] == 0.0
+        assert score["estimated_net_reward_usd"] is None
+        assert score["estimated_net_per_hour_usd"] is None
+        assert score["estimated_gross_per_hour_usd"] is None
+        assert score["within_ai_budget"] is None
+
 
 class TestFundingState:
     def test_badge_detected_not_authorized(self):
@@ -947,6 +1003,43 @@ class TestFundingState:
         assert opp is not None
         s = score_opportunity(opp)
         assert s["funding"]["funding_state"] == "FUNDING_BADGE_DETECTED"
+
+    def test_program_maximum_is_not_scored_as_task_reward(self):
+        opp = LiveOpportunity(
+            id="program-max",
+            platform="hackerone",
+            adapter="hackerone",
+            title="Security program",
+            url="https://hackerone.com/programs/acme",
+            reward=10000.0,
+            category="bug_bounty",
+        )
+        score = score_opportunity(opp)
+        assert score["reward_basis"] == "program_max_payout"
+        assert score["advertised_reward_usd"] == 10000.0
+        assert score["estimated_reward_usd"] == 0.0
+        assert score["estimated_gross_per_hour_usd"] == 0.0
+
+    def test_source_verified_fixed_schedule_uses_typical_reward_not_maximum(self):
+        opp = LiveOpportunity(
+            id="fixed-schedule",
+            platform="hackerone",
+            adapter="hackerone",
+            title="Security program",
+            url="https://hackerone.com/programs/acme",
+            reward=10000.0,
+            category="bug_bounty",
+            reward_terms={
+                "basis": "fixed_reward_schedule",
+                "verification_status": "source_verified",
+                "evidence_url": "https://hackerone.com/acme/policy",
+                "typical_reward_usd": 250.0,
+            },
+        )
+        score = score_opportunity(opp)
+        assert score["reward_basis"] == "fixed_reward_schedule"
+        assert score["advertised_reward_usd"] == 10000.0
+        assert score["estimated_reward_usd"] == 250.0
 
 
 class TestIssueFreshness:
@@ -1025,6 +1118,109 @@ class TestAutonomousQueueV5:
         }
         assert "rank_score" in entry
         assert "excluded_by_eligibility" in result
+
+    def test_shared_contest_pool_gets_no_task_reward_credit_in_queue(self, store):
+        from cores.opportunity.live_pipeline import autonomous_task_queue
+
+        contest = self._opp(
+            "contest-pool",
+            platform="code4rena",
+            adapter="code4rena",
+            category="bug_bounty",
+            url="https://code4rena.com/audits/contest",
+            reward=20000.0,
+        )
+        store.upsert(contest)
+        result = autonomous_task_queue(store=store)
+        entry = next(item for item in result["queue"] if item["key"] == "code4rena:contest-pool")
+        assert entry["reward_basis"] == "shared_prize_pool"
+        assert entry["reward_basis_factor"] == 0.0
+
+    @pytest.mark.parametrize(
+        "stored_economics",
+        [
+            {},
+            {"kind": "AUDIT_CONTEST", "total_prize_pool_usd": 5000.0},
+            {
+                "kind": "AUDIT_CONTEST",
+                "total_prize_pool_usd": 5000.0,
+                "total_prize_pool_currency": "USD",
+            },
+        ],
+    )
+    def test_non_usd_contest_pool_is_not_reused_as_usd(self, stored_economics):
+        from cores.opportunity.live_pipeline import _audit_contest_economics
+
+        opp = LiveOpportunity(
+            id="non-usd-contest",
+            platform="code4rena",
+            adapter="code4rena",
+            title="Audit contest",
+            url="https://code4rena.com/audits/contest",
+            reward=5000.0,
+            currency="SOL",
+            category="bug_bounty",
+            raw={"economics": stored_economics} if stored_economics else {},
+        )
+
+        economics = _audit_contest_economics(opp, "audit_contest")
+        assert economics is not None
+        assert economics["total_prize_pool_usd"] is None
+        assert economics["total_prize_pool_amount"] == 5000.0
+        assert economics["total_prize_pool_currency"] == "SOL"
+        assert economics["reward_value_status"] == "UNCONVERTED_CURRENCY"
+
+    def test_unconverted_currency_cannot_dominate_usd_queue_ranking(self, store):
+        from cores.opportunity.live_pipeline import autonomous_task_queue
+
+        non_usd = self._opp("large-sol", reward=5000.0, currency="SOL")
+        usd = self._opp("small-usd", reward=20.0, currency="USD")
+        store.upsert(non_usd)
+        store.upsert(usd)
+
+        queue = autonomous_task_queue(store=store)["queue"]
+        assert queue[0]["key"] == "algora:small-usd"
+        sol_entry = next(item for item in queue if item["key"] == "algora:large-sol")
+        assert sol_entry["advertised_reward_usd"] is None
+        assert sol_entry["reward_value_status"] == "UNCONVERTED_CURRENCY"
+        assert sol_entry["rank_score"] == 0.0
+
+    def test_verified_fixed_schedule_queue_uses_typical_tier_not_program_max(self, store, monkeypatch):
+        from cores.opportunity import task_classifier
+        from cores.opportunity.live_pipeline import autonomous_task_queue
+
+        monkeypatch.setattr(
+            task_classifier,
+            "classify",
+            lambda _opp: {
+                "kind": "security_program",
+                "reward_class": "PROGRAM_LISTING",
+                "reward_basis": "fixed_reward_schedule",
+                "typical_reward_usd": 250.0,
+                "autonomy_score": 0.6,
+                "queue_category": "AUTONOMOUS_READY",
+                "autonomy_blockers": [],
+                "onboarding_required": False,
+                "in_scope": True,
+            },
+        )
+        monkeypatch.setattr(task_classifier, "is_autonomous", lambda _meta: True)
+
+        program = self._opp(
+            "fixed-schedule",
+            platform="hackerone",
+            adapter="hackerone",
+            category="bug_bounty",
+            reward=10000.0,
+        )
+        store.upsert(program)
+
+        result = autonomous_task_queue(store=store, include_plans=False)
+        entry = next(item for item in result["queue"] if item["key"] == "hackerone:fixed-schedule")
+        assert entry["advertised_reward_usd"] == 10000.0
+        assert entry["ranking_reward_usd"] == 250.0
+        assert entry["reward_value_status"] == "VERIFIED_FIXED_SCHEDULE_USD"
+        assert entry["rank_score"] < 10000.0
 
     def test_high_reward_ineligible_never_beats_eligible(self, store, monkeypatch):
         """A $10k ineligible item must not outrank an eligible $10 item."""

@@ -22,6 +22,7 @@ import asyncio
 import importlib
 import json
 import logging
+import math
 import os
 import re
 from dataclasses import asdict, dataclass, field
@@ -31,6 +32,29 @@ from types import SimpleNamespace
 from typing import Any
 
 logger = logging.getLogger("ownex.opportunity.live_pipeline")
+
+
+def _positive_finite_amount(amount: Any) -> float | None:
+    """Normalize a finite positive numeric amount without accepting booleans."""
+    if isinstance(amount, bool) or not isinstance(amount, (int, float)):
+        return None
+    try:
+        value = float(amount)
+    except (OverflowError, TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) and value > 0 else None
+
+
+def _usd_native_amount(amount: Any, currency: str | None) -> float | None:
+    """Return a comparable USD amount only for native USD-denominated values.
+
+    No implicit FX or crypto/stablecoin peg is assumed. Non-USD nominal
+    amounts remain visible to the caller but receive no USD ranking credit.
+    """
+    if str(currency or "").strip().upper() != "USD":
+        return None
+    return _positive_finite_amount(amount)
+
 
 # Module-path fetchers that hit real public APIs. Each returns
 # ``list[dict]`` in the forge RawOpportunity-dict shape. Credential-gated
@@ -148,6 +172,9 @@ class LiveOpportunity:
     # are verified money states; advertised/awarded NEVER emit
     # PAYMENT_CONFIRMED nor count as income.
     payment_state: str = "advertised"
+    # Curated reward terms. Never populated from an unverified badge or
+    # arbitrary scraped claim; source verification is required by policy.
+    reward_terms: dict[str, Any] | None = None
     fetched_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     last_seen_at: str = ""
     evidence_url: str = ""
@@ -202,6 +229,8 @@ class LiveStore:
         existing.reward = opp.reward or existing.reward
         existing.description = opp.description or existing.description
         existing.tags = opp.tags or existing.tags
+        if opp.reward_terms:
+            existing.reward_terms = opp.reward_terms
         # Reappeared in a fresh fetch → live evidence again.
         if existing.status == "expired":
             existing.status = "discovered"
@@ -453,6 +482,18 @@ _ELIGIBILITY_RANK = {
     ELIGIBILITY_FULLY_ELIGIBLE: 3,
 }
 
+# Reward-basis multipliers for queue ordering. A contest's total pool is
+# not an individual reward; program maxima are not per-task EV.
+_REWARD_BASIS_FACTORS = {
+    "task_amount": 1.0,
+    "fixed_reward_schedule": 1.0,
+    # Pools and program ceilings are not attributable to an individual task.
+    "shared_prize_pool": 0.0,
+    "program_max_payout": 0.0,
+    "unknown": 0.0,
+    "not_task_reward": 0.0,
+}
+
 # Ranking-only nudge: better-evidenced eligibility ranks slightly higher.
 # This is a heuristic ordering factor, never an eligibility upgrade.
 _ELIGIBILITY_SORT_FACTOR = {
@@ -684,11 +725,35 @@ def _audit_contest_economics(opp: LiveOpportunity, kind: str) -> dict[str, Any] 
     est = (raw.get("execution") or {}).get("estimate") or raw.get("estimate") or {}
     econ = est.get("economics") or raw.get("economics")
     if isinstance(econ, dict) and econ:
-        return econ
-    pool = opp.reward if isinstance(opp.reward, (int, float)) and opp.reward > 0 else est.get("effective_reward_usd")
+        normalized_econ = dict(econ)
+        # The canonical opportunity currency is authoritative. A stale
+        # derived economics payload cannot relabel a non-USD source as USD.
+        pool_currency = str(
+            opp.currency or normalized_econ.get("total_prize_pool_currency") or "USD"
+        ).strip().upper()
+        if pool_currency != "USD":
+            # Older prepared workspaces may have mislabeled a nominal pool
+            # as USD. Preserve the nominal amount, but fail closed on USD.
+            pool_amount = (
+                _positive_finite_amount(normalized_econ.get("total_prize_pool_amount"))
+                or _positive_finite_amount(opp.reward)
+            )
+            normalized_econ["total_prize_pool_amount"] = pool_amount
+            normalized_econ["total_prize_pool_currency"] = pool_currency
+            normalized_econ["total_prize_pool_usd"] = None
+            normalized_econ["reward_value_status"] = (
+                "UNCONVERTED_CURRENCY" if pool_amount is not None else "AMOUNT_UNKNOWN"
+            )
+        return normalized_econ
+    pool_amount = _positive_finite_amount(opp.reward) or _positive_finite_amount(est.get("effective_reward_amount"))
+    pool_usd = _usd_native_amount(pool_amount, opp.currency)
+    pool_currency = str(opp.currency or "").strip().upper() or None
     return {
         "kind": "AUDIT_CONTEST",
-        "total_prize_pool_usd": pool,
+        "total_prize_pool_usd": pool_usd,
+        "total_prize_pool_amount": pool_amount,
+        "total_prize_pool_currency": pool_currency,
+        "reward_value_status": "USD_NATIVE" if pool_usd is not None else "UNCONVERTED_CURRENCY" if pool_amount else "AMOUNT_UNKNOWN",
         "individual_reward_range_usd": None,
         "entry_fee_usd": None,
         "entry_fee_currency": None,
@@ -778,7 +843,34 @@ def autonomous_task_queue(
             entry["economics"] = econ
         if include_plans:
             entry["plan"] = build_plan(opp, meta)
-        reward_ev = meta["autonomy_score"] * max(float(opp.reward or 0.0), 0.0)
+        reward_basis = meta.get("reward_basis", "unknown")
+        reward_basis_factor = _REWARD_BASIS_FACTORS.get(reward_basis, 0.0)
+        advertised_reward_usd = _usd_native_amount(opp.reward, opp.currency)
+        nominal_reward = _positive_finite_amount(opp.reward)
+        if reward_basis == "fixed_reward_schedule":
+            ranking_reward_usd = _positive_finite_amount(meta.get("typical_reward_usd"))
+            ranking_value_status = "VERIFIED_FIXED_SCHEDULE_USD" if ranking_reward_usd is not None else "USD_TASK_REWARD_UNAVAILABLE"
+        elif reward_basis == "task_amount":
+            ranking_reward_usd = advertised_reward_usd
+            ranking_value_status = (
+                "USD_NATIVE" if ranking_reward_usd is not None
+                else "UNCONVERTED_CURRENCY" if nominal_reward is not None
+                else "AMOUNT_UNKNOWN"
+            )
+        else:
+            ranking_reward_usd = None
+            ranking_value_status = (
+                "UNCONVERTED_CURRENCY" if nominal_reward is not None and advertised_reward_usd is None
+                else "USD_TASK_REWARD_UNAVAILABLE"
+            )
+        entry["advertised_reward_usd"] = advertised_reward_usd
+        entry["ranking_reward_usd"] = ranking_reward_usd
+        entry["reward_value_status"] = ranking_value_status
+        # A nominal amount in EUR, SOL, USDC, or any other non-USD unit is
+        # not comparable to USD tasks until an evidence-backed FX layer exists.
+        # Fixed schedules use the verified typical tier, never the program max.
+        reward_ev = meta["autonomy_score"] * (ranking_reward_usd or 0.0) * reward_basis_factor
+        entry["reward_basis_factor"] = reward_basis_factor
         entry["rank_score"] = round(
             reward_ev * _ELIGIBILITY_SORT_FACTOR.get(elig["status"], 0.7) * comp_mult,
             4,
@@ -1401,17 +1493,26 @@ def estimate_task(opp: LiveOpportunity, issue: dict[str, Any] | None = None) -> 
     else:
         difficulty = "medium"
     effort_hours = {"easy": 1.0, "medium": 4.0, "hard": 12.0}[difficulty]
-    reward = opp.reward if isinstance(opp.reward, (int, float)) else None
+    reward = _positive_finite_amount(opp.reward)
     bounty = (issue or {}).get("bounty_hint")
-    effective_reward = bounty if isinstance(bounty, (int, float)) else reward
+    effective_reward_amount = _positive_finite_amount(bounty) or reward
+    currency = str(opp.currency or "USD").strip().upper()
+    effective_reward_usd = _usd_native_amount(effective_reward_amount, currency)
+    reward_value_status = (
+        "USD_NATIVE" if effective_reward_usd is not None
+        else "UNCONVERTED_CURRENCY" if effective_reward_amount is not None
+        else "AMOUNT_UNKNOWN"
+    )
     return {
         "difficulty": difficulty,
         "estimated_effort_hours": effort_hours,
         "advertised_reward": reward,
-        "currency": opp.currency,
+        "currency": currency,
         "bounty_hint": bounty,
-        "effective_reward_usd": effective_reward,
-        "note": "heuristic estimate — actual effort depends on codebase; reward is advertised, not confirmed",
+        "effective_reward_amount": effective_reward_amount,
+        "effective_reward_usd": effective_reward_usd,
+        "reward_value_status": reward_value_status,
+        "note": "heuristic effort estimate; only native USD amounts are comparable in USD until an evidence-backed FX conversion is available",
     }
 
 
@@ -1707,10 +1808,15 @@ async def prepare_execution(
         # ETAPA 8 (V4.3): prize pool is NOT an individual reward. Without
         # grounded win/acceptance probabilities EV stays UNKNOWN — the pool
         # only ranks relative attractiveness, never expected payout.
-        pool = estimate.get("effective_reward_usd") or opp.reward
+        pool_amount = _positive_finite_amount(estimate.get("effective_reward_amount")) or _positive_finite_amount(opp.reward)
+        pool_usd = _usd_native_amount(pool_amount, opp.currency)
+        pool_currency = str(opp.currency or "").strip().upper() or None
         estimate["economics"] = {
             "kind": "AUDIT_CONTEST",
-            "total_prize_pool_usd": pool,
+            "total_prize_pool_usd": pool_usd,
+            "total_prize_pool_amount": pool_amount,
+            "total_prize_pool_currency": pool_currency,
+            "reward_value_status": "USD_NATIVE" if pool_usd is not None else "UNCONVERTED_CURRENCY" if pool_amount is not None else "AMOUNT_UNKNOWN",
             "individual_reward_range_usd": None,
             "entry_fee_usd": contest_scope.get("entry_fee_usd"),
             "entry_fee_currency": contest_scope.get("entry_fee_currency"),
@@ -2354,9 +2460,42 @@ def score_opportunity(
     eligibility = eligibility if eligibility is not None else evaluate_eligibility(opp)
     estimate = estimate if estimate is not None else estimate_task(opp)
 
-    reward_usd = estimate.get("effective_reward_usd")
-    if not isinstance(reward_usd, (int, float)) or reward_usd <= 0:
-        reward_usd = opp.reward if isinstance(opp.reward, (int, float)) else 0.0
+    from cores.opportunity.task_classifier import classify
+
+    reward_classification = classify(opp)
+    reward_basis = reward_classification.get("reward_basis", "unknown")
+    advertised_currency = str(opp.currency or "USD").strip().upper()
+    advertised_reward_amount = _positive_finite_amount(estimate.get("effective_reward_amount"))
+    if advertised_reward_amount is None:
+        # Backward-compatible custom estimates may expose only the USD field.
+        # It is accepted only when the canonical opportunity currency is USD.
+        legacy_estimate_amount = (
+            estimate.get("effective_reward_usd")
+            if advertised_currency == "USD"
+            else opp.reward
+        )
+        advertised_reward_amount = _positive_finite_amount(legacy_estimate_amount)
+    if advertised_reward_amount is None:
+        advertised_reward_amount = _positive_finite_amount(opp.reward)
+
+    advertised_reward_usd = _usd_native_amount(advertised_reward_amount, advertised_currency)
+    if reward_basis == "fixed_reward_schedule":
+        reward_usd = float(reward_classification["typical_reward_usd"])
+    elif reward_basis == "task_amount":
+        reward_usd = advertised_reward_usd or 0.0
+    else:
+        reward_usd = 0.0
+    unconverted_task_amount = (
+        reward_basis == "task_amount"
+        and advertised_reward_amount is not None
+        and advertised_reward_usd is None
+    )
+    reward_value_status = (
+        "VERIFIED_FIXED_SCHEDULE_USD" if reward_basis == "fixed_reward_schedule"
+        else "USD_NATIVE" if advertised_reward_usd is not None
+        else "UNCONVERTED_CURRENCY" if unconverted_task_amount
+        else "USD_TASK_REWARD_UNAVAILABLE"
+    )
     effort = estimate.get("estimated_effort_hours") or opp.effort_hours or 4.0
 
     # Reward value: capped log-ish tiers — a $500 unknown-requirement task
@@ -2426,22 +2565,29 @@ def score_opportunity(
             freshness_factor = 0.5
         reward_score = round(reward_score * freshness_factor, 1)
 
-    rph = reward_usd / max(effort, 0.5)
-    # Net-of-AI-cost reward-per-hour: a $40 bounty is not profitable if the
-    # agent loop burns $30 of model time. Estimate only — labeled, not billed.
+    # Do not manufacture a negative USD PnL for an amount whose currency
+    # has not been converted. Keep USD cost visible, but leave USD net/hour
+    # unknown until a supported conversion source exists.
     ai_cost_usd = round(effort * _AI_COST_PER_HOUR_USD, 2)
-    net_reward_usd = round(reward_usd - ai_cost_usd, 2)
-    rph_net = net_reward_usd / max(effort, 0.5)
-    if rph_net >= 50:
-        effort_score = 15.0
-    elif rph_net >= 20:
-        effort_score = 12.0
-    elif rph_net >= 10:
-        effort_score = 9.0
-    elif net_reward_usd > 0:
-        effort_score = 6.0
+    if unconverted_task_amount:
+        rph = None
+        net_reward_usd = None
+        rph_net = None
+        effort_score = 3.0  # conservative ranking while reward value is incomparable
     else:
-        effort_score = 3.0
+        rph = reward_usd / max(effort, 0.5)
+        net_reward_usd = round(reward_usd - ai_cost_usd, 2)
+        rph_net = net_reward_usd / max(effort, 0.5)
+        if rph_net >= 50:
+            effort_score = 15.0
+        elif rph_net >= 20:
+            effort_score = 12.0
+        elif rph_net >= 10:
+            effort_score = 9.0
+        elif net_reward_usd > 0:
+            effort_score = 6.0
+        else:
+            effort_score = 3.0
 
     # Confidence: eligibility report dimensions + payment + AR.
     barrier_states = [eligibility.get(d) for d in _BARRIER_PENALTIES]
@@ -2488,14 +2634,20 @@ def score_opportunity(
         },
         "track_record": tr,
         "funding": assess_funding_state(opp),
+        "reward_basis": reward_basis,
+        "reward_basis_evidence_url": reward_classification.get("reward_terms_evidence_url"),
+        "advertised_reward_amount": round(float(advertised_reward_amount), 2) if advertised_reward_amount is not None else None,
+        "advertised_reward_currency": advertised_currency,
+        "advertised_reward_usd": round(advertised_reward_usd, 2) if advertised_reward_usd is not None else None,
+        "reward_value_status": reward_value_status,
         "estimated_reward_usd": round(float(reward_usd), 2),
         "estimated_effort_hours": effort,
         "estimated_ai_cost_usd": ai_cost_usd,
         "ai_budget_usd": _MAX_AI_COST_PER_PROJECT_USD,
-        "within_ai_budget": ai_cost_usd <= _MAX_AI_COST_PER_PROJECT_USD and net_reward_usd > 0,
+        "within_ai_budget": None if unconverted_task_amount else ai_cost_usd <= _MAX_AI_COST_PER_PROJECT_USD and net_reward_usd > 0,
         "estimated_net_reward_usd": net_reward_usd,
-        "estimated_net_per_hour_usd": round(rph_net, 2),
-        "estimated_gross_per_hour_usd": round(rph, 2),
+        "estimated_net_per_hour_usd": round(rph_net, 2) if rph_net is not None else None,
+        "estimated_gross_per_hour_usd": round(rph, 2) if rph is not None else None,
         "confidence": confidence,
         "blockers": list(eligibility.get("blockers") or []),
         "note": "score is a heuristic ranking aid — advertised reward is not confirmed income",
