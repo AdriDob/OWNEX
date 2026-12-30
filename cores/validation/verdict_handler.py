@@ -22,15 +22,20 @@ class VerdictHandler:
         evidence_records: list[dict[str, Any]],
         comparison_summary: dict[str, Any] | None = None,
     ) -> models.Finding | None:
-        db_verdict = self._save_verdict(verdict, endpoint_id, comparison_summary)
-        self._save_evidence(db_verdict.id, evidence_records)
-
         if verdict.status == "confirmed":
             LOG.warning(
-                "Blocked Finding promotion for verdict %s: "
+                "Downgrading claimed confirmed verdict %s to inconclusive: "
                 "verified scope and evidence provenance are not attached",
                 verdict.hot_path_id,
             )
+            verdict.status = "inconclusive"
+            verdict.reason = (
+                f"{verdict.reason} | Promotion blocked: verified scope and "
+                "experimental evidence provenance are unavailable."
+            )
+
+        db_verdict = self._save_verdict(verdict, endpoint_id, comparison_summary)
+        self._save_evidence(db_verdict.id, evidence_records)
         return None
 
     def _save_verdict(
