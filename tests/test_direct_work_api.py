@@ -354,6 +354,10 @@ class TestDeliveryFlow:
             reward=200,
             barrier_score=80,
             employment_type="bounty",
+            kind="bounty",
+            compensation_type="BOUNTY_REWARD",
+            eligibility_status="FULLY_ELIGIBLE",
+            status="ready_to_deliver",
             ready_to_deliver=True,
         )
         monkeypatch.setattr("api.routers.direct_work.get_workbank", lambda: bank)
@@ -416,6 +420,7 @@ class TestDeliveryFlow:
                 make_opp(
                     id="deliv-1",
                     payment=120.0,
+                    eligibility_status="FULLY_ELIGIBLE",
                     description="Fix the login rate-limit bypass",
                     url="https://opire.dev/task/deliv-1",
                 )
@@ -451,7 +456,7 @@ class TestDeliveryFlow:
 
         bank = WorkBank(tmp_path / "wb.json")
         monkeypatch.setattr("api.routers.direct_work.get_workbank", lambda: bank)
-        bank.daily_cycle([make_opp(id="pend-1", payment=60.0)], target=1)
+        bank.daily_cycle([make_opp(id="pend-1", payment=60.0, eligibility_status="FULLY_ELIGIBLE")], target=1)
 
         resp = client.get("/direct-work/deliver/pending")
         assert resp.status_code == 200
@@ -743,7 +748,16 @@ class TestAutoSubmitTruthfulness:
         from types import SimpleNamespace
 
         from api.routers import direct_work
-        from cores.direct_work_engine.models import Opportunity, OpportunityCategory, WorkPlatform
+        from cores.direct_work_engine.models import (
+            CompensationType,
+            EligibilityStatus,
+            EmploymentType,
+            Opportunity,
+            OpportunityCategory,
+            OpportunityKind,
+            PaymentMethod,
+            WorkPlatform,
+        )
         from cores.direct_work_engine.workbank import WorkBank
 
         bank = WorkBank(tmp_path / "workbank.json")
@@ -755,6 +769,12 @@ class TestAutoSubmitTruthfulness:
                     platform=WorkPlatform.OPIRE,
                     category=OpportunityCategory.DEV_BOUNTY,
                     payment=100,
+                    payment_method=PaymentMethod.CRYPTO,
+                    remote=True,
+                    employment_type=EmploymentType.BOUNTY,
+                    kind=OpportunityKind.BOUNTY,
+                    compensation_type=CompensationType.BOUNTY_REWARD,
+                    eligibility_status=EligibilityStatus.FULLY_ELIGIBLE,
                 )
             ]
         )

@@ -97,6 +97,9 @@ def test_automation_gains_with_bank(
             reward=80.0,
             barrier_score=80.0,
             employment_type="contract",
+            eligibility_status="FULLY_ELIGIBLE",
+            kind="bounty",
+            compensation_type="BOUNTY_REWARD",
             status="ready_to_deliver",
             ready_to_deliver=True,
         )

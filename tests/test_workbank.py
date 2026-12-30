@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from api.routers.direct_work import router
 from cores.direct_work_engine.extension import ExtensionEvaluator
 from cores.direct_work_engine.models import (
+    EligibilityStatus,
     EmploymentType,
     ExperienceLevel,
     Opportunity,
@@ -32,6 +33,7 @@ def make_opp(**overrides) -> Opportunity:
         "payment": 500.0,
         "payment_method": PaymentMethod.PAYPAL,
         "employment_type": EmploymentType.BOUNTY,
+        "eligibility_status": EligibilityStatus.FULLY_ELIGIBLE,
     }
     data.update(overrides)
     return Opportunity(**data)

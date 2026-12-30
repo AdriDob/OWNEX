@@ -41,8 +41,21 @@ class TestClassify:
     def test_audit_contest_is_autonomous(self):
         meta = classify(_opp(platform="code4rena", adapter="code4rena", category="bug_bounty", url="https://code4rena.com/audits/2026-01-acme", reward=20000.0))
         assert meta["kind"] == "audit_contest"
-        assert meta["reward_basis"] == "task_amount"
+        assert meta["reward_basis"] == "contest_prize_pool"
         assert is_autonomous(meta)
+
+    def test_ai_evaluation_task_requires_human_platform_access(self):
+        meta = classify(_opp(
+            platform="outlier",
+            adapter="outlier",
+            category="ai_evaluation",
+            url="https://outlier.ai/tasks/123",
+            reward=45.0,
+        ))
+        assert meta["kind"] == "ai_evaluation_task"
+        assert meta["reward_basis"] == "task_amount"
+        assert meta["queue_category"] == "HUMAN_ONBOARDING_REQUIRED"
+        assert not is_autonomous(meta)
 
     def test_sponsors_out_of_scope(self):
         meta = classify(_opp(platform="github_sponsors", adapter="github_sponsors", category="dev_bounty", url="https://github.com/sponsors/foo"))
@@ -372,6 +385,26 @@ class TestAuditContestEconomics:
         assert entry["kind"] == "audit_contest"
         assert entry["competition"]["applied"] is False
         assert entry["competition"]["reason"] == "audit_contest_prize_pool_model"
+
+    def test_large_contest_pool_does_not_outrank_a_concrete_task_reward(self, tmp_path):
+        issue = _live(
+            "issue",
+            platform="algora",
+            adapter="algora",
+            category="dev_bounty",
+            title="Specific funded issue",
+            url="https://github.com/acme/repo/issues/7",
+            reward=100.0,
+        )
+        store = _store_with(tmp_path, [issue, self._contest(reward=2_000_000.0)])
+
+        result = autonomous_task_queue(store=store)
+        by_key = {item["key"]: item for item in result["queue"]}
+
+        assert result["queue"][0]["key"] == "algora:issue"
+        assert by_key["cantina:c1"]["reward_basis"] == "contest_prize_pool"
+        assert by_key["cantina:c1"]["ranking_reward_usd"] is None
+        assert by_key["cantina:c1"]["rank_score"] == 0.0
 
     def test_economics_block_synthesized_with_ev_unknown(self, tmp_path):
         store = _store_with(tmp_path, [self._contest()])
