@@ -1,0 +1,87 @@
+"""Regression tests for stopping unscoped active reconnaissance."""
+
+from __future__ import annotations
+
+import asyncio
+from unittest.mock import MagicMock
+
+import pytest
+from fastapi import HTTPException
+
+from api.routers.scans import launch_scan as api_launch_scan
+from api.routers.scans import run_nuclei_scan, run_unified_scan
+from api.routers.targets import trigger_target_scan
+from api.scheduler import ScanScheduler
+from core.cycles.security import SecurityCycle
+from core.cycles.tasks import advance_security_pipeline
+from cores.orchestrator.scan_service import launch_scan as service_launch_scan
+
+
+def _assert_service_unavailable(callable_) -> None:
+    with pytest.raises(HTTPException) as exc:
+        callable_()
+    assert exc.value.status_code == 503
+
+
+def test_scan_service_rejects_before_database_or_network_work() -> None:
+    session = MagicMock()
+
+    _assert_service_unavailable(
+        lambda: asyncio.run(
+            service_launch_scan(
+                target_name="example",
+                target_domain="example.invalid",
+                target_mode="FAST",
+                session=session,
+            )
+        )
+    )
+
+    session.query.assert_not_called()
+    session.add.assert_not_called()
+    session.commit.assert_not_called()
+
+
+def test_public_scan_endpoint_rejects_before_opening_database() -> None:
+    _assert_service_unavailable(lambda: asyncio.run(api_launch_scan(None)))
+
+
+def test_unified_scan_endpoint_rejects_before_scanner_initialization() -> None:
+    _assert_service_unavailable(lambda: asyncio.run(run_unified_scan(None)))
+
+
+def test_nuclei_endpoint_rejects_before_tempfiles_or_scanner_initialization() -> None:
+    _assert_service_unavailable(lambda: asyncio.run(run_nuclei_scan(None)))
+
+
+def test_target_scan_endpoint_rejects_before_target_lookup() -> None:
+    _assert_service_unavailable(lambda: asyncio.run(trigger_target_scan(123, None)))
+
+
+def test_security_cycle_pipeline_is_skipped_without_authoritative_scope() -> None:
+    cycle = SecurityCycle.__new__(SecurityCycle)
+
+    result = cycle.run_pipeline({"target": "example.invalid", "scope": ["example.invalid"]})
+
+    assert result["overall"] == "skipped"
+    assert result["stages_completed"] == 0
+    assert result["promotion_blocked"] is True
+    assert result["reason"] == "verified_program_scope_required_before_recon"
+    assert result["results"] == []
+
+
+def test_scheduled_security_advancement_does_not_resolve_or_scan_targets() -> None:
+    result = advance_security_pipeline()
+
+    assert result["status"] == "skipped"
+    assert result["promotion_blocked"] is True
+    assert result["targets"] == []
+
+
+def test_legacy_scheduler_recon_stage_is_noop() -> None:
+    scheduler = ScanScheduler.__new__(ScanScheduler)
+    scheduler._last_run = {}
+
+    asyncio.run(scheduler._stage_recon())
+
+    assert "recon" in scheduler._last_run
