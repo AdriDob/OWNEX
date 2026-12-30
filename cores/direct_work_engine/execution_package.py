@@ -399,8 +399,15 @@ def build_execution_package(
     # Canonical WorkBank items, however, must pass the same delivery gate as the
     # API and selector before a persisted execution package can be created.
     if all(hasattr(item, name) for name in ("eligibility_status", "ready_to_deliver", "status", "kind")):
-        from cores.direct_work_engine.workbank import _work_item_reward_basis
+        from cores.direct_work_engine.workbank import (
+            _is_personal_assistance_item,
+            _work_item_reward_basis,
+        )
 
+        if _is_personal_assistance_item(item):
+            raise ValueError(
+                "Personal AI-evaluation tasks belong to the personal assistance lane, not OWNEX revenue packaging"
+            )
         basis = _work_item_reward_basis(item)
         eligibility = str(getattr(item.eligibility_status, "value", item.eligibility_status) or "UNKNOWN")
         if (
