@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/workbank-first-payout-selector-20261230
+      - feat/workbank-first-payout-selector-20261230-rebased
     paths:
       - ".github/workflows/workbank-first-payout.yml"
       - "api/routers/direct_work.py"
