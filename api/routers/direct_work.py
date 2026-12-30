@@ -195,7 +195,6 @@ _INCOME_MAX_DEFAULT_PROFILE: dict[str, Any] = {
         "ml_engineering",
         "llm_engineering",
         "prompt_engineering",
-        "ai_evaluation",
         "blockchain_development",
         "smart_contracts",
         "competitions",
@@ -219,7 +218,7 @@ _INCOME_MAX_DEFAULT_PROFILE: dict[str, Any] = {
         "mobile_development",
         "desktop_development",
     ],
-    "excluded_categories": ["data_annotation", "synthetic_data"],
+    "excluded_categories": ["data_annotation", "synthetic_data", "ai_evaluation"],
     "excluded_kinds": ["job"],
     "excluded_employment_types": [
         "full_time",
