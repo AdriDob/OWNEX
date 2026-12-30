@@ -97,9 +97,33 @@ class SmartRouter:
                 scored.append((score, provider_id, model_id))
 
         if not scored:
-            # Fallback: any available model
-            provider_id, model_id = candidates[0]
-            return self._create_decision(provider_id, model_id, context, 0.1, "fallback: no scored candidates")
+            # Keep fallback selection task-aware when health or budget filtering
+            # leaves no scored candidates (for example, local providers are not
+            # running in CI). Prefer the model that satisfies the most required
+            # capabilities, then a model specialized for the task.
+            code_tasks = {TaskType.CODE, TaskType.DEBUG, TaskType.REFACTOR, TaskType.TEST}
+
+            def fallback_key(candidate: tuple[str, str]) -> tuple[int, int]:
+                _, candidate_model_id = candidate
+                candidate_caps = self._registry.get_model_capabilities(candidate_model_id)
+                matched = (
+                    len(context.required_capabilities & candidate_caps.supports)
+                    if candidate_caps
+                    else 0
+                )
+                code_specialized = int(
+                    context.task_type in code_tasks and "coder" in candidate_model_id.lower()
+                )
+                return matched, code_specialized
+
+            provider_id, model_id = max(candidates, key=fallback_key)
+            return self._create_decision(
+                provider_id,
+                model_id,
+                context,
+                0.1,
+                "fallback: no scored candidates; task-aware model preference",
+            )
 
         # Sort by score (highest first)
         scored.sort(key=lambda x: x[0], reverse=True)
