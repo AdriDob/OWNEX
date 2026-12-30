@@ -173,14 +173,23 @@ class WorkItem:
         data = asdict(self)
         basis = _work_item_reward_basis(self)
         data["reward_basis"] = basis
+        personal_assistance = _is_personal_assistance_item(self)
         selectable = (
             basis == "task_amount"
             and self.status == "ready_to_deliver"
             and self.ready_to_deliver
             and self.eligibility_status == "FULLY_ELIGIBLE"
+            and not personal_assistance
         )
         data["selectable_for_delivery"] = selectable
         data["selection_status"] = self.status
+        data["ownex_income_eligible"] = not personal_assistance
+        data["income_lane"] = "personal_assistance" if personal_assistance else "ownex_revenue"
+        data["personal_task_reward"] = self.reward if personal_assistance else None
+        if personal_assistance and self.status not in {"delivered", "expired", "blocked"}:
+            data["status"] = "personal_assistance"
+            data["selection_status"] = "personal_assistance"
+            data["ready_to_deliver"] = False
         if basis in {"program_max_payout", "contest_prize_pool"} and self.status not in {"delivered", "expired", "blocked"}:
             data["status"] = "research_required"
             data["selection_status"] = "research_required"
@@ -243,6 +252,20 @@ def _work_item_reward_basis(item: WorkItem) -> str:
         kind=item.kind,
         compensation_type=item.compensation_type,
         explicit=item.reward_basis,
+    )
+
+
+_PERSONAL_ASSISTANCE_PLATFORMS = frozenset({"mindrift", "outlier", "alignerr", "remotasks"})
+
+
+def _is_personal_assistance_item(item) -> bool:
+    category = getattr(item, "category", "")
+    category = getattr(category, "value", category)
+    platform = getattr(item, "platform", "")
+    platform = getattr(platform, "value", platform)
+    return (
+        str(category or "").strip().lower() == "ai_evaluation"
+        or str(platform or "").strip().lower() in _PERSONAL_ASSISTANCE_PLATFORMS
     )
 
 
@@ -309,6 +332,7 @@ def _overview_sort_key(item: WorkItem) -> tuple:
         "program_max_payout": 2,
         "contest_prize_pool": 3,
         "not_task_reward": 4,
+        "personal_assistance": 5,
     }
     status_order = {
         "ready_to_deliver": 0,
@@ -317,7 +341,10 @@ def _overview_sort_key(item: WorkItem) -> tuple:
         "ready_to_apply": 3,
     }
     return (
-        basis_order.get(_work_item_reward_basis(item), 1),
+        basis_order.get(
+            "personal_assistance" if _is_personal_assistance_item(item) else _work_item_reward_basis(item),
+            1,
+        ),
         status_order.get(item.status, 4),
         not item.payment_proven,
         -item.barrier_score,
@@ -328,17 +355,20 @@ def _overview_sort_key(item: WorkItem) -> tuple:
 def _selection_entry(item: WorkItem) -> dict:
     basis = _work_item_reward_basis(item)
     is_task_amount = basis == "task_amount"
+    personal_assistance = _is_personal_assistance_item(item)
     verified_marker = item.payment_proven or any(
         entry.startswith("reward_verified:") for entry in item.deliverables
     )
     reasons: list[str] = []
-    if item.ready_to_deliver and item.status == "ready_to_deliver" and is_task_amount and item.eligibility_status == "FULLY_ELIGIBLE":
+    if personal_assistance:
+        reasons.append("Personal AI-evaluation task: OWNEX may assist the user, but this is not OWNEX revenue work")
+    elif item.ready_to_deliver and item.status == "ready_to_deliver" and is_task_amount and item.eligibility_status == "FULLY_ELIGIBLE":
         reasons.append("WorkBank status is ready_to_deliver and Argentina eligibility/payout evidence is resolved")
     elif is_task_amount and item.eligibility_status != "FULLY_ELIGIBLE":
         reasons.append(item.access_requirement or "Argentina eligibility and payout route need human verification")
     elif item.status == "needs_access" and is_task_amount:
         reasons.append(item.access_requirement or "platform access needs a human step")
-    if is_task_amount:
+    if is_task_amount and not personal_assistance:
         reasons.append("reward is classified as a per-task amount, not a program ceiling")
     elif basis == "program_max_payout":
         reasons.append("published amount is a program maximum; it is not an individual task reward")
@@ -348,7 +378,7 @@ def _selection_entry(item: WorkItem) -> dict:
         reasons.append("reward basis is unknown and needs manual verification")
     if verified_marker:
         reasons.append("reward amount is source-verified; this is not evidence of funds received")
-    elif item.reward > 0 and is_task_amount:
+    elif item.reward > 0 and is_task_amount and not personal_assistance:
         reasons.append("advertised task reward is not a collected payment")
     if item.eligibility_status != "FULLY_ELIGIBLE":
         reasons.append("Argentina eligibility and the payout route still require confirmation")
@@ -357,10 +387,13 @@ def _selection_entry(item: WorkItem) -> dict:
     return {
         **item.to_dict(),
         "reward_basis": basis,
-        "individual_task_reward": item.reward if is_task_amount else None,
+        "individual_task_reward": item.reward if is_task_amount and not personal_assistance else None,
+        "personal_task_reward": item.reward if personal_assistance and is_task_amount else None,
+        "ownex_income_eligible": not personal_assistance,
+        "income_lane": "personal_assistance" if personal_assistance else "ownex_revenue",
         "reward_terms_status": "source_verified" if verified_marker else ("advertised" if item.reward > 0 else "unknown"),
         "reward_per_hour": round(item.reward / item.estimated_time_hours, 2)
-        if is_task_amount and item.estimated_time_hours and item.estimated_time_hours > 0
+        if is_task_amount and not personal_assistance and item.estimated_time_hours and item.estimated_time_hours > 0
         else None,
         "selection_reasons": reasons,
     }
@@ -688,6 +721,7 @@ class WorkBank:
         limit = max(1, min(int(limit), 100))
         ready: list[WorkItem] = []
         unblock: list[WorkItem] = []
+        personal_assistance: list[WorkItem] = []
         programs: list[WorkItem] = []
         contests: list[WorkItem] = []
         review: list[WorkItem] = []
@@ -697,6 +731,9 @@ class WorkBank:
                 or item.status in {"expired", "blocked", "delivered"}
                 or item.eligibility_status == "INELIGIBLE"
             ):
+                continue
+            if _is_personal_assistance_item(item):
+                personal_assistance.append(item)
                 continue
             basis = _work_item_reward_basis(item)
             if basis == "not_task_reward":
@@ -717,6 +754,7 @@ class WorkBank:
 
         ready.sort(key=_selection_sort_key, reverse=True)
         unblock.sort(key=_selection_sort_key, reverse=True)
+        personal_assistance.sort(key=_selection_sort_key, reverse=True)
         programs.sort(key=lambda item: (item.barrier_score, bool(item.url), bool(item.source)), reverse=True)
         contests.sort(key=lambda item: (item.barrier_score, bool(item.url), bool(item.source)), reverse=True)
         review.sort(key=lambda item: (item.barrier_score, bool(item.url), bool(item.source)), reverse=True)
@@ -743,6 +781,7 @@ class WorkBank:
             "counts": {
                 "ready_for_delivery": len(ready),
                 "needs_access_task_reward": len(unblock),
+                "personal_assistance_tasks": len(personal_assistance),
                 "security_program_leads": len(programs),
                 "contest_prize_pools": len(contests),
                 "reward_basis_review": len(review),
@@ -750,11 +789,13 @@ class WorkBank:
             "next_action": next_action,
             "ready_for_delivery": [_selection_entry(item) for item in ready[:limit]],
             "needs_access_task_reward": [_selection_entry(item) for item in unblock[:limit]],
+            "personal_assistance_tasks": [_selection_entry(item) for item in personal_assistance[:limit]],
             "security_program_leads": [_selection_entry(item) for item in programs[:limit]],
             "contest_prize_pools": [_selection_entry(item) for item in contests[:limit]],
             "reward_basis_review": [_selection_entry(item) for item in review[:limit]],
             "policy_note": (
-                "Prioridad basada en estado, evidencia y bloqueo. Solo task_amount es una recompensa individual; "
+                "Prioridad basada en estado, evidencia y bloqueo. Solo task_amount fuera del carril personal puede "
+                "ser recompensa individual de OWNEX; Mindrift/Outlier son asistencia personal. "
                 "program_max_payout y contest_prize_pool no son ingreso esperado ni pago confirmado."
             ),
         }
@@ -804,6 +845,8 @@ class WorkBank:
         item = self.get_item(item_id)
         if item is None:
             return "Work-bank item not found"
+        if _is_personal_assistance_item(item):
+            return "Esta tarea pertenece al carril de asistencia personal; no es un ingreso de OWNEX ni se prepara como bounty."
         basis = _work_item_reward_basis(item)
         if basis == "program_max_payout":
             return "El importe es el máximo publicado de un programa, no una recompensa individual. Investigar un target y demostrar impacto antes de preparar una entrega."
@@ -828,6 +871,7 @@ class WorkBank:
             and i.status == "ready_to_deliver"
             and i.eligibility_status == "FULLY_ELIGIBLE"
             and _work_item_reward_basis(i) == "task_amount"
+            and not _is_personal_assistance_item(i)
         ]
         ready.sort(key=_selection_sort_key, reverse=True)
         return ready[:limit]
@@ -860,8 +904,12 @@ class WorkBank:
             and i.status == "ready_to_deliver"
             and i.eligibility_status == "FULLY_ELIGIBLE"
             and _work_item_reward_basis(i) == "task_amount"
+            and not _is_personal_assistance_item(i)
         ]
-        needs_access = [i for i in self._items.values() if i.status == "needs_access"]
+        needs_access = [
+            i for i in self._items.values()
+            if i.status == "needs_access" and not _is_personal_assistance_item(i)
+        ]
         research_required = [i for i in self._items.values() if i.status == "research_required"]
         delivered = [i for i in self._items.values() if i.status == "delivered"]
         rejected = rejected or {}
