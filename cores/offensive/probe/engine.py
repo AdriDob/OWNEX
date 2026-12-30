@@ -51,121 +51,22 @@ class ProbeEngine:
         test_value_override: str = "",
         verify_request: bool = True,
     ) -> ProbeResult:
-        """Probe an endpoint to confirm or reject the hypothesis.
-
-        Args:
-            hypothesis: The hypothesis to test.
-            host: Base URL (e.g. https://api.target.com). Falls back to hypothesis.endpoint.
-            auth_headers: Auth headers needed to reach the endpoint.
-            extra_headers: Additional headers for all requests.
-            baseline_params: Override params for the baseline request.
-            test_value_override: Override the test value for the vulnerability.
-            verify_request: Send a third verification request if confirmed.
-
-        Returns:
-            ProbeResult with evidence and confirmation status.
-        """
-        started_at = datetime.now(UTC).isoformat()
-        result = ProbeResult(
+        """Return an unexecuted result until verified scope is integrated."""
+        now = datetime.now(UTC).isoformat()
+        return ProbeResult(
             hypothesis_id=hypothesis.id,
             vulnerability_type=hypothesis.vulnerability_type,
             endpoint=hypothesis.endpoint,
             method=hypothesis.method.upper(),
-            started_at=started_at,
+            confirmed=False,
+            confidence=0.0,
+            started_at=now,
+            completed_at=now,
+            error=(
+                "Active probing is disabled until verified program scope and "
+                "request-bound evidence provenance are enforced."
+            ),
         )
-
-        try:
-            test_value = test_value_override or _test_value_for(hypothesis.vulnerability_type)
-            base_url = host or _extract_host(hypothesis.endpoint)
-            vuln_param = hypothesis.parameters_of_interest[0] if hypothesis.parameters_of_interest else ""
-
-            if not vuln_param:
-                result.error = "No parameters of interest to test"
-                result.completed_at = datetime.now(UTC).isoformat()
-                return result
-
-            method = hypothesis.method.upper()
-            all_headers = dict(extra_headers or {})
-            if auth_headers:
-                all_headers.update(auth_headers)
-            all_headers.setdefault("User-Agent", _USER_AGENT)
-
-            # Build test params: replace the vulnerable param with test value
-            test_params = dict(baseline_params or {})
-            for p in hypothesis.parameters_of_interest:
-                test_params[p] = test_value
-
-            # Build baseline params (normal values)
-            bl_params = dict(baseline_params or {})
-            for p in hypothesis.parameters_of_interest:
-                if p not in bl_params:
-                    bl_params[p] = _baseline_value_for(p)
-
-            with httpx.Client(timeout=_TIMEOUT, verify=False) as client:
-                # Step 1: Baseline request
-                bl_evidence = self._send_request(
-                    client=client,
-                    label="baseline",
-                    method=method,
-                    url=base_url,
-                    params=bl_params,
-                    headers=all_headers,
-                    body=hypothesis.relationship_context.collection_endpoint or None,
-                )
-                result.evidence.append(bl_evidence)
-
-                # Step 2: Test request with malicious payload
-                test_evidence = self._send_request(
-                    client=client,
-                    label="test",
-                    method=method,
-                    url=base_url,
-                    params=test_params,
-                    headers=all_headers,
-                    body=hypothesis.relationship_context.collection_endpoint or None,
-                )
-                result.evidence.append(test_evidence)
-
-                # Step 3: Analyze for vulnerability
-                detection = _detect_vulnerability(
-                    hypothesis.vulnerability_type,
-                    bl_evidence.response,
-                    test_evidence.response,
-                    vuln_param,
-                    test_value,
-                    bl_params.get(vuln_param, ""),
-                )
-
-                result.confirmed = detection["confirmed"]
-                result.confidence = detection["confidence"]
-                result.detection_method = detection["method"]
-                result.detection_details = detection["details"]
-                result.false_positive_risk = detection["false_positive_risk"]
-                result.alternative_explanations = detection["alternative_explanations"]
-                result.test_value = test_value
-                result.vulnerable_param = vuln_param
-                result.test_request = test_evidence.request
-                result.baseline_response = bl_evidence.response
-                result.test_response = test_evidence.response
-
-                # Step 4: Verification request if confirmed
-                if result.confirmed and verify_request:
-                    verify_evidence = self._send_request(
-                        client=client,
-                        label="verify",
-                        method=method,
-                        url=base_url,
-                        params=bl_params,
-                        headers=all_headers,
-                    )
-                    result.evidence.append(verify_evidence)
-
-        except Exception as exc:
-            logger.warning("[PROBE] Error probing %s: %s", hypothesis.endpoint, exc)
-            result.error = str(exc)[:200]
-
-        result.completed_at = datetime.now(UTC).isoformat()
-        return result
 
     def probe_raw(
         self,
@@ -175,38 +76,13 @@ class ProbeEngine:
         params: dict[str, str] | None = None,
         body: Any = None,
     ) -> ProbeResponse:
-        """Send a single HTTP request and return the response.
-
-        Useful for manual testing or verification.
-        """
-        all_headers = dict(headers or {})
-        all_headers.setdefault("User-Agent", _USER_AGENT)
-
-        try:
-            with httpx.Client(timeout=_TIMEOUT, verify=False) as client:
-                start = time.monotonic()
-                response = client.request(
-                    method=method,
-                    url=url,
-                    headers=all_headers,
-                    params=params,
-                    content=json.dumps(body) if isinstance(body, dict) else body,
-                )
-                elapsed = (time.monotonic() - start) * 1000
-                body_text = response.text[:_MAX_BODY_SAMPLE]
-                return ProbeResponse(
-                    status_code=response.status_code,
-                    headers=dict(response.headers),
-                    body=body_text,
-                    body_size=len(response.content),
-                    elapsed_ms=round(elapsed, 1),
-                )
-        except Exception as exc:
-            return ProbeResponse(
-                status_code=0,
-                body=str(exc),
-                body_size=0,
-            )
+        """Refuse raw requests until verified program scope is enforced."""
+        return ProbeResponse(
+            status_code=0,
+            body="Active probing is disabled until verified program scope is enforced.",
+            body_size=0,
+            elapsed_ms=0.0,
+        )
 
     def execute_plan(
         self,
@@ -214,98 +90,22 @@ class ProbeEngine:
         auth_headers: dict[str, str] | None = None,
         extra_headers: dict[str, str] | None = None,
     ) -> ProbeResult:
-        """Execute a TestPlan and return the consolidated result.
-
-        Sends baseline, then iterates over all attack steps with multiple payloads,
-        compares responses, and scores confidence.
-        """
-        started_at = datetime.now(UTC).isoformat()
-        base_url = plan.target
-        result = ProbeResult(
+        """Return an unexecuted plan result until verified scope is integrated."""
+        now = datetime.now(UTC).isoformat()
+        return ProbeResult(
             hypothesis_id=plan.hypothesis_id,
             vulnerability_type=plan.vulnerability_type,
             endpoint=plan.endpoint_path,
             method=plan.steps[0].method if plan.steps else "GET",
-            started_at=started_at,
+            confirmed=False,
+            confidence=0.0,
+            started_at=now,
+            completed_at=now,
+            error=(
+                "Active plan execution is disabled until verified program scope "
+                "and request-bound evidence provenance are enforced."
+            ),
         )
-
-        if not plan.steps:
-            result.error = "No attack steps in plan"
-            result.completed_at = datetime.now(UTC).isoformat()
-            return result
-
-        all_headers = dict(extra_headers or {})
-        if auth_headers:
-            all_headers.update(auth_headers)
-        all_headers.setdefault("User-Agent", _USER_AGENT)
-
-        all_responses: list[tuple[AttackStep, ProbeResponse]] = []
-
-        with httpx.Client(timeout=_TIMEOUT, verify=False) as client:
-            for step in plan.steps:
-                probe_req = step.to_request(base_url)
-                ev = self._send_request(
-                    client=client,
-                    label=step.purpose,
-                    method=probe_req.method,
-                    url=probe_req.url,
-                    params=probe_req.params,
-                    headers=all_headers,
-                    body=probe_req.body,
-                )
-                result.evidence.append(ev)
-                all_responses.append((step, ev.response))
-
-        if not all_responses:
-            result.error = "No responses collected"
-            result.completed_at = datetime.now(UTC).isoformat()
-            return result
-
-        baseline_resp = all_responses[0][1]
-        detection = _detect_from_plan(all_responses, plan, baseline_resp)
-        result.confirmed = detection["confirmed"]
-        result.confidence = detection["confidence"]
-        result.detection_method = detection["method"]
-        result.detection_details = detection["details"]
-        result.false_positive_risk = detection["false_positive_risk"]
-        result.alternative_explanations = detection["alternative_explanations"]
-        result.baseline_response = baseline_resp
-
-        # Populate test_value and vulnerable_param from best detection
-        if detection.get("tested_params"):
-            best_params = detection["tested_params"]
-            result.vulnerable_param = next(iter(best_params), "")
-            result.test_value = best_params.get(result.vulnerable_param, "")
-        if detection.get("tested_payload_key"):
-            result.detection_details += f" (payload: {detection['tested_payload_key']})"
-
-        for step, resp in all_responses[1:]:
-            if resp.status_code in (200, 201) and resp.body_size > 10:
-                result.test_response = resp
-                result.test_request = step.to_request(base_url)
-                break
-
-        # Verify step if confirmed
-        if result.confirmed:
-            bl_step = plan.steps[0] if plan.steps else None
-            if bl_step:
-                try:
-                    with httpx.Client(timeout=_TIMEOUT, verify=False) as client:
-                        verify_ev = self._send_request(
-                            client=client,
-                            label="verify",
-                            method=bl_step.method,
-                            url=base_url,
-                            params=bl_step.params,
-                            headers=all_headers,
-                            body=bl_step.body,
-                        )
-                        result.evidence.append(verify_ev)
-                except Exception:
-                    pass
-
-        result.completed_at = datetime.now(UTC).isoformat()
-        return result
 
     def _send_request(
         self,
@@ -317,44 +117,11 @@ class ProbeEngine:
         headers: dict[str, str] | None,
         body: Any = None,
     ) -> ProbeEvidence:
-        """Send a single request and return ProbeEvidence."""
-        start = time.monotonic()
-        response_url = url
-        try:
-            response = client.request(
-                method=method,
-                url=url,
-                headers=headers,
-                params=params,
-                content=json.dumps(body) if isinstance(body, dict) else body,
-            )
-            elapsed = (time.monotonic() - start) * 1000
-            body_text = response.text[:_MAX_BODY_SAMPLE]
-            response_url = str(response.url)
-            probe_resp = ProbeResponse(
-                status_code=response.status_code,
-                headers=dict(response.headers),
-                body=body_text,
-                body_size=len(response.content),
-                elapsed_ms=round(elapsed, 1),
-            )
-        except Exception as exc:
-            probe_resp = ProbeResponse(
-                status_code=0,
-                body=str(exc),
-                body_size=0,
-            )
-
-        probe_req = ProbeRequest(
-            method=method,
-            url=response_url,
-            headers=dict(headers or {}),
-            body=body,
-            params=dict(params or {}),
+        """Hard stop for direct callers of the raw HTTP transport helper."""
+        raise RuntimeError(
+            "Raw HTTP probes are disabled until verified program scope and "
+            "request-bound evidence provenance are enforced."
         )
-
-        return ProbeEvidence(label=label, request=probe_req, response=probe_resp)
-
 
 # ── Helpers ─────────────────────────────────────────────────────
 
