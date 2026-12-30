@@ -89,10 +89,15 @@ class RevenuePipeline:
         evidence: dict[str, Any] | None = None,
         api_key: str = "",
     ) -> PipelineResult:
-        """Submit a finding as a report to a bug bounty platform.
+        """Fail closed until an auditable approval is bound to the exact report."""
+        return PipelineResult(
+            success=False,
+            error=(
+                "External report submission is disabled until a persistent human "
+                "approval is bound to the exact finding, platform, program and report content."
+            ),
+        )
 
-        Flow: find finding → create/update Report → submit via platform → record SubmissionRecord
-        """
         db = SessionLocal()
         try:
             finding = db.query(Finding).filter(Finding.id == finding_id).first()
