@@ -259,7 +259,12 @@ async def list_knowledge(category: str | None = None):
 
 @router.post("/deep-study/{target_id}")
 async def deep_study_target(target_id: int):
-    """Run AEGIS Deep Study Mode on a target — tech fingerprinting, hypotheses, playbooks, and COPILOT plan."""
+    """Temporarily disable active Deep Study until program scope is enforced."""
+    raise HTTPException(
+        status_code=503,
+        detail="Aegis Deep Study is disabled until verified program scope and authorization are enforced.",
+    )
+
     try:
         from apps.aegis.engines.deep_study import DeepStudyEngine
         from cores.tools.httpx import HttpxTool
