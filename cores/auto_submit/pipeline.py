@@ -324,21 +324,6 @@ class AutoSubmitPipeline:
                     "submission_disabled_until_report_bound_approval",
                 )
 
-                # Check rate limit
-                max_per_hour = thresholds.get("max_submissions_per_hour", _MAX_SUBMISSIONS_PER_HOUR)
-                within_limit, rate_msg = _check_rate_limit(max_per_hour)
-                if not within_limit:
-                    logger.warning("[AUTO-SUBMIT] Rate limit for finding %s: %s", finding_id, rate_msg)
-                    return self._queue_for_review(finding, platform, total, classification, f"rate_limit: {rate_msg}")
-
-                logger.info(
-                    "[AUTO-SUBMIT] Auto-submitting finding %s (reason: %s, score: %.1f)",
-                    finding_id,
-                    submit_reason,
-                    total,
-                )
-                return self._auto_submit(finding, platform, quality_score, payload, submit_reason)
-
             # Queue for review if above review threshold
             if total >= self.review_threshold:
                 return self._queue_for_review(finding, platform, total, classification, "below_elite_threshold")
