@@ -349,3 +349,39 @@ This confirms that the previously documented generic status-update, active valid
 6. CATEYE context loss and SQLAlchemy Session sharing in parallel validation.
 
 No item in this list proves past misuse or past external submission. These are source-level reachable capabilities and missing guards verified on remote `main`; no live request was executed in this review.
+
+
+## 13. Existing human-approval infrastructure — what can be reused
+
+There is an existing authenticated approval pattern in `api/routers/execution_queue.py`:
+
+- `POST /api/execution-queue/{item_id}/approve` extracts the user/session token and derives `approved_by` from the validated session, not from the request body.
+- It calls `core.execution_queue.driver.approve_and_execute()`.
+- The driver only accepts an item in `waiting_human`, sets `payload.approved=True` and `payload.approved_by`, and then routes it to the executor.
+- The driver contains a pre-execution mutating-action guard in `_run_platform_executor()`.
+
+This is a useful pattern to adapt, but it is **not yet a complete report-submission approval system**:
+
+1. `_MUTATING_ACTIONS` includes `submit_work`, `submit_pitch`, `submit_pr`, `submit`, etc., but not `submit_report`.
+2. `_route_to_executor()` has no dedicated `revenue` / bounty-report executor route.
+3. The payload stores `approved` and `approved_by`, but no approval timestamp, reviewer session/audit reference, exact report-content digest, platform/program binding or expiry.
+4. An approval can therefore not be proven to apply to the exact report content that will later be submitted.
+5. `api/routers/human_actions.py` is a read-only parser for `docs/FINAL_HUMAN_ACTIONS.md`; it is not an approval mutation API.
+6. `cores/opportunity.live_pipeline.record_approval()` is an approval pattern for an opportunity/workspace lifecycle, not an approval bound to a bug-bounty report payload.
+
+**Implementation recommendation:** adapt the existing Execution Queue human gate rather than create another independent approval service, but strengthen the item contract before routing report submissions:
+- store a canonical report draft and SHA-256 digest;
+- bind approval to `finding_id`, exact platform/program and report digest;
+- record authenticated reviewer identity, server-side timestamp, decision and reason;
+- make approval single-use and invalidate it when the report payload changes;
+- require the executor to recompute and compare the digest immediately before `RevenuePipeline.submit_report()`;
+- add `submit_report` as a mutating action and a dedicated Revenue executor only after these invariants are implemented;
+- keep the scheduled/event-triggered paths limited to creating or updating `waiting_human` items.
+
+Do not route through the current generic driver unchanged: `payload.approved=True` alone is too weak for a high-impact bounty disclosure.
+
+## 14. Current state after six source passes
+
+- Six documentation/source-review commits are now expected on `research/finding-yield-diagnostic-20261230` (verify compare before relying on this count).
+- The review identified fail-open/unused scope enforcement, an actively reachable validation API without scope checks, mock-backed confirmation/persistence, direct status confirmation, confidence-only promotion, empty-evidence Finding persistence, direct evidence-free revenue submission, and a weakly bound existing human-approval mechanism.
+- No local checkout, uncommitted agent work, local test results, or runtime state were available in this environment. No code or operational data was modified; no scheduler, backend, active scan, or external submission was run.
