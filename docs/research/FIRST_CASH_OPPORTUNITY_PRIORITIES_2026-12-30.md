@@ -190,3 +190,41 @@ Wallet oficial: https://github.com/byteball/obyte-gui-wallet
 - El historial no demuestra que un reporte nuevo sea aceptado ni que el pago a Argentina esté resuelto. El contador de reportes pagados y la mediana de resolución son señales históricas del programa, no garantía de pago ni tasa personal de aceptación.
 
 **Siguiente paso técnico sugerido:** hacer un triage read-only de los cambios recientes de multisig y de los demás targets de Obyte incluidos en la scope, comparando los commits de las últimas semanas con pruebas existentes y advisories. Excluir explícitamente issue #308 y cualquier hallazgo ya publicado. Toda PoC debe correr localmente contra el código clonado; no hacer fuzzing de nodos en producción ni interactuar con wallets de terceros.
+
+
+## 10. Segunda verificación comparativa para el primer cobro (30 Dec 2026)
+
+### Obyte — ventaja: código público localizable
+
+- Página oficial de programa e información: https://immunefi.com/bug-bounty/obyte/information/
+- La tabla Web/App es individual y fija: Medium USD 1.000, High USD 1.700 y Critical USD 2.500. El Critical Smart Contract/Web-App está limitado a USD 2.500; el máximo de USD 50.000 corresponde al caso extraordinario de Blockchain/DLT definido por el programa, no a la recompensa típica.
+- Payout directo de la Obyte Foundation denominado en USD y entregado en GBYTE, BTC o USDT; el programa declara que no requiere KYC. Esto no confirma por sí solo la retirada desde Argentina ni elimina los requisitos de la plataforma de cash-out elegida.
+- La página de scope incluye 11 activos: Core Library, Wallet, Counterstake y varios Autonomous Agents. Impactos y exclusiones deben verificarse por categoría antes de analizar cada activo.
+- GitHub API verificó `byteball/ocore` público, no archivado, JavaScript/MIT, con HEAD `c2d46e507929a4eadf0c5087571fd24a102a1403` al 30 Dec 2026 19:35 UTC. Los cambios recientes modifican `wallet_defined_by_keys.js`, `arbiter_contract.js`, `wallet.js` y `prosaic_contract.js`, con validaciones recientes de multisig/cosigner.
+- Observación de triage, NO vulnerabilidad: GitHub Code Search devuelve `validateWalletDefinitionTemplate` sólo en su definición dentro de `wallet_defined_by_keys.js`; la función no aparece en el bloque de exports inspeccionado. Por tanto, no asumir que el nuevo guard de direcciones duplicadas sea una ruta activa hasta mapear sus callers completos. Tampoco se encontraron tests específicos de estos cuatro módulos en el directorio `test/` listado. Ausencia de cobertura no equivale a bug bounty elegible.
+- Issue público #308 (`Light mode skips signature verification`) existe desde 14 Sep 2026 y debe quedar excluido como conocido. Su descripción habla de un falso `is_spent` local y recuperable al cambiar de hub/reimportar; no presentarlo como robo de fondos ni como hallazgo nuevo.
+- El panel muestra contadores que varían entre las representaciones consultadas (aprox. USD 94.4k/396 reportes frente a USD 94.5k/399). No usar el contador ni la mediana de resolución como predicción del tiempo personal de aceptación o pago.
+
+### DAWN USD.infra — ventaja: recompensas Web/App más altas en Low/Medium
+
+- Página oficial: https://immunefi.com/bug-bounty/dawn/information/
+- Pagos en USDC sobre Solana, denominados en USD; el programa declara que no requiere KYC.
+- Recompensa individual publicada para Web/App y Smart Contract: Low USD 1.000, Medium USD 2.000 y High USD 3.500; Critical USD 25.000–50.000. Los niveles Critical no deben usarse como expectativa de primer cobro.
+- Scope explícito: API pública de lectura (`GET /project`, `GET /project/metrics`, `GET /nav/*`, `GET /vault/solana/nav`, `GET /health`), dashboard público Next.js, configuración/integración del vault de DAWN, USD.infra mint/pause y exchange-rate publisher BNB Chain.
+- Excluir indexer interno, manager detrás de WireGuard, rutas admin protegidas, internals del programa Loopscale, Squads V4, Pyth/Chainlink y dependencias. Los known issues publicados (LocalStorage JWT del manager, ripcord no-kill-switch, replay sin timestamp, admin seed operacional, roles planos y feed antiguo) no son elegibles.
+- La página declara una auditoría Adevar del 25 Jun 2026; cualquier problema abierto/no resuelto documentado en esa auditoría queda fuera. No se localizó un repositorio público de `infrafi-api` o `infrafi-web` en esta pasada; no concluir que no exista, pero exigir el repositorio/commit exacto antes de invertir horas.
+
+### Ingreso paralelo — usar el carril de coding, no una publicación irrelevante
+
+- Se encontraron listados oficiales de Outlier para `General Inbound (Coding)` y `Coding Expert - LATAM`, ambos con Argentina incluida como ubicación remota. El primero anuncia hasta USD 30/h y pago por PayPal o AirTM; el techo no es una tarifa garantizada ni confirma asignación inmediata.
+- La FAQ oficial indica onboarding general de 30–90 minutos, verificación de identidad, proyectos con onboarding específico y pagos semanales los martes por trabajo del ciclo anterior. No hay garantía de que se asigne un proyecto luego de registrarse.
+- La imagen de una publicación `Arabic Writer — Earn $7.50/hr` no acredita una oportunidad de coding ni debe usarse como evidencia de tarifa para este perfil.
+- Enlaces: https://app.outlier.ai/opportunities/4705643005 y https://app.outlier.ai/opportunities/4549070005 ; pagos y onboarding: https://outlier.ai/faq
+
+### Priorización actualizada
+
+1. Mantener Outlier Coding / Coding Expert LATAM como carril paralelo de primer ingreso, sujeto a screening y asignación.
+2. Primer sprint técnico provisional: Obyte Core Library / Wallet, porque el código del repositorio está disponible para reproducir tests y trazar los cambios recientes. Revisar sólo activos e impactos que el scope oficial admite; descartar de antemano #308 y todo issue/advisory divulgado.
+3. Mantener DAWN como candidato de payout superior, pero no iniciar análisis profundo hasta obtener y verificar código/commit del API/dashboard o seleccionar uno de los activos on-chain de DAWN con tooling local disponible. No tocar Loopscale internals.
+4. Antes de cualquier reporte, confirmar en la cuenta real de payout el método de recepción/retiro desde Argentina. “No KYC” en el programa no garantiza que exchange, wallet o rampa fiat no solicite identidad.
+5. No hay vulnerabilidad nueva confirmada, PoC, reporte enviado ni pago recibido por esta segunda pasada. Ingresos externos verificados: USD 0.
