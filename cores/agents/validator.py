@@ -86,10 +86,11 @@ class ValidatorAgent(BaseAgent):
         verdicts = {}
         for idx, ep in enumerate(clean[:20]):  # Limit for performance
             risk_score = ep.get("risk_score", 0)
-            status = "confirmed" if risk_score > 0.6 else "unconfirmed"
+            # Risk scoring prioritizes a candidate; it is not exploit evidence.
+            status = "inconclusive"
             verdicts[f"{idx}:{ep.get('path', '/')}"] = {
                 "status": status,
-                "confidence": min(risk_score + 0.2, 0.99),
+                "confidence": min(risk_score, 0.6),
                 "risk_score": risk_score,
                 "path": ep.get("path", "/"),
                 "method": ep.get("method", "GET"),
