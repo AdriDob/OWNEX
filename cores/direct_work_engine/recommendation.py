@@ -363,9 +363,12 @@ class IntelligentRecommender:
             kind_value = getattr(kind, "value", kind)
             if str(category) in excluded_categories:
                 continue
-            if str(employment_type) in excluded_employment_types:
-                continue
             if str(kind_value) in excluded_kinds:
+                continue
+            # Explicit outcome-based kinds take precedence over stale legacy
+            # employment labels supplied by some bounty adapters.
+            is_outcome_based = str(kind_value) in {"bounty", "task", "competition"}
+            if str(employment_type) in excluded_employment_types and not is_outcome_based:
                 continue
             if profile.min_payment > 0.0 and opp.payment < profile.min_payment:
                 continue
