@@ -89,119 +89,14 @@ class RevenuePipeline:
         evidence: dict[str, Any] | None = None,
         api_key: str = "",
     ) -> PipelineResult:
-        """Fail closed until an auditable approval is bound to the exact report."""
+        """Fail closed until approval is persisted against the exact report."""
         return PipelineResult(
             success=False,
             error=(
-                "External report submission is disabled until a persistent human "
-                "approval is bound to the exact finding, platform, program and report content."
+                "External report submission is disabled until a persistent human approval "
+                "is bound to the exact finding, platform, program and report content."
             ),
         )
-
-        db = SessionLocal()
-        try:
-            finding = db.query(Finding).filter(Finding.id == finding_id).first()
-            if not finding:
-                return PipelineResult(success=False, error=f"Finding {finding_id} not found")
-
-            vuln_type = evidence.get("vulnerability_type", "") if evidence else (finding.vulnerability_type or "generic")
-            summary = evidence.get("summary", "") if evidence else (finding.description or "")[:200]
-            cvss = evidence.get("cvss_score", 0.0) if evidence else 0.0
-            target_name = evidence.get("target", "") if evidence else ""
-
-            report = Report(
-                finding_ids=json.dumps([finding_id]),
-                program=program,
-                target=target_name,
-                vulnerability=vuln_type,
-                severity=_cvss_to_severity(cvss),
-                status="draft",
-                content=json.dumps(evidence) if evidence else "",
-                evidence_count=1 if evidence else 0,
-                estimated_reward=0.0,
-                confirmed_reward=0.0,
-            )
-            db.add(report)
-            db.flush()
-
-            platform = self._get_platform(platform_id)
-            if platform is None:
-                db.rollback()
-                return PipelineResult(
-                    success=False,
-                    error=f"Platform '{platform_id}' not found or not supported",
-                    report_id=report.id,
-                )
-
-            report_data = self._build_report_data(finding, evidence, report, program)
-            result = platform.submit(report_data, api_key)
-
-            submission = SubmissionRecord(
-                report_id=report.id,
-                platform=platform_id,
-                external_id=result.external_id if result.success else "",
-                status="submitted" if result.success else "failed",
-                extra_data=json.dumps(
-                    {
-                        "evidence_summary": summary[:100],
-                        "vuln_type": vuln_type,
-                        "submission_error": result.error if not result.success else "",
-                    }
-                ),
-            )
-            db.add(submission)
-            db.flush()
-
-            if result.success:
-                report.status = "submitted"
-                db.flush()
-
-                self._publish(
-                    "revenue:report_submitted",
-                    report_id=report.id,
-                    finding_id=finding_id,
-                    platform=platform_id,
-                    program=program,
-                    external_id=result.external_id,
-                )
-
-            else:
-                self._publish(
-                    "revenue:submission_failed",
-                    report_id=report.id,
-                    finding_id=finding_id,
-                    platform=platform_id,
-                    error=result.error,
-                )
-
-            _record_revenue_event(
-                db,
-                "report_submitted" if result.success else "submission_failed",
-                report_id=report.id,
-                finding_id=finding_id,
-                platform=platform_id,
-                program=program,
-                amount=0.0,
-                metadata={"external_id": result.external_id, "error": result.error if not result.success else ""},
-            )
-
-            db.commit()
-            return PipelineResult(
-                success=result.success,
-                submission_id=submission.id,
-                report_id=report.id,
-                external_id=result.external_id,
-                url=result.url,
-                status=submission.status,
-                error=result.error,
-            )
-
-        except Exception as exc:
-            db.rollback()
-            logger.exception("[REVENUE] submit_report failed")
-            return PipelineResult(success=False, error=str(exc))
-        finally:
-            db.close()
 
     def check_submission_status(self, submission_id: int, api_key: str = "") -> PipelineResult:
         """Check external status of a submission on its platform."""
