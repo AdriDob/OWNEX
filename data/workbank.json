@@ -8,7 +8,7 @@
       "source": null,
       "severity": null,
       "reward": 2000.0,
-      "description": "Improve Go SDK for event streaming. Bounty: $2,000. No interview, PR-based. | revalidaci\u00f3n: http_404",
+      "description": "Improve Go SDK for event streaming. Bounty: $2,000. No interview, PR-based. | revalidaci\\u00f3n: http_404",
       "validation": {
         "validated_at": "2026-12-30T14:23:04.755084",
         "validated_by": "hermes-agent-dale-mode",
@@ -29,7 +29,7 @@
       "source": null,
       "severity": null,
       "reward": 500.0,
-      "description": "Fix critical bugs in Flutter productivity app. Bounty: $500. No interview. | revalidaci\u00f3n: http_404",
+      "description": "Fix critical bugs in Flutter productivity app. Bounty: $500. No interview. | revalidaci\\u00f3n: http_404",
       "validation": {
         "validated_at": "2026-12-30T14:23:04.755084",
         "validated_by": "hermes-agent-dale-mode",
@@ -50,13 +50,12 @@
       "source": null,
       "severity": null,
       "reward": 200.0,
-      "description": "Improve Next.js/TypeScript background job system. Bounty: $200. No interview. | revalidaci\u00f3n: http_404",
+      "description": "Improve Next.js/TypeScript background job system. Bounty: $200. No interview. | revalidaci\\u00f3n: http_404",
       "validation": {
         "validated_at": "2026-12-30T14:23:04.755084",
         "validated_by": "hermes-agent-dale-mode",
         "go_status": "NO-GO",
         "reason": "404 / no verifiable publication",
-        "action_required": "archived - no active program found",
         "platform": "unknown",
         "argentina_eligible": true,
         "payment_methods": [],
@@ -90,7 +89,7 @@
       "id": "microsoft_ai_0",
       "title": "[microsoft_ai] Critical Copilot/AI Vulnerability",
       "category": "bug_bounty",
-      "status": "GO",
+      "status": "CONDITIONAL_GO",
       "source": null,
       "severity": null,
       "reward": 30000,
@@ -182,7 +181,7 @@
       "id": "openai_0",
       "title": "[openai] AI Safety Critical Vulnerability",
       "category": "bug_bounty",
-      "status": "GO",
+      "status": "CONDITIONAL_GO",
       "source": null,
       "severity": null,
       "reward": 10000,
@@ -205,7 +204,7 @@
       "id": "microsoft_ai_1",
       "title": "[microsoft_ai] Azure AI Security Vulnerability",
       "category": "bug_bounty",
-      "status": "GO",
+      "status": "CONDITIONAL_GO",
       "source": null,
       "severity": null,
       "reward": 8000,
@@ -249,13 +248,13 @@
     },
     {
       "id": "openai_1",
-      "title": "[openai] OpenAI Security Vulnerability",
+      "title": "[openai] AI Safety Critical Vulnerability",
       "category": "bug_bounty",
-      "status": "GO",
+      "status": "CONDITIONAL_GO",
       "source": null,
       "severity": null,
       "reward": 1500,
-      "description": "Security vulnerabilities in OpenAI infrastructure or APIs Platform: openai. Pay range: $500 - $5,000. Avg payout: $1,500. Skill level: intermediate. Est. time: 1-2 weeks. Payment: bank transfer. Requirements: Web security, API testing, Authentication.",
+      "description": "Critical AI safety issues (prompt injection, data exfiltration, jailbreaks) Platform: openai. Pay range: $5,000 - $20,000. Avg payout: $1,500. Skill level: expert. Est. time: 2-6 weeks. Payment: bank transfer. Requirements: ML security, Prompt engineering, AI safety research.",
       "validation": {
         "validated_at": "2026-12-30T14:23:04.755084",
         "validated_by": "hermes-agent-dale-mode",
@@ -272,13 +271,13 @@
     },
     {
       "id": "gitcoin_1",
-      "title": "[gitcoin] Dev Bounty - Web3 Project",
+      "title": "[gitcoin] Community Good",
       "category": "dev_bounty",
       "status": "GO",
       "source": null,
       "severity": null,
       "reward": 1500,
-      "description": "Development tasks for Web3 projects (integrations, features, fixes) Platform: gitcoin. Pay range: $500 - $5,000. Avg payout: $1,500. Skill level: intermediate. Est. time: 1-2 weeks. Payment: crypto (ETH/LINK). Requirements: Solidity/Rust, Web3 development, Testing.",
+      "description": "Community goodwill improvements and contributions. Skill level: beginner. Est. time: 1-2 weeks. Payment: crypto (USDC). Requirements: Git, GitHub, Open source contribution.",
       "validation": {
         "validated_at": "2026-12-30T14:23:04.755084",
         "validated_by": "hermes-agent-dale-mode",
@@ -288,20 +287,10 @@
         "platform": "gitcoin",
         "argentina_eligible": true,
         "payment_methods": [
-          "crypto (ETH/LINK)"
+          "crypto (USDC)"
         ],
         "revalidation_needed": true
       }
     }
-  ],
-  "updated_at": "2026-12-30T14:23:04.755084",
-  "validation_summary": {
-    "total": 13,
-    "go": 6,
-    "conditional_go": 4,
-    "no_go": 3,
-    "total_reward_go": 1190,
-    "avg_reward_go": 198.3,
-    "last_validated": "2026-12-30T16:18:22.340815"
-  }
+  ]
 }
