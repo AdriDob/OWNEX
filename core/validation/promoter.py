@@ -12,7 +12,6 @@ Si confidence < 0.7, registra el intento y las razones de rechazo.
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any
 
@@ -53,89 +52,28 @@ class ValidationPromoter:
         result: ValidationResult,
         session: Any = None,
     ) -> PromoteDecision:
-        """Intenta promover un AttackCandidate a Finding en la DB.
-
-        Args:
-            candidate: AttackCandidate original
-            result: ValidationResult con la evidencia
-            session: Sesión de DB opcional (si no se pasa, no persiste)
-
-        Returns:
-            PromoteDecision con el resultado
-        """
+        """Keep candidates unpromoted until verified scope and evidence exist."""
         confidence = self._confidence.evaluate(result)
         severity = self._map_severity(candidate, confidence)
-
-        poc_data = {
-            "curl": result.poc_curl,
-            "python": result.poc_python[:500],
-            "httpie": result.poc_httpie,
-            "evidence": result.evidence_data,
-            "signals": result.total_signals,
-            "reproducible": result.reproducible,
-        }
-
-        # Decidir si promover
-        if confidence.should_promote:
-            title = self._build_title(candidate, severity)
-            description = self._build_description(candidate, result, confidence)
-
-            finding_id = None
-            if session is not None:
-                finding_id = self._create_finding_in_db(
-                    session=session,
-                    candidate=candidate,
-                    title=title,
-                    severity=severity,
-                    description=description,
-                    poc_data=poc_data,
-                )
-                self._publish_event(candidate, result, confidence, finding_id)
-                logger.info(
-                    "[PROMOTER] ✅ Finding creado: #%d — %s (confianza=%.1f%%)",
-                    finding_id,
-                    title,
-                    confidence.score * 100,
-                )
-            else:
-                logger.info(
-                    "[PROMOTER] ✅ Finding listo (sin DB): %s (confianza=%.1f%%)",
-                    title,
-                    confidence.score * 100,
-                )
-
-            return PromoteDecision(
-                attack_candidate_id=candidate.id,
-                validation_result_id=result.id,
-                confidence=confidence,
-                promoted=True,
-                finding_id=finding_id,
-                target_id=candidate.target_id,
-                title=title,
-                severity=severity,
-                description=description,
-                poc_data=poc_data,
-            )
-
-        # No promover
-        rejected_reason = self._build_rejection_reason(confidence)
-        logger.info(
-            "[PROMOTER] ❌ No promovido: %s %s (confianza=%.1f%%) — %s",
-            candidate.vulnerability_type.value,
-            candidate.endpoint_path,
-            confidence.score * 100,
-            rejected_reason,
+        reason = (
+            "Promotion blocked: verified program scope and experimental "
+            "evidence provenance are not available at this boundary."
         )
-
+        logger.warning(
+            "[PROMOTER] Promotion blocked for %s %s: missing scope/evidence attestation",
+            candidate.method,
+            candidate.endpoint_path,
+        )
         return PromoteDecision(
             attack_candidate_id=candidate.id,
             validation_result_id=result.id,
             confidence=confidence,
             promoted=False,
+            finding_id=None,
             target_id=candidate.target_id,
             title=self._build_title(candidate, severity),
             severity=severity,
-            rejected_reason=rejected_reason,
+            rejected_reason=reason,
         )
 
     # ── Helpers ────────────────────────────────────────────────
@@ -209,32 +147,11 @@ class ValidationPromoter:
         description: str,
         poc_data: dict[str, Any],
     ) -> int:
-        """Crea un Finding en la base de datos.
-
-        Usa el modelo Finding existente en database/models.py
-        """
-        from database import models
-
-        finding = models.Finding(
-            target_id=candidate.target_id,
-            title=title,
-            severity=severity.value,
-            description=description,
-            status="open",
-            vulnerability_type=candidate.vulnerability_type.value,
-            notes=json.dumps(
-                {
-                    "validation_id": candidate.id,
-                    "poc_data": poc_data,
-                    "signals": candidate.signals,
-                    "attack_candidate_id": candidate.id,
-                },
-                indent=2,
-            ),
+        """Fail closed: no scope/evidence attestation is available here."""
+        raise RuntimeError(
+            "Finding persistence is disabled until verified scope and "
+            "experimental evidence provenance are enforced."
         )
-        session.add(finding)
-        session.flush()  # Obtener el ID sin commit
-        return finding.id  # type: ignore[return-value]
 
     def _publish_event(
         self,
