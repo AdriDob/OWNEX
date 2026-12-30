@@ -300,8 +300,73 @@ Public code repositories:
 
 ## 13. Updated execution decision
 
-1. Keep Outlier Coding as a parallel personal cash-flow track. Current official listings include Argentina in `Coding Expert - LATAM`; the listing says rates vary and payment is via PayPal/AirTM. `General Inbound (Coding)` advertises up to USD 30/hour but is an interest pool and does not guarantee a project. Outlier's FAQ says payments are processed Tuesdays for completed work in the previous cycle; no money is earned merely by signing up.
+1. Outlier Coding is being handled independently by the user; no further application work is assigned to this research track.
 2. Finish the **unreviewed Obyte Core Library and GUI Wallet** scope before declaring the whole Obyte target closed. Fbuff's two-AA-script pass is insufficient.
-3. If Obyte Core/Wallet yields no valid finding after tests and bounded source review, move to **Raydium CLMM** as next target because it combines a public runnable Rust/Anchor repo, a USD 5,000 flat Medium award, USDC among payout choices, and no program KYC requirement. The local payout/cash-out route from Argentina still needs user-account verification.
+3. If Obyte Core/Wallet yields no valid finding after tests and bounded source review, move to **Raydium CLMM** as next target because it combines a public Rust/Anchor repo, a USD 5,000 flat Medium award, USDC among payout choices, and no program KYC requirement. The local payout/cash-out route from Argentina still needs user-account verification. Before testing, map every code path to an explicit Immunefi scope asset and reconcile audit exclusions and prohibited test dependencies.
 4. Keep Hydration as a second Rust candidate and Instadapp Fluid as the next Solidity candidate. Deprioritize Flux.
 5. No new finding, PoC, report submission or external payment is claimed here. External verified income remains USD 0.
+
+## 14. Obyte Core / GUI Wallet — focused continuation after Fbuff's partial AA review
+
+### Program conditions rechecked on 30 Dec 2026
+
+Official information page: https://immunefi.com/bug-bounty/obyte/information/  
+Official scope: https://immunefi.com/bug-bounty/obyte/scope/
+
+- Scope contains 11 assets, including the **Core Library**, **Wallet**, Counterstake Bridge contracts/agents and several named agents.
+- Published individual rewards for Smart Contract and Websites/Applications: Medium USD 1,000 flat, High USD 1,700 flat, Critical USD 2,500 flat. Blockchain/DLT Medium USD 1,000 and High USD 1,700 flat; Critical normally starts at USD 2,500 and scales with funds at risk, capped at USD 50,000. The USD 50,000 outcome is restricted to unrecoverable network shutdown or unauthorized execution of transactions from other users' accounts without their keys; other Blockchain/DLT Critical reports are capped at USD 2,500.
+- Payout is denominated in USD and delivered as GBYTE, BTC or USDT on BSC. The program states KYC is not required for payout processing.
+- PoC is mandatory for every severity. No mainnet or public-testnet testing; test on local forks. The program also prohibits testing with pricing oracles/third-party smart contracts, denial-of-service against assets, and automated service testing that generates significant traffic.
+- Reported historical total paid / median resolution are program-level history only, not personal acceptance probability or time-to-cash.
+
+### Exact public source revisions inspected
+
+- Core Library byteball/ocore, master HEAD c2d46e507929a4eadf0c5087571fd24a102a1403 (30 Dec 2026).
+- GUI Wallet byteball/obyte-gui-wallet, master HEAD 5973cb5c67ac09833c5d7fa9ab6ababfc9b5b46e (30 Dec 2026).
+- Ocore README explicitly prescribes npm install and npm test; the actual package script is yarn ava --timeout=60s --concurrency=1 --fail-fast --verbose. GUI package test is grunt test-coveralls; GUI README is legacy and suggests Node 16/build tools, so record actual compatibility rather than assuming it works on the current host.
+- Do not install the GUI's declared Git dependency by allowing it to silently track ocore/master. Pin or locally link the exact Core revision above so the tested source matches the reviewed source. Do not launch a wallet against public network services.
+
+### High-priority recent code paths — hypotheses to test, not findings
+
+Recent Core commits around 25–30 Dec 2026 include:
+- ce3a84775f434bda4df23542d4df28f3917df7d9: stricter validation of signing paths for new shared addresses.
+- 78d22c1752bb9dc45ef17bc39827c8d11ad5e5f5: re-derive shared addresses when arbiter/prosaic contracts are shared with cosigners.
+- 11edef2b33f8026550adf0e40466603a3ad55f4c: do not trust a forwarded flag from non-cosigners for private payment-chain forwarding.
+- 7fc014d682f0b6bb45a00e59be5de6cadbcca0f5: reject shared arbiter contracts that already include a unit before the signing stage.
+- 753dc10318457a13ff8bfb015ef1adbcd6728267: fix incoming/outgoing classification for cosigners.
+Recent GUI commits include:
+- 91106d94eea476ecdbd825fc6df718e48f41263d: resolve payment inputs from a light vendor by unit hash when signing arbiter/prosaic contracts; unresolved inputs are not trusted.
+- 262718327472e73e5a3dcdea5fcfceb8d6fdeffa: check MCI freshness in oracle conditions offered in contracts.
+- 5973cb5c67ac09833c5d7fa9ab6ababfc9b5b46e: show unpaired cosigners in multisig approval prompts and reject duplicate devices in the GUI.
+
+These are security-relevant changes that have not been examined by Fbuff's two-AA-script review. They do not establish that a vulnerability exists. The investigation should compare the changed logic with surrounding callers, data models, message authentication, and regression tests.
+
+### Required local work package
+
+1. Clone both repositories in a separate temporary directory and pin the exact commit SHAs above. Keep the OWNEX repository and WorkBank runtime untouched.
+2. Install dependencies without launching network-connected Obyte services. Run Ocore's documented test command and the GUI's test command where the toolchain permits. Capture literal output and exit codes.
+3. Identify whether the repository has targeted regression tests for checkSharedAddress, determineIfIncludesMeAndRewriteDeviceAddress, the non-cosigner forwarded path, handlePrivatePaymentChains, and light-wallet readSpentOutput. Do not claim test absence from search snippets alone; inspect the complete test tree.
+4. Review the Core and GUI security-sensitive diffs and the complete call chains. Test, in local fixtures only:
+   - a malicious non-cosigner trying to suppress forwarding to the user's other cosigners;
+   - forged/mismatched shared addresses attached to arbiter/prosaic contract messages;
+   - signer maps with nested branches, duplicate device identities, unrelated address paths, and addressless secret/merkle branches;
+   - light-wallet payment inputs whose source unit is missing, unpublished, voided, or returned with a mismatched hash;
+   - contract role classification for offeror/acceptor and cosigner flows;
+   - stale/future MCI conditions and negated/nested oracle definitions.
+5. For every possible issue, prove attacker control, reachability, security boundary crossed, and an eligible Immunefi impact. A malformed message rejection, missing test, UI warning, or theoretical state mismatch is not enough.
+6. Produce a reproducible local PoC and a draft report only for a confirmed, in-scope impact. Do not submit, disclose, or contact the project without explicit human approval.
+7. If installation or tests fail, identify the exact environmental blocker and continue bounded static review. Do not mark the whole Obyte program clean because one package cannot be installed.
+8. Deliver a report with pinned SHAs, setup/toolchain, literal test output, reviewed files/call chains, hypotheses accepted/rejected, PoC results, scope mapping, known-issue checks, and unresolved blockers.
+
+## 15. Raydium CLMM — fallback qualification and restrictions
+
+Official program: https://immunefi.com/bug-bounty/raydium/information/  
+Official scope: https://immunefi.com/bug-bounty/raydium/scope/  
+Public code: https://github.com/raydium-io/raydium-clmm
+
+- Current program page (last updated 22 Dec 2026) lists Smart Contract Medium USD 5,000 flat; High USD 5,000–40,000; Critical USD 50,000 minimum / USD 505,000 maximum based on 10% of directly affected funds. Payout can be RAY, SOL or USDC on Solana; program says no KYC is required and every report needs code PoC.
+- Tests must be on local forks only. The rules also prohibit testing with pricing oracles or third-party smart contracts. Do not run the repository's Anchor.toml test-validator configuration unreviewed: it is configured to clone mainnet accounts and includes external program/account dependencies. Build isolated mocks/local fixtures that comply with the program rules before testing.
+- The bounty page explicitly excludes CLMM vulnerabilities marked in the OtterSec security review. Raydium's audit index also lists a Sec3 Q2 2026 CLMM re-audit covering Limit Order, Dynamic Fee and Single Asset Fee. Treat those reviewed surfaces/findings as excluded unless the current program terms say otherwise; do not re-discover known issues.
+- Repo master inspected at 7eb1844e23285189be168f7735ef558fba802c36 (23 Dec 2026). It is public Rust/Anchor, but its README setup instructions are stale relative to Anchor.toml (README says Solana 2.3.0 / Anchor 0.32.1; config says Solana 3.1.10 / Anchor 1.0.2).
+- The 27 Oct 2026 create_customizable_pool_v2 change removed a permission-PDA check intentionally and introduced a new pool seed index. Its dedicated test checks different seed indices, rejects zero, and exercises a legacy pool after the layout change. This is not evidence of a vulnerability. The corresponding path was not present in the explicit asset-path list inspected in the repo's SECURITY.md; obtain exact Immunefi scope confirmation before spending time on that instruction.
+- Conclusion: Raydium remains the strongest higher-payout Rust fallback, but it is not the immediate target until scope, audit deltas, and compliant local test harness are mapped. Obyte Core/Wallet remains first because it is clearly in scope, active, public, and has a straightforward package test command.
