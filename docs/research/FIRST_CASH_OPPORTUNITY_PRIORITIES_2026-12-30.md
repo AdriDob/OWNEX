@@ -230,3 +230,78 @@ Wallet oficial: https://github.com/byteball/obyte-gui-wallet
 3. Mantener DAWN como candidato de payout superior, pero no iniciar análisis profundo hasta obtener y verificar código/commit del API/dashboard o seleccionar uno de los activos on-chain de DAWN con tooling local disponible. No tocar Loopscale internals.
 4. Antes de cualquier reporte, confirmar en la cuenta real de payout el método de recepción/retiro desde Argentina. “No KYC” en el programa no garantiza que exchange, wallet o rampa fiat no solicite identidad.
 5. No hay vulnerabilidad nueva confirmada, PoC, reporte enviado ni pago recibido por esta segunda pasada. Ingresos externos verificados: USD 0.
+
+
+
+## 11. Fbuff follow-up — Obyte is only partially reviewed (30 Dec 2026)
+
+Fbuff reported that it reviewed only `import.oscript` and `import-governance.oscript`, did not have Obyte Core installed, could not run tests, and found no clear issue in those two scripts. This is a **bounded no-finding**, not a completed review of the Obyte program.
+
+The official Immunefi scope has 11 assets and explicitly includes:
+- Core Library
+- GUI Wallet
+- Counterstake bridge smart contracts and autonomous agents
+- Kivach, Prophet, Pythagorean, OSWAP, Tokens, Obyte City, Obyte Friends and Obyte Coop agents.
+
+Official program page: https://immunefi.com/bug-bounty/obyte/information/  
+Official scope: https://immunefi.com/bug-bounty/obyte/scope/
+
+Reward schedule currently published:
+- Smart Contract and Web/App: Medium USD 1,000; High USD 1,700; Critical USD 2,500 flat.
+- Blockchain/DLT: Medium USD 1,000; High USD 1,700; Critical normally USD 2,500; the USD 50,000 maximum is reserved for total network shutdown or unauthorized transaction execution from other users' accounts without private keys.
+- Payout: GBYTE, BTC or USDT on BSC, denominated in USD; the program says no KYC is required for payout processing.
+- Every severity requires a PoC. Testing against mainnet or public testnet deployed code is prohibited; use local forks/local test harnesses only.
+- The program page reports USD 94.4k paid across 396 reports and a 19-hour median resolution. This is historical program activity, not the user's probability of acceptance or the time until cash reaches their account.
+
+Public code repositories:
+- Core Library: https://github.com/byteball/ocore
+- GUI Wallet: https://github.com/byteball/obyte-gui-wallet
+
+**Decision:** do not label Obyte fully reviewed or abandon it yet. The Core Library and GUI Wallet are explicit in-scope assets and were not covered by Fbuff's reported script-only pass. Complete a pinned local checkout, dependency install and test run, then perform scoped source review and build reproducible PoCs. Keep public issue #308 excluded. Do not use unavailable tests/tooling as a reason to declare the full target clean.
+
+## 12. Alternative public-code targets if Obyte core review closes without a finding
+
+### Raydium CLMM — strongest next Solana/Rust candidate
+
+- Official program: https://immunefi.com/bug-bounty/raydium/information/
+- Scope: https://immunefi.com/bug-bounty/raydium/scope/
+- Published Smart Contract rewards: Medium USD 5,000 flat; High USD 5,000–40,000; Critical USD 50,000 minimum / USD 505,000 maximum based on 10% of direct funds at risk.
+- Payout assets: RAY, SOL or USDC on Solana; program states no KYC for payout processing.
+- The program was updated 22 Dec 2026, shows USD 3.5M total paid and a one-day median resolution. Neither metric promises an individual award or payout date.
+- Public source: https://github.com/raydium-io/raydium-clmm
+- Repository HEAD inspected: `7eb1844e23285189be168f7735ef558fba802c36` (23 Dec 2026). README gives a reproducible Rust/Solana/Anchor setup (Rust 1.86, Solana 2.3.0, Anchor 0.32.1); program source and tests are present.
+- Eligibility filter: all issues marked in the OtterSec CLMM review are explicitly excluded. Keep any reportable hypothesis outside those known issues, map the exact asset and impact to Immunefi scope, and test only on local forks.
+- A 27 Oct 2026 change introduced/renamed `create_customizable_pool_v2` and removed an earlier permission-PDA gate. This is a code-change surface for review, **not evidence of a vulnerability**. Its exact in-scope mapping and audit coverage must be established before spending time on it.
+
+### Hydration — public Rust runtime, but heavier build cost
+
+- Official program: https://immunefi.com/bug-bounty/hydration/information/
+- Source: https://github.com/galacticcouncil/hydration-node
+- Published rewards: Blockchain/DLT Low USD 1,000, Medium USD 2,500, High USD 5,000–10,000; Web/App Medium USD 1,000 and High USD 5,000. Paid in HDX, denominated in USD. Program states no KYC is required.
+- Repository HEAD inspected: `e016c80e2c7f07d9c4975a597fdd2da89b4f6d3e` (29 Dec 2026); it is public and actively updated.
+- Only runtime pallets deployed on mainnet and developed by Galactic Council are eligible. The repository is a large Cargo workspace with many crates and a custom Polkadot SDK branch, so compile/setup effort is materially higher. Prefer a single scoped pallet with isolated tests, not a blind workspace-wide audit.
+
+### Instadapp / Fluid — public Solidity + Foundry, higher severity threshold
+
+- Official program: https://immunefi.com/bug-bounty/instadapp/information/
+- Scope: https://immunefi.com/bug-bounty/instadapp/scope/
+- Published rewards: Smart Contract High USD 5,000 minimum and Critical USD 10,000 minimum (Critical 10% of directly affected funds, capped at USD 500,000); Web/App High USD 5,000 minimum and Critical USD 5,000 minimum. Paid in USDC, USDT or DAI on Ethereum; program states no KYC is required.
+- Public contracts: https://github.com/Instadapp/fluid-contracts-public
+- The repository contains contracts, deployments, tests and Foundry configuration; README describes `forge build` and `forge test`. Public mirror HEAD inspected: `404d73f91e6806f881f8dabeb30494f93f9e99b7` (5 Nov 2026).
+- Audit issues in previous Fluid audits are ineligible; program lists consolidated audit documentation completed 8 Sep 2026 and says vulnerabilities must exist in deployed contracts. Use deployment manifests to map code to deployed in-scope assets; review the post-audit delta, not already-audited findings.
+- No Medium Smart Contract tier is listed on the current information page, making the entry threshold higher than Raydium or Hydration.
+
+### Flux Finance — keep lower priority for first cash
+
+- Official program: https://immunefi.com/bug-bounty/fluxfinance/information/
+- Public source: https://github.com/flux-finance/contracts
+- Although the current program lists USD 1,000 Low, USD 10,000 Medium and USD 25,000 High flat rewards paid in USDC with no KYC, the public contracts repository's only commit is dated 7 Feb 2023. The program expressly excludes known Compound V2 issues up to its fork commits.
+- The stale source and inherited-known-issue filter make it a weaker first-cash target than active, testable source repositories.
+
+## 13. Updated execution decision
+
+1. Keep Outlier Coding as a parallel personal cash-flow track. Current official listings include Argentina in `Coding Expert - LATAM`; the listing says rates vary and payment is via PayPal/AirTM. `General Inbound (Coding)` advertises up to USD 30/hour but is an interest pool and does not guarantee a project. Outlier's FAQ says payments are processed Tuesdays for completed work in the previous cycle; no money is earned merely by signing up.
+2. Finish the **unreviewed Obyte Core Library and GUI Wallet** scope before declaring the whole Obyte target closed. Fbuff's two-AA-script pass is insufficient.
+3. If Obyte Core/Wallet yields no valid finding after tests and bounded source review, move to **Raydium CLMM** as next target because it combines a public runnable Rust/Anchor repo, a USD 5,000 flat Medium award, USDC among payout choices, and no program KYC requirement. The local payout/cash-out route from Argentina still needs user-account verification.
+4. Keep Hydration as a second Rust candidate and Instadapp Fluid as the next Solidity candidate. Deprioritize Flux.
+5. No new finding, PoC, report submission or external payment is claimed here. External verified income remains USD 0.
