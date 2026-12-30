@@ -34,7 +34,7 @@ const activeTab = ref<'overview' | 'strategies' | 'ccxt' | 'stocks' | 'defi' | '
 
 const loading = ref(true)
 const error = ref('')
-const isDark = ref false
+const isDark = ref(false)
 
 const status = ref<InvestmentStatus | null>(null)
 // V5.2: /api/investment/status devuelve provenance_level + provenance_trades —
