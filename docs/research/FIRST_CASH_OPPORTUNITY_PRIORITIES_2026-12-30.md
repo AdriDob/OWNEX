@@ -1,0 +1,178 @@
+# FIRST CASH — estrategia y shortlist operativa
+**Fecha de verificación:** 2026-12-30  
+**Base de trabajo:** OWNEX `main` en `4eb7acbeadabc099dc0bd57652e4a4645b488723`  
+**Rama:** `research/first-cash-opportunities-20261230`  
+**Estado:** investigación inicial; no representa ingresos ni garantiza aceptación.
+
+## 1. Objetivo
+
+Maximizar la probabilidad de obtener el **primer cobro neto y verificable en el menor tiempo razonable**. La estrategia cubre cualquier categoría técnica remunerada, con preferencia por bug bounty con recompensa individual fija por severidad o por hallazgo.
+
+No optimizar por:
+- máximo anunciado del programa;
+- suma de pools o premios compartidos;
+- tarifas nominales sin tareas disponibles;
+- oportunidades que no permiten demostrar residencia, elegibilidad o retirada;
+- inventario de candidatos sin PoC, entrega, aceptación y pago.
+
+La contabilidad sigue siendo: **ingreso externo verificado = USD 0 hasta que el dinero llegue a una cuenta o wallet controlada por el usuario**.
+
+## 2. Modelo de selección: First Cash
+
+Evaluar cada oportunidad con evidencia y marcar UNKNOWN cuando falte información. No inferir probabilidades ni importes monetarios.
+
+| Factor | Pregunta que debe resolver |
+|---|---|
+| Recompensa individual | ¿Hay pago fijo por severidad/tarea o solo máximo/pool? |
+| Elegibilidad Argentina | ¿El programa admite residentes argentinos? ¿Qué ID/KYC exige? |
+| Ruta de cobro | ¿Qué método/token se paga y puede recibirse/retirarse desde Argentina? |
+| Tiempo de caja | ¿Cuándo se responde, triagea, recompensa y finalmente procesa el pago? Separar los cuatro tiempos. |
+| Barrera de acceso | ¿Requiere reputación mínima, invitación, entrevista, título o prueba de habilidad? |
+| Ejecutabilidad | ¿Scope concreto, código accesible, stack compatible, tests locales y PoC reproducible? |
+| Competencia/duplicados | ¿Cantidad de investigadores, reportes, auditorías, issues conocidos y antigüedad? |
+| Economía neta | Recompensa individual × probabilidad sustentada de aceptación − fees/costes; dividido por horas humanas. |
+
+Un SLA de triage o resolución **no** es una promesa de fecha de pago. Una recompensa denominada en USD pero abonada en token no equivale a USD retirables hasta cotizarla y comprobar la salida.
+
+## 3. Bug bounty — programas con recompensa individual por severidad
+
+### Obyte — investigar primero el scope JavaScript/Web & App
+
+- Programa: https://immunefi.com/bug-bounty/obyte/information/
+- Scope: https://immunefi.com/bug-bounty/obyte/scope/
+- Stack/programa: JavaScript, wallet, core library y agentes autónomos.
+- Tabla Web/App publicada: Critical **USD 2.500**, High **USD 1.700**, Medium **USD 1.000**, importes flat por severidad.
+- Pago: GBYTE, BTC o USDT en BSC, denominados en USD.
+- El programa declara que no requiere KYC para procesar el bounty y exige PoC.
+- Página consultada: 27 Nov 2026; muestra 11 activos en scope, USD 94.500 pagados en 399 reportes y mediana de resolución de 20 horas.
+- **Lectura:** candidato inicial atractivo por recompensa Web/App concreta, activos JavaScript y actividad histórica. Los 20 h son resolución, no tiempo de pago. La retirada desde Argentina y los targets exactos a inspeccionar siguen pendientes.
+- Primera tarea de investigación: enumerar repos oficiales vinculados a Core Library, Wallet y agentes en scope; revisar releases, auditorías, issues/known issues y cambios recientes. No escanear dominios fuera de scope.
+
+### DAWN USD.infra Vault — candidato estrecho Solana/Rust/Next.js
+
+- Programa: https://immunefi.com/bug-bounty/dawn/information/
+- Stack y scope descrito: Rust/Axum `infrafi-api`, indexer Rust, `infrafi-web` Next.js público, `infrafi-manager` React interno/VPN; además tres activos on-chain.
+- Tabla publicada tanto para Smart Contract como Web/App: Low **USD 1.000**, Medium **USD 2.000**, High **USD 3.500** flat; Critical USD 25.000 mínimo / 50.000 máximo.
+- Pago: USDC en Solana; denominación USD.
+- El programa declara que no requiere KYC para procesar el bounty y exige PoC.
+- Página consultada: 20 Nov 2026; 7 activos en scope. Un feed obsoleto/overstated está expresamente marcado como known issue y fuera de una línea útil de investigación.
+- **Lectura:** encaja con Solana y permite una recompensa de nivel bajo/medio individual; el alcance de manager interno está restringido por VPN y no se debe intentar acceder. Verificar qué activos públicos y repos son efectivamente in-scope antes de invertir tiempo.
+
+### Threshold Network — Web/App con pagos flat, pero el DAO decide el token
+
+- Programa: https://immunefi.com/bug-bounty/thresholdnetwork/information/
+- Scope: https://immunefi.com/bug-bounty/thresholdnetwork/scope/
+- Tabla Web/App: Medium **USD 1.000** flat; High **USD 1.000** flat; Critical **USD 1.000–2.000**.
+- Pago denominado USD, normalmente USDC, pero el DAO puede abonar en T; el investigador no elige el activo.
+- El programa declara que no requiere KYC. Reportes High/Critical pueden retrasarse hasta 14 días para fondeo del DAO.
+- Hay issues conocidos y auditorías previas que deben excluirse.
+- **Lectura:** posible vía de pago fija y baja barrera de KYC, pero no elegir activo y demoras potenciales reducen la velocidad de caja. La vista de scope Web/App aún necesita extracción de activos y dominios exactos; no elegir un target por el listado Smart Contract.
+
+### Hydration — Rust/Polkadot, recompensas sólidas pero más técnicas
+
+- Programa: https://immunefi.com/bug-bounty/hydration/information/
+- Scope: https://immunefi.com/bug-bounty/hydration/scope/
+- Pago en HDX sobre Polkadot, denominado USD.
+- Blockchain/DLT: Low **USD 1.000** flat; Medium **USD 2.500** flat; High **USD 5.000–10.000**; Critical **USD 15.000 mínimo** hasta USD 222.222.
+- Web/App: Medium **USD 1.000** flat; High **USD 5.000** flat; Critical USD 5.000–15.000.
+- Sin KYC para procesar el bounty; PoC obligatorio; sólo runtime pallets presentes en mainnet están dentro del scope.
+- Página consultada: 30 Nov 2026; 73 activos en scope, USD 1M total pagado, mediana de resolución 4 días. El pago se efectúa en HDX, no USDC.
+- **Lectura:** buena recompensa individual, pero runtime/pallets Rust y conversión HDX aumentan esfuerzo y riesgo de caja. No tratar la mediana de resolución como fecha de pago.
+
+### Flux Finance — buen payout fijo Solidity, no asumir que sea rápido
+
+- Programa: https://immunefi.com/bug-bounty/fluxfinance/information/
+- Smart contracts: Low **USD 1.000** flat; Medium **USD 10.000** flat; High **USD 25.000** flat; Critical mínimo USD 25.000 y máximo USD 550.000 según fondos afectados.
+- Pago: USDC en Ethereum. El programa declara no requerir KYC para procesar el bounty.
+- PoC obligatorio; sólo local forks, no mainnet ni testnet público. Excluye issues conocidos de Compound V2 hasta el commit que define el programa.
+- **Lectura:** coincide con Solidity/DeFi y pagos en stablecoin, pero es fork de Compound V2 y el análisis exige distinguir con precisión cambios propios de Flux frente a issues heredados. Más adecuado como línea de valor alto que como única apuesta de primer cobro.
+
+### Raydium — Solana, payout elevado y entorno técnico exigente
+
+- Programa: https://immunefi.com/bug-bounty/raydium/information/
+- Medium **USD 5.000** flat; High USD 5.000–40.000; Critical mínimo USD 50.000 y máximo USD 505.000.
+- Pago en RAY, SOL o USDC sobre Solana; el programa declara no requerir KYC.
+- PoC de código obligatorio y tests en forks locales; issues incluidos en auditorías publicadas de CLMM/Hybrid AMM no son elegibles.
+- **Lectura:** buen payout por hallazgo, pero concentrar horas sólo cuando se haya mapeado el código posterior a auditorías y las exclusiones.
+
+### Instadapp — stablecoins y buen mínimo High, alcance amplio
+
+- Programa: https://immunefi.com/bug-bounty/instadapp/information/
+- Pago en USDC/USDT/DAI; KYC no requerido por el programa; PoC obligatorio.
+- Smart contracts: High mínimo USD 5.000, Critical mínimo USD 10.000; el máximo crítico depende de fondos afectados. Incluye Avocado y Fluid; auditorías Fluid publicadas con fecha 8 Sep 2026.
+- **Lectura:** conservar en backlog de investigación profunda; no asumir que el máximo es alcanzable ni re-auditar issues existentes.
+
+### Referencia adicional: GitHub Security Bug Bounty
+
+- Recompensas: https://bounty.github.com/rewards
+- Guía general publicada: Low USD 250, Medium USD 2.000, High USD 5.000, Critical USD 10.000. La propia página advierte que son guías generales y no garantía del importe final.
+- La política de incorporación permite a investigadores nuevos hasta cuatro reportes iniciales para construir señal, sujeto al resto de reglas.
+- **Lectura:** buena vía Web/API/infra, pero el importe se decide por producto e impacto y compite con investigadores de experiencia. Tratarlo como línea paralela y revisar el scope público concreto antes de pruebas.
+
+## 4. Carriles de caja fuera de bug bounty
+
+### Outlier — opción puente con calendario semanal explícito
+
+- FAQ oficial: https://outlier.ai/faq
+- Política de ubicaciones: https://outlier.ai/legal/flexible-working-guidelines
+- Argentina figura entre los países habilitados en la política de acceso consultada.
+- Onboarding general: 30–90 minutos, skill screenings e identity verification; onboarding específico varía por proyecto.
+- Pago semanal los martes por trabajos del ciclo anterior; métodos publicados: PayPal, AirTM y ACH. Tarifa visible antes de aceptar cada proyecto y varía por ubicación/experiencia.
+- **Lectura:** no es un bug bounty ni garantiza que exista proyecto disponible inmediatamente, pero hoy tiene una ruta geográfica y un calendario de pagos mucho más explícitos. Mantenerlo como carril paralelo para primer cobro.
+
+### DataAnnotation — potencial alto, pero filtro de entrada importante
+
+- FAQ: https://www.dataannotation.tech/faqs
+- Paga por PayPal; la FAQ indica depósito dentro de unos días después de solicitarlo. Publica rangos de coding de USD 40–150+/h, sujetos a calificación y disponibilidad.
+- Starter Assessment sólo puede realizarse una vez; aprobación habitualmente en unos días. FAQ indica bachelor’s degree o experiencia real equivalente como requisito base. Existe una publicación Full Stack en Argentina, pero solicita bachelor’s degree completed/in progress.
+- **Lectura:** no poner tarifas promocionadas en el plan hasta pasar el assessment y confirmar elegibilidad real. Una sola oportunidad de assessment exige preparar la prueba, no presentarla apresuradamente.
+
+### Mercor — no asumir disponibilidad local ni primer pago rápido
+
+- Contratos y pagos: https://talent.docs.mercor.com/policies/contracts
+- FAQ: https://talent.docs.mercor.com/support/project
+- Contratos horarios pagan semanalmente los miércoles; primera transferencia sujeta a retención de 7 días por Stripe; llegada general 3–7 días hábiles. Requiere contrato, onboarding y registro horario con Insightful. Work trials: pago programado 1–2 semanas tras entrega.
+- **Lectura:** seguir sólo con proyecto y elegibilidad Argentina confirmados; no tratar como cobro inmediato.
+
+## 5. Plataformas de pago: separar aceptación del reporte y disponibilidad del retiro
+
+- HackerOne: https://docs.hackerone.com/en/articles/8395720-payment-preferences
+  - Wallet USDC ERC-20: mínimo USD 15; procesamiento habitual 1–2 días desde que se inicia el payout.
+  - También PayPal y transferencia bancaria. Para cobrar requiere identidad verificada, método y tax form aprobado.
+  - Los métodos disponibles dependen de país/banco en la configuración. El soporte de retiro concreto en Argentina todavía debe confirmarse dentro de la cuenta. Documento ID aceptable depende del país; no afirmar que el DNI argentino está aprobado antes de completar Veriff.
+- Bugcrowd: https://docs.bugcrowd.com/researchers/payments/setting-up-payment-methods/
+  - Bank transfer y PayPal; Bitcoin sólo para investigadores seleccionados. Tras aceptación/recompensa, la plataforma publica pago el miércoles siguiente.
+  - Transferencia/PayPal específicas para Argentina aún requieren validación dentro de la cuenta.
+- HackenProof:
+  - AMLBot Web anuncia USD 50–500 pero pide 100 puntos de reputación y tiene 98 hackers/157 submissions.
+  - NonKyc.io anuncia USD 50–5.000, pero pide 100 puntos, cobra USD 5 por envío y prohíbe reportes AI-generated/unverified; la sección de tickets de soporte fue expresamente excluida.
+  - **Decisión:** no priorizarlos para primer cobro si la cuenta no tiene 100 puntos.
+
+## 6. Próxima secuencia de ejecución
+
+1. **Cerrar primero la ruta de cobro:** comprobar una vez en cada plataforma elegida identidad, tax forms, métodos disponibles desde Argentina, mínimo, fees y retiro final. Guardar evidencia de la pantalla/política, sin suponer.
+2. **Bug bounty sprint 1:** revisar Obyte (Core Library, Wallet y agentes de scope) y DAWN (sólo `infrafi-api` / `infrafi-web` públicos). Identificar repos exactos, commits, auditorías, known issues y tests. Comparar superficie real y tiempo probable de PoC.
+3. **Bug bounty sprint 2:** mapear los activos Web/App de Threshold y el código de Hydration. Elegir sólo después de verificar el objetivo exacto y exclusions.
+4. Mantener Flux/Raydium/Instadapp como proyectos de mayor valor que requieren una hipótesis y PoC técnica concreta.
+5. Mantener Outlier como carril paralelo de primer ingreso, sujeto a onboarding y tareas disponibles.
+6. Producir un paquete de PoC reproducible y reporte borrador editable; el usuario valida. No enviar reportes, ejecutar transacciones ni hacer disclosure sin aprobación expresa.
+
+## 7. Correcciones técnicas de OWNEX necesarias para que el ranking no engañe
+
+Estas son observaciones sobre el estado de `main` consultado, no cambios aplicados en este documento:
+
+1. `core/opportunity/source_discovery.py::_is_argentina_compatible()` usa substring matching sobre `"ar"`, `"usd"`, `"crypto"`, `"usdc"` y similares. Esto genera falsos positivos: encontrar “ar” o “crypto” en una descripción no demuestra elegibilidad del país ni cash-out. Separar:
+   - `country_eligibility = CONFIRMED | POSSIBLE | UNKNOWN | BLOCKED`
+   - `payout_route = CONFIRMED | POSSIBLE | UNKNOWN | BLOCKED`
+   - evidencia URL, fecha, quote breve y quién verificó. Nunca elevar a CONFIRMED mediante keyword matching.
+2. `cores/direct_work_engine/income_target.py::workitem_to_opportunity()` rellena `currency="USDC"`, `payment_method="crypto"` e `international_payment=True` como defaults. Eso puede fabricar compatibilidad. Usar UNKNOWN/None cuando la fuente no lo informa y conservar el método real sólo si hay evidencia.
+3. El motor debe distinguir `fixed_per_severity`, `fixed_per_task`, `range_per_severity`, `program_maximum`, `shared_pool`, `discretionary` y `unknown`; un máximo no puede convertirse en reward individual.
+4. Debe separar tiempo de respuesta, triage, decisión/recompensa y transferencia efectiva. No copiar la mediana de resolución como “time to payout”.
+5. Los candidatos deben pasar un gate de Argentina y de cash-out antes de recibir puntuación de “first cash”. Un pago on-chain sin KYC no prueba que la conversión/retiro en Argentina esté resuelta.
+
+## 8. Límites de esta verificación
+
+- Esta investigación no confirma que el usuario ya tenga cuentas, identidad aprobada, disponibilidad de proyectos, reputación ni un payout habilitado.
+- Los programas pueden cambiar alcance, cantidades o términos; volver a verificar la página al inicio de cada sprint y guardar snapshot/fecha.
+- No se estiman probabilidades de hallazgo/aceptación sin un análisis del código/activos específicos.
+- No hay ingreso nuevo ni reporte externo enviado. WorkBank operativo y `main` permanecen sin cambios por esta tarea.
