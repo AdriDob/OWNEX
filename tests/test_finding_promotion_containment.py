@@ -12,9 +12,12 @@ from api.routers.findings import _validate_finding_status
 from api.routers.validation import batch_validate, validate_and_report
 from core.pipeline.hypothesis_bridge import _create_finding, run_promote
 from core.validation.bridge import ValidationBridge
+from core.validation.models import AttackCandidate, ProbeResult, ValidationResult, VulnType
 from cores.execution.differential_engine import DifferentialEngine
 from cores.scope_enforcement import AssetType, ScopeEnforcer, ScopeViolationError
 from cores.validation.verdict_handler import VerdictHandler
+from cores.validation.bridge import ValidationBridge as LegacyValidationBridge
+from cores.validation.promoter import ValidationPromoter as LegacyValidationPromoter
 
 
 def test_verdict_handler_never_promotes_confirmed_without_attestations(monkeypatch) -> None:
@@ -111,3 +114,34 @@ def test_scope_enforcer_rejects_unknown_endpoint_and_asset() -> None:
 
     with pytest.raises(ScopeViolationError):
         enforcer.enforce_asset("missing-program", AssetType.DOMAIN, "unknown.example")
+
+
+
+def test_duplicate_cores_validation_bridge_also_blocks_live_requests() -> None:
+    bridge = LegacyValidationBridge.__new__(LegacyValidationBridge)
+    assert bridge.validate_endpoint({"path": "/users"}, dry_run=False) == []
+    assert bridge.validate_batch([{"path": "/users"}], dry_run=False) == []
+
+
+def test_duplicate_cores_promoter_also_blocks_finding_creation() -> None:
+    promoter = LegacyValidationPromoter()
+    candidate = AttackCandidate(
+        vulnerability_type=VulnType.IDOR,
+        method="GET",
+        endpoint_path="/api/users/1",
+        target_id=1,
+    )
+    result = ValidationResult(
+        baseline=ProbeResult(success=True, status_code=200, response_size=100),
+        probes=[ProbeResult(success=True, status_code=200, response_size=100)],
+        reproducible=True,
+        false_positive_risk="low",
+    )
+    session = MagicMock()
+
+    decision = promoter.promote(candidate, result, session=session)
+
+    assert not decision.promoted
+    assert decision.finding_id is None
+    session.add.assert_not_called()
+    session.flush.assert_not_called()
