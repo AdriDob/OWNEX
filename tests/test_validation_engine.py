@@ -596,12 +596,8 @@ def test_engine_end_to_end_with_mock_http_is_blocked(mock_fire):
     mock_fire.assert_not_called()
 
 
-
-    """Si no hay data leak, no debe promover."""
-    # Mismas respuestas en baseline y probe (sin señal)
-    same_response = ProbeResponse(status_code=200, body='{"status":"ok"}', body_bytes=15, elapsed_ms=50.0, success=True)
-    mock_fire.return_value = same_response
-
+@patch("core.validation.adapters.HTTPAdapter.fire")
+def test_engine_rejects_when_no_data_leak_is_blocked(mock_fire):
     engine = ValidationEngine()
     candidate = AttackCandidate(
         vulnerability_type=VulnType.IDOR,
@@ -613,6 +609,17 @@ def test_engine_end_to_end_with_mock_http_is_blocked(mock_fire):
     )
 
     result = engine.run(candidate)
+
+    assert result.execution_blocked is True
+    assert result.result is None
+    assert result.confidence is None
     assert not result.promoted
-    if result.confidence:
-        assert result.confidence.score < 0.4
+    mock_fire.assert_not_called()
+
+
+def test_private_execute_plan_is_also_blocked(sample_candidate: AttackCandidate):
+    engine = ValidationEngine()
+    plan = engine.plan_only(sample_candidate)
+
+    with pytest.raises(RuntimeError, match="verified program scope"):
+        engine._execute_plan(sample_candidate, plan)
