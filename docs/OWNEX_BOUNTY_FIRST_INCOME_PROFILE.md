@@ -1,0 +1,27 @@
+# OWNEX bounty-first income profile
+
+**Purpose:** define which opportunity shapes OWNEX's income engine should prioritize by default.
+
+## Included
+
+- Security and vulnerability bounties.
+- Competitive audits, hackathons and technical prize challenges.
+- Funded development issues and sponsored Open Source work.
+- Agent-native reward tasks.
+- Outcome-based QA, infrastructure, DevOps, API/SDK, data-engineering and technical-documentation tasks.
+
+## Excluded from OWNEX's default revenue lane
+
+- Full-time and part-time employment.
+- Contract/freelance/retainer/project hiring workflows.
+- AI evaluation, data annotation and synthetic-data tasks intended for the user's personal platform accounts.
+
+Mindrift, Outlier and similar platforms remain available for user-requested personal assistance, but are not treated as OWNEX revenue engines.
+
+## Filtering contract
+
+The default profile excludes `OpportunityKind.JOB`, classic employment types and personal AI-evaluation categories. It preserves `BOUNTY`, `TASK` and `COMPETITION` opportunities unless their category is explicitly excluded.
+
+Both the recommendation engine and WorkBank daily cycle must apply the same profile exclusions. User-supplied profile fields override defaults so the policy remains configurable.
+
+This policy does not claim a reward is funded, accepted or payable. Funding, scope, eligibility, payout and submission evidence remain separate validation gates.
