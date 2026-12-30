@@ -316,7 +316,12 @@ def get_pending_submissions() -> dict[str, Any]:
 
 @router.post("/approve/{finding_id}")
 def approve_submission(finding_id: int) -> dict[str, Any]:
-    """Manually approve a finding for submission."""
+    """Temporarily disable approval until it is persisted against report content."""
+    raise HTTPException(
+        status_code=503,
+        detail="Submission approval is disabled until the reviewer, timestamp and exact report digest are recorded.",
+    )
+
     session = db.SessionLocal()
     try:
         finding = session.query(models.Finding).filter(models.Finding.id == finding_id).first()
@@ -467,7 +472,12 @@ def get_submission_history(limit: int = 50, offset: int = 0) -> dict[str, Any]:
 
 @router.post("/trigger/{finding_id}")
 def trigger_elite_submission(finding_id: int) -> dict[str, Any]:
-    """Trigger elite submission for a finding (bypasses approval check)."""
+    """Disable the legacy elite bypass; all external submits require auditable approval."""
+    raise HTTPException(
+        status_code=503,
+        detail="Elite submission bypass is disabled; report-bound human approval is required.",
+    )
+
     session = db.SessionLocal()
     try:
         finding = session.query(models.Finding).filter(models.Finding.id == finding_id).first()
