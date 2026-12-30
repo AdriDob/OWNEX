@@ -38,7 +38,7 @@ def _opportunity(
     )
 
 
-def test_default_income_profile_is_bounty_first_and_includes_ai_evaluation() -> None:
+def test_default_income_profile_is_bounty_first_and_excludes_personal_ai_evaluation() -> None:
     profile = _income_max_profile(None)
 
     assert OpportunityKind.JOB in profile.excluded_kinds
@@ -53,8 +53,9 @@ def test_default_income_profile_is_bounty_first_and_includes_ai_evaluation() -> 
     assert {
         OpportunityCategory.DATA_ANNOTATION,
         OpportunityCategory.SYNTHETIC_DATA,
+        OpportunityCategory.AI_EVALUATION,
     } <= set(profile.excluded_categories)
-    assert OpportunityCategory.AI_EVALUATION in profile.preferred_categories
+    assert OpportunityCategory.AI_EVALUATION not in profile.preferred_categories
     assert {
         OpportunityCategory.BUG_BOUNTY,
         OpportunityCategory.DEV_BOUNTY,
@@ -123,7 +124,6 @@ def test_recommender_keeps_reward_work_and_drops_jobs_freelance_and_personal_ai(
     filtered = IntelligentRecommender()._apply_profile_filter(opportunities, profile)
 
     assert [item.id for item in filtered] == [
-        "ai-evaluation-task",
         "infrastructure-bounty",
         "oss-task",
         "legacy-contract-bounty",
@@ -183,6 +183,13 @@ def test_workbank_cycle_applies_the_same_exclusions(tmp_path, monkeypatch) -> No
             compensation_type=CompensationType.TASK_REWARD,
         ),
         _opportunity(
+            "ai-evaluation-task",
+            category=OpportunityCategory.AI_EVALUATION,
+            employment_type=EmploymentType.MICROTASK,
+            kind=OpportunityKind.TASK,
+            compensation_type=CompensationType.TASK_REWARD,
+        ),
+        _opportunity(
             "infrastructure-bounty",
             category=OpportunityCategory.INFRASTRUCTURE,
             employment_type=EmploymentType.BOUNTY,
@@ -200,3 +207,4 @@ def test_workbank_cycle_applies_the_same_exclusions(tmp_path, monkeypatch) -> No
     assert bank.get_item("full-time-role") is None
     assert bank.get_item("freelance-contract") is None
     assert bank.get_item("data-annotation-task") is None
+    assert bank.get_item("ai-evaluation-task") is None
