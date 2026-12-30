@@ -131,3 +131,38 @@ At the time of this repository review, the default branch did not contain the He
 No WorkBank candidate status, payout value, account state or runtime record is changed by this memo. No report was submitted to a bounty program, no account was accessed, and no payment was recorded.
 
 Before changing canonical WorkBank state, obtain the exact candidate records with their original URLs and match each to the evidence above. Advertised rewards remain research data; income remains **USD 0** until an external receipt is verified.
+
+
+## 6. Latest Hermes-reported WorkBank snapshot (user-provided, not file-verified here)
+
+A subsequent Hermes completion report supplied on 2026-12-30 states that the 13-candidate WorkBank audit is complete and that the generated local artifacts are internally consistent:
+
+| Status | Count | Candidate IDs |
+|---|---:|---|
+| `GO` | 6 | `immunefi_0`, `immunefi_1`, `sherlock_0`, `sherlock_1`, `immunefi_2`, `gitcoin_1` |
+| `CONDITIONAL_GO` | 4 | `microsoft_ai_0`, `openai_0`, `microsoft_ai_1`, `openai_1` |
+| `NO-GO` | 3 | `algora_rudderstack_go`, `algora_appflowy_flutter`, `algora_trigger_dev` |
+| **Total** | **13** | |
+
+The same report states:
+
+- Sum of the six `reward_go_actual` values: **USD 1,190**.
+- Arithmetic mean: **USD 198.33 per GO candidate** (USD 1,190 ÷ 6 = USD 198.333…).
+- The former USD 199,000 total was an arithmetic/data interpretation error and is superseded by the reported USD 1,190 figure.
+- External income remains **USD 0** until an actual receipt is independently verified.
+
+### Remaining candidate-level blockers
+
+- `microsoft_ai_0`: keep `CONDITIONAL_GO` until the original Copilot URL is attached to the detailed standard-program terms; do not apply the expired M365 event maximum.
+- `microsoft_ai_1`: keep `CONDITIONAL_GO` until the exact Azure AI / Foundry service and its eligible resource scope are identified.
+- `openai_0` and `openai_1`: remain separate Security and Safety program records; no cross-program reward addition.
+- `superteam_ear_001`: still cannot be matched to a specific listing without its original title and URL. The 13-item breakdown above does not list this ID, so it must not be silently counted as a fourteenth candidate or substituted for one of the named IDs.
+- Argentina payout readiness on HackerOne and Bugcrowd remains account-level verification work, despite the public documentation review.
+
+### Provenance limitation
+
+This section records the latest Hermes report exactly as supplied by the user. At the time it was added, `data/workbank.json`, `WORKBANK_INTEGRITY_REPORT.md`, `next_actions.txt` and `timezones.yaml` were not present on the GitHub `main` branch or in this documentation branch. The underlying candidate records and six individual reward values therefore have **not** been independently re-read from GitHub in this update.
+
+The USD 1,190 sum and 13 candidate states are consequently recorded as **Hermes-reported local results**, not as a GitHub-verified canonical WorkBank snapshot. Do not update candidate statuses or runtime data on the basis of this section alone. Once the JSON and report are published on a review branch, compare each ID, source URL, `reward_go_actual`, status and evidence timestamp before syncing any data.
+
+No account, reward, eligibility or runtime WorkBank state was changed by this documentation update.
