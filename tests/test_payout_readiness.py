@@ -66,6 +66,12 @@ def test_timezone_naive_timestamp_is_rejected():
     assert "verification_timestamp_invalid" in result["reasons"]
 
 
+def test_crypto_currency_requires_network_even_with_generic_method():
+    result = assess_payout_readiness(terms(method="bank transfer", currency="USDC", network=""))
+    assert result["status"] == CONDITIONAL
+    assert "payout_network_missing" in result["reasons"]
+
+
 def test_crypto_network_required_and_invalid_terms_fail_closed():
     result = assess_payout_readiness(
         terms(network="", evidence_url="http://bad", minimum_payout=float("nan"))
