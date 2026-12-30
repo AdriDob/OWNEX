@@ -82,44 +82,18 @@ def submit_report_to_platform(
     report_id: int,
     platform: str,
 ) -> dict[str, Any]:
-    from cores.pipeline.report_service import get_report
-
-    session = _get_session()
-    try:
-        report = get_report(session, report_id)
-    finally:
-        session.close()
-
-    if not report:
-        return {"success": False, "error": f"Report {report_id} not found"}
-
-    platform_cls = get_platform(platform)
-    if not platform_cls:
-        return {"success": False, "error": f"Unknown platform: {platform}"}
-
-    config = get_platform_config(platform)
-    if not config.get("enabled"):
-        return {"success": False, "error": f"Platform {platform} is not enabled"}
-
-    api_key = config.get("api_key", "")
-    if not api_key:
-        return {"success": False, "error": f"No API key configured for {platform}"}
-
-    result = platform_cls.submit(report, api_key)
-    if result.success:
-        _save_submission_record(
-            report_id=report_id,
-            platform=platform,
-            external_id=result.external_id,
-            status="submitted",
-            extra={"url": result.url, "data": result.data},
-        )
-        return {
-            "success": True,
-            "external_id": result.external_id,
-            "url": result.url,
-        }
-    return {"success": False, "error": result.error}
+    """Fail closed: no auditable approval is bound to this exact report."""
+    logger.warning(
+        "Blocked direct platform submission for report %s: report-bound approval is not implemented",
+        report_id,
+    )
+    return {
+        "success": False,
+        "error": (
+            "External report submission is disabled until a persistent human approval "
+            "is bound to the exact report content and platform."
+        ),
+    }
 
 
 def handle_webhook_callback(
