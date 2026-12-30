@@ -100,36 +100,13 @@ class ValidationLoopEngine:
         auth_probe: AuthContext,
         next_best_test: Any,
     ) -> list[dict[str, Any]]:
-        """Execute the highest-info-gain contradiction test (SELF-5).
-
-        Only tests with info_gain >= MIN_INFO_GAIN are executed; outcomes are
-        recorded into the learning loop (FeedbackLearner consumes those patterns).
-        """
-        if not next_best_test:
-            return []
-        if INFO_GAIN_ORDER.get(next_best_test.info_gain, 0) < INFO_GAIN_ORDER[MIN_INFO_GAIN]:
-            return []
-        try:
-            result: ContradictionResult = self._contradiction_runner.run(
-                test=next_best_test,
-                request_spec=request_spec,
-                auth_probe=auth_probe,
-            )
-        except Exception as exc:  # never break the validation pipeline
-            logger.warning("Contradiction test execution failed: %s", exc)
-            return []
-
-        self._record_contradiction(vulnerability_type, request_spec.url, result)
-        logger.info(
-            "[CONTRADICTION] %s: executed=%s supports=%s observed=%d",
-            result.test_type,
-            result.executed,
-            result.supports_vulnerability,
-            result.observed_status,
+        """Do not execute secondary active probes without verified scope."""
+        logger.warning(
+            "Contradiction testing blocked for %s: verified program scope is unavailable",
+            request_spec.url,
         )
-        return [result.to_dict()]
+        return []
 
-    @staticmethod
     def _record_contradiction(
         vulnerability_type: str,
         endpoint_url: str,
