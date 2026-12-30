@@ -322,42 +322,6 @@ def approve_submission(finding_id: int) -> dict[str, Any]:
         detail="Submission approval is disabled until the reviewer, timestamp and exact report digest are recorded.",
     )
 
-    session = db.SessionLocal()
-    try:
-        finding = session.query(models.Finding).filter(models.Finding.id == finding_id).first()
-        if not finding:
-            raise HTTPException(status_code=404, detail=f"Finding {finding_id} not found")
-
-        thresholds = _get_elite_thresholds()
-
-        # Check rate limit
-        within_limit, rate_msg = _check_rate_limit(thresholds.max_submissions_per_hour)
-        if not within_limit:
-            raise HTTPException(status_code=429, detail=rate_msg)
-
-        # Trigger auto-submit pipeline
-        from cores.auto_submit.pipeline import get_auto_submit_pipeline
-
-        pipeline = get_auto_submit_pipeline()
-        result = pipeline.on_finding_confirmed(finding_id, {"manual_approval": True})
-
-        logger.info("[AUTO-SUBMIT API] Manually approved finding %s: %s", finding_id, result)
-
-        return {
-            "success": True,
-            "action": "manually_approved",
-            "finding_id": finding_id,
-            "message": "Finding approved for submission",
-            "pipeline_result": result,
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("Failed to approve submission for finding %s: %s", finding_id, e)
-        raise HTTPException(status_code=500, detail=f"Failed to approve: {str(e)}") from e
-    finally:
-        session.close()
-
 
 @router.post("/reject/{finding_id}")
 def reject_submission(finding_id: int, reason: str = "") -> dict[str, Any]:
@@ -472,6 +436,12 @@ def get_submission_history(limit: int = 50, offset: int = 0) -> dict[str, Any]:
 
 @router.post("/trigger/{finding_id}")
 def trigger_elite_submission(finding_id: int) -> dict[str, Any]:
+    """Disable the legacy elite bypass; all external submits require auditable approval."""
+    raise HTTPException(
+        status_code=503,
+        detail="Elite submission bypass is disabled; report-bound human approval is required.",
+    )
+(finding_id: int) -> dict[str, Any]:
     """Disable the legacy elite bypass; all external submits require auditable approval."""
     raise HTTPException(
         status_code=503,
