@@ -516,97 +516,11 @@ class ScanScheduler:
             session.close()
 
     async def _stage_recon(self):
-        session = db.SessionLocal()
-        try:
-            targets = session.query(models.Target).all()
-            if not targets:
-                logger.debug("[RECON] No targets to scan")
-                return
-
-            mode = get_config().scan_mode
-
-            # Use TargetPrioritizer for EV-based ranking + attack plans
-            try:
-                learner = RewardLearner()
-                learner.analyze()
-                adjustments = learner.get_adjustments()
-            except Exception:
-                adjustments = {}
-
-            target_intel_map: dict[int, TargetIntel] = {}
-            for t in targets:
-                domain = (getattr(t, "domain", None) or "").strip()
-                intel: TargetIntel | None = None
-                if domain:
-                    intel = session.query(TargetIntel).filter(TargetIntel.domain == domain).first()
-                if intel is None:
-                    intel = session.query(TargetIntel).filter(TargetIntel.name == t.name).first()
-                if intel is not None:
-                    target_intel_map[t.id] = intel
-
-            prioritizer = TargetPrioritizer()
-            priority, results = prioritizer.prioritize(targets, target_intel_map, adjustments)
-
-            targets_with_priority = [(t, priority.get(t.id, 0.0)) for t in targets]
-            targets_with_priority.sort(key=lambda x: -x[1])
-
-            now = time.time()
-            inspected_for_log = False
-            scanned = 0
-            for target, priority_score in targets_with_priority:
-                if not self._running:
-                    break
-                last_scan = self._target_cooldowns.get(target.id, 0)
-                if (now - last_scan) < TARGET_COOLDOWN:
-                    continue
-
-                if not inspected_for_log:
-                    pr = next((r for r in results if r.target_id == target.id), None)
-                    if pr:
-                        logger.info(
-                            "[ORION] Auto-prioritized %s (EV=$%.2f, priority=%.2f, reward=$%.0f×%.0f%%×%.1fx, $%.2f/h, tech=%s, plan=%s, phases=%d)",
-                            target.name,
-                            pr.expected_value,
-                            priority_score,
-                            pr.estimated_reward,
-                            pr.acceptance_probability * 100,
-                            pr.speed_multiplier,
-                            pr.usd_per_hour,
-                            pr.attack_plan.strategies or "none",
-                            pr.attack_plan.estimated_hours,
-                            len(pr.attack_plan.phases_to_run),
-                        )
-                    inspected_for_log = True
-
-                plan = next((r.attack_plan for r in results if r.target_id == target.id), None)
-                if plan and priority_score < 0.5:
-                    logger.debug(
-                        "[RECON] Skipping %s (EV too low: priority=%.2f, budget=%.1fh)",
-                        target.name,
-                        priority_score,
-                        plan.estimated_hours,
-                    )
-                    continue
-
-                try:
-                    self._target_cooldowns[target.id] = now
-                    await self._recon_target(target, mode, session)
-                    scanned += 1
-                except Exception as e:
-                    logger.warning("[RECON] Failed on %s: %s", target.name, e)
-                    self._copilot_hook("recon", "failed", pipeline_id=target._pipeline_id, error_message=str(e))
-
-            if scanned:
-                logger.info(
-                    "[RECON] Scanned %d/%d targets (cooldown filtered %d)",
-                    scanned,
-                    len(targets),
-                    sum(1 for t in targets if (now - self._target_cooldowns.get(t.id, 0)) < TARGET_COOLDOWN),
-                )
-
-            self._last_run["recon"] = datetime.now(UTC).timestamp()
-        finally:
-            session.close()
+        """Fail closed until recon targets are linked to verified program scope."""
+        logger.warning(
+            "[RECON] Stage skipped: verified program scope and authorization are not integrated."
+        )
+        self._last_run["recon"] = datetime.now(UTC).timestamp()
 
     async def _recon_target(self, target: models.Target, mode: str, session):
         from cores.orchestrator.scan_service import launch_scan
