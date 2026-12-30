@@ -11,7 +11,10 @@ from fastapi import HTTPException
 from api.routers.scans import launch_scan as api_launch_scan
 from api.routers.scans import run_nuclei_scan, run_unified_scan
 from api.routers.targets import trigger_target_scan
+from apps.aegis.api.routers import run_full_scan as aegis_full_scan_route
+from apps.aegis.api.routers import run_recon as aegis_recon_route
 from api.scheduler import ScanScheduler
+from apps.aegis.engines.recon import ReconEngine
 from apps.aegis.engines.scanner import ScannerEngine
 from core.ai_bounty.engine import AIBountyEngine
 from core.cycles.security import SecurityCycle
@@ -120,3 +123,13 @@ def test_scheduled_ai_bounty_stage_is_noop() -> None:
     asyncio.run(scheduler._stage_ai_bounty())
 
     assert "ai_bounty" in scheduler._last_run
+
+
+
+def test_aegis_recon_engine_is_blocked_before_database_access() -> None:
+    _assert_service_unavailable(lambda: asyncio.run(ReconEngine().run(123)))
+
+
+def test_aegis_recon_and_full_scan_routes_return_503() -> None:
+    _assert_service_unavailable(lambda: asyncio.run(aegis_recon_route(123)))
+    _assert_service_unavailable(lambda: asyncio.run(aegis_full_scan_route(123)))
