@@ -56,7 +56,33 @@ def assess_payout_readiness(terms: Any, country: str = "AR") -> dict[str, Any]:
     if not valid_minimum:
         reasons.append("minimum_payout_missing_or_invalid")
 
-    if method and any(x in method.lower() for x in ("crypto", "stablecoin", "wallet")) and not network:
+    crypto_currencies = {
+        "BTC",
+        "ETH",
+        "USDC",
+        "USDT",
+        "DAI",
+        "WETH",
+        "WBTC",
+        "SOL",
+        "AVAX",
+        "MATIC",
+        "POL",
+        "BNB",
+        "LINK",
+        "ARB",
+        "OP",
+        "LTC",
+        "DOT",
+        "ATOM",
+        "XRP",
+        "ADA",
+    }
+    method_requires_network = bool(method) and any(
+        marker in method.lower() for marker in ("crypto", "stablecoin", "wallet")
+    )
+    currency_requires_network = bool(currency) and currency.upper() in crypto_currencies
+    if (method_requires_network or currency_requires_network) and not network:
         reasons.append("payout_network_missing")
     if str(terms.get("verification_status") or "").upper() != "SOURCE_VERIFIED":
         reasons.append("source_verification_missing")
