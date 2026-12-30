@@ -154,60 +154,18 @@ class ValidationEngine:
         )
 
     def _execute_with_adapter(self, candidate: AttackCandidate, plan: ValidationPlan) -> ValidationResult:
-        """Execute probes using the HTTP adapter and return a ValidationResult."""
-        adapter = self._get_adapter()
-        base_url = candidate.base_url
-        path = candidate.endpoint_path
-        method = candidate.method.upper()
-        url = adapter.build_url(base_url, path)
-
-        probes: list[ProbeResult] = []
-        total_signals: list[str] = []
-        baseline_result: ProbeResult | None = None
-
-        for instruction in plan.probes:
-            headers = instruction.headers or {}
-            params = instruction.params or {}
-            body = instruction.body
-
-            resp = adapter.fire(method, url, headers=headers, params=params, body=body)
-
-            pr = ProbeResult(
-                probe_type=instruction.probe_type,
-                success=resp.success,
-                status_code=resp.status_code,
-                response_time_ms=resp.elapsed_ms,
-                response_size=resp.body_bytes,
-                response_preview=resp.body[:500],
-                headers=dict(resp.headers) if resp.headers else {},
-                error=resp.error,
-            )
-
-            # Detect signals
-            if resp.success and resp.has_data_leak:
-                pr.data_leaked = True
-                total_signals.append(f"Data leak in {instruction.probe_type.value}")
-
-            if not resp.success and resp.error:
-                total_signals.append(f"Connection error in {instruction.probe_type.value}: {resp.error[:100]}")
-
-            probes.append(pr)
-            if instruction.probe_type == ProbeType.BASELINE:
-                baseline_result = pr
-
-        return ValidationResult(
-            attack_candidate_id=candidate.id,
-            validation_plan_id=plan.id,
-            baseline=baseline_result,
-            probes=probes,
-            total_signals=total_signals,
+        """Fail closed for direct callers; active HTTP is scope-gated at a higher layer."""
+        raise RuntimeError(
+            "Active validation adapter calls are disabled until verified program scope "
+            "and request-bound evidence provenance are enforced."
         )
 
     def _execute_with_probe_engine(self, candidate: AttackCandidate, plan: ValidationPlan) -> ValidationResult:
-        """Execute probes using the probe engine if available, else fall back to adapter."""
-        if self._probe_engine and hasattr(self._probe_engine, "execute"):
-            return self._probe_engine.execute(candidate, plan)
-        return self._execute_with_adapter(candidate, plan)
+        """Fail closed for direct callers; injected probe engines are not scope attestations."""
+        raise RuntimeError(
+            "Injected validation probes are disabled until verified program scope "
+            "and request-bound evidence provenance are enforced."
+        )
 
     # ── Analysis helpers ───────────────────────────────────────
 
