@@ -501,8 +501,23 @@ def _build_ai_triage_prompt(
             start, end = max(1, center - 35), min(len(lines), center + 45)
             excerpt = "\n".join(f"{idx}: {lines[idx - 1]}" for idx in range(start, end + 1))
             excerpts.append({"file": path.relative_to(repo_path).as_posix(), "lines": [start, end], "source": excerpt[:5000]})
+        first_location = next(
+            (
+                location
+                for location in finding.get("locations", [])
+                if isinstance(location, dict) and isinstance(location.get("file"), str)
+            ),
+            {},
+        )
+        source_file = str(first_location.get("file") or finding.get("repo_relative_path") or "")
         candidates.append({
             "finding_id": finding["id"],
+            "source_language": Path(source_file).suffix.lower().lstrip("."),
+            "source_review_evidence": (
+                finding.get("evidence", {})
+                if finding.get("source") == "ai_source_review"
+                else {}
+            ),
             "detector": finding["detector"],
             "severity_signal": finding["severity"],
             "confidence_signal": finding["confidence"],
@@ -527,7 +542,7 @@ def _build_ai_triage_prompt(
             "Static analysis and model reasoning never confirm a vulnerability.",
             "Do not invent deployed state, balances, privileges, exploit impact, or program configuration.",
             "Local PoC plans must be self-contained and require no external network or credentials.",
-            "Only generate a Solidity Foundry poc_test_draft when foundry_project_context.foundry_available is true; for Rust/Anchor or other projects return an empty string.",
+            "Only generate a Solidity Foundry poc_test_draft when foundry_project_context.foundry_available is true and the candidate source_language is sol; for Rust/Anchor or other projects return an empty string.",
             "If facts are missing, return needs_context. OWNEX will not ask the user.",
             "Return only JSON with a top-level triage array. No Markdown."
         ],
@@ -630,6 +645,10 @@ def _persist_poc_drafts(
             continue
         if item.get("missing_context"):
             item["poc_draft_status"] = "skipped_requires_missing_context"
+            continue
+        source_language = str(item.get("source_language") or "").lower()
+        if source_language and source_language != "sol":
+            item["poc_draft_status"] = "skipped_no_compatible_poc_runner"
             continue
         if not foundry_available:
             item["poc_draft_status"] = "skipped_non_foundry_project"
@@ -1973,6 +1992,20 @@ def _save_job(
     state["status"] = "ai_triage"
     checkpoint()
     ai_triage = _run_ai_triage(repo_dir, program, repo_asset, findings)
+    findings_by_id = {finding["id"]: finding for finding in findings}
+    for triage_item in ai_triage.get("triage", []):
+        finding = findings_by_id.get(triage_item.get("finding_id"))
+        if finding:
+            locations = finding.get("locations", [])
+            source_file = next(
+                (
+                    location.get("file")
+                    for location in locations
+                    if isinstance(location, dict) and isinstance(location.get("file"), str)
+                ),
+                finding.get("repo_relative_path", ""),
+            )
+            triage_item["source_language"] = Path(str(source_file)).suffix.lower().lstrip(".")
     scope_root = (repo_dir / repo_asset["scope_subpath"]).resolve() if repo_asset["scope_subpath"] else repo_dir
     foundry_available = (scope_root / "foundry.toml").is_file()
     poc_draft_paths = _persist_poc_drafts(artifacts_dir, ai_triage, foundry_available)
