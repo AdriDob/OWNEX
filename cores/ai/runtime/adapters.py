@@ -692,13 +692,18 @@ def create_fcc_adapter(api_key: str | None = None, model: str = "claude-sonnet-4
     )
 
 
-def create_opencode_adapter(model: str = "deepseek-v4-flash-free") -> OpenAICompatibleAdapter:
+def create_opencode_adapter(model: str | None = None) -> OpenAICompatibleAdapter:
+    """Create the free OpenCode adapter using the user's configured endpoint/model.
+
+    An anonymous request is allowed only when OPENCODE_API_KEY is absent. When
+    OmniRoute or another compatible gateway is configured, its API key is sent.
+    """
     return OpenAICompatibleAdapter(
         provider_id="opencode",
         name="OpenCode Free",
-        api_key="",  # No key needed for free models
-        base_url="https://api.opencode.ai/v1",
-        model=model,
+        api_key=os.getenv("OPENCODE_API_KEY", ""),
+        base_url=os.getenv("OPENCODE_BASE_URL", "https://api.opencode.ai/v1"),
+        model=model or os.getenv("OPENCODE_MODEL", "deepseek-v4-flash-free"),
         pricing=(0.0, 0.0),
         capabilities={Capability.CHAT, Capability.CODE, Capability.REASONING},
         max_context=128000,
