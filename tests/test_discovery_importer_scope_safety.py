@@ -72,7 +72,6 @@ def test_public_refresh_does_not_downgrade_authenticated_import_state() -> None:
         program.scope_state = "imported_unverified"
         program.scope_source = "bugcrowd_authenticated_api"
         session.commit()
-        session.commit()
 
         refreshed = import_program(
             {
