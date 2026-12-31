@@ -527,52 +527,6 @@ class ScanScheduler:
         )
         return
 
-        # Kept below the guard for the later, separately reviewed integration.
-        from cores.orchestrator.scan_service import launch_scan
-
-        domain = target.domain or target.name
-        pipeline_id = str(uuid.uuid4())  # Generar un pipeline_id único por target
-        target._pipeline_id = pipeline_id  # Guardar para usar en hooks posteriores
-
-        logger.info("[RECON] Starting pipeline %s for %s (mode=%s)", pipeline_id[:8], target.name, mode)
-
-        # Asociar pipeline_id con target_id para futuras etapas
-        self._target_pipelines[target.id] = pipeline_id
-
-        # Emitir evento de inicio de pipeline para este target
-        try:
-            bus = get_event_bus()
-            bus.publish(
-                EventType.PIPELINE_START.value,
-                pipeline_id=pipeline_id,
-                target_id=target.id,
-                target_name=target.name,
-                timestamp=datetime.now(UTC).timestamp(),
-                source="ScanScheduler",
-            )
-            logger.info(
-                "[SCHEDULER->EVENTBUS] Emitted %s for pipeline %s (target %s)",
-                EventType.PIPELINE_START.value,
-                pipeline_id[:8],
-                target.name,
-            )
-        except Exception:
-            logger.exception("Failed to publish pipeline:start event for target %s", target.name)
-
-        try:
-            await launch_scan(
-                target_name=target.name,
-                target_domain=domain,
-                target_mode=mode,
-                session=session,
-            )
-            # Emitir evento de etapa completada para 'discover' (que el scraper ya hizo)
-            self._copilot_hook("discover", "completed", pipeline_id=pipeline_id)
-            self._copilot_hook("recon", "completed", pipeline_id=pipeline_id)
-        except Exception as e:
-            logger.warning("[RECON] launch_scan failed for %s: %s", target.name, e)
-            self._copilot_hook("recon", "failed", pipeline_id=pipeline_id, error_message=str(e))
-
     async def _resolve_auth_pair(self, session, target_id: int) -> tuple[dict | None, dict | None]:
         from cores.target_auth.session_resolver import get_session_resolver
 
