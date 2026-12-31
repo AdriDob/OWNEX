@@ -109,19 +109,18 @@ def _upsert_program(session: Any, data: ProgramScopeData) -> Program:
         .first()
     )
     if program is None:
-        # Reuse an older discovery row only when its stable public URL matches.
-        # A name-only fallback is allowed only when there is exactly one
-        # candidate; duplicate names must never merge two programs.
-        legacy_query = session.query(Program).filter(
-            Program.platform == data.platform,
-            Program.platform_program_id.is_(None),
-        )
+        # Reuse a legacy discovery row only when its exact provider URL matches.
+        # Never merge records by name: multiple programs can share a display name.
         if data.program_url:
-            program = legacy_query.filter(Program.program_url == data.program_url).first()
-        if program is None and data.name:
-            same_name = legacy_query.filter(Program.name.ilike(data.name)).limit(2).all()
-            if len(same_name) == 1:
-                program = same_name[0]
+            program = (
+                session.query(Program)
+                .filter(
+                    Program.platform == data.platform,
+                    Program.platform_program_id.is_(None),
+                    Program.program_url == data.program_url,
+                )
+                .first()
+            )
     now = datetime.now(UTC)
     if program is None:
         program = Program(
