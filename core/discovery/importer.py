@@ -68,13 +68,19 @@ def import_program(
                 name=name,
                 platform=platform,
                 program_url=program_url,
-                status="active",
+                status="unknown",
+                scope_state="discovery_only",
+                scope_source=platform,
                 created_at=datetime.now(UTC),
                 updated_at=datetime.now(UTC),
             )
             session.add(program)
             session.flush()
             is_new = True
+
+        if program.scope_state == "unknown":
+            program.scope_state = "discovery_only"
+            program.scope_source = platform
 
         technologies = program_data.get("technologies", [])
         if technologies:
@@ -144,6 +150,19 @@ def bulk_import(programs: list[dict[str, Any]], kg: Any | None = None) -> list[d
     return results
 
 
+def _mark_public_discovery_asset(existing: Asset, source: str) -> None:
+    """Do not let public catalog refreshes preserve legacy implicit authorization."""
+    # Keep assets linked to authenticated snapshots intact. A public feed must
+    # not rewrite provider provenance or a later, explicit authorization state.
+    if existing.scope_document_id is not None:
+        return
+    existing.is_active = False
+    existing.is_in_scope = False
+    existing.provider_in_scope = None
+    existing.authorization_state = "discovery_only"
+    existing.source = source or "discovery"
+
+
 def _import_assets(
     session: Any,
     program_id: Any,
@@ -153,6 +172,27 @@ def _import_assets(
     source: str = "",
     confidence: float = 0.8,
 ) -> int:
+    # Public catalogs cannot confer authorization. Revoke any legacy Asset
+    # without an authenticated provider snapshot, even when it disappeared
+    # from the current feed or an old boolean flag was set to True.
+    (
+        session.query(Asset)
+        .filter(
+            Asset.program_id == program_id,
+            Asset.scope_document_id.is_(None),
+        )
+        .update(
+            {
+                Asset.is_active: False,
+                Asset.is_in_scope: False,
+                Asset.provider_in_scope: None,
+                Asset.authorization_state: "discovery_only",
+                Asset.source: source or "discovery",
+            },
+            synchronize_session=False,
+        )
+    )
+
     """Extract and persist scope assets for a program.
 
     Returns count of new assets created.
@@ -173,15 +213,19 @@ def _import_assets(
             )
             .first()
         )
-        if not existing:
+        if existing:
+            _mark_public_discovery_asset(existing, source)
+        else:
             session.add(
                 Asset(
                     program_id=program_id,
                     asset_type="domain",
                     value=domain,
                     protocol="https",
-                    is_active=True,
-                    is_in_scope=True,
+                    is_active=False,
+                    is_in_scope=False,
+                    provider_in_scope=None,
+                    authorization_state="discovery_only",
                     source=source or "discovery",
                     confidence=confidence,
                     discovered_at=now,
@@ -202,15 +246,19 @@ def _import_assets(
             )
             .first()
         )
-        if not existing:
+        if existing:
+            _mark_public_discovery_asset(existing, source)
+        else:
             session.add(
                 Asset(
                     program_id=program_id,
                     asset_type="wildcard",
                     value=wc,
                     protocol="https",
-                    is_active=True,
-                    is_in_scope=True,
+                    is_active=False,
+                    is_in_scope=False,
+                    provider_in_scope=None,
+                    authorization_state="discovery_only",
                     source=source or "discovery",
                     confidence=confidence,
                     discovered_at=now,
@@ -228,14 +276,18 @@ def _import_assets(
             )
             .first()
         )
-        if not existing:
+        if existing:
+            _mark_public_discovery_asset(existing, source)
+        else:
             session.add(
                 Asset(
                     program_id=program_id,
                     asset_type="url",
                     value=scope_url,
-                    is_active=True,
-                    is_in_scope=True,
+                    is_active=False,
+                    is_in_scope=False,
+                    provider_in_scope=None,
+                    authorization_state="discovery_only",
                     source=source or "discovery",
                     confidence=confidence * 0.7,
                     discovered_at=now,

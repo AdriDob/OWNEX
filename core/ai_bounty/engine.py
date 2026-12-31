@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any
 
 from core.ai_bounty.monitor import AIBountyChallenge, AIBountyMonitor
@@ -85,121 +84,50 @@ class AIBountyEngine:
         challenge_id: str,
         targets: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Run the existing tool pipeline against challenge targets."""
-        challenge = self._monitor.get_challenge(platform, challenge_id)
-        if challenge is None:
-            return {"error": f"Challenge {platform}/{challenge_id} not found"}
+        """Fail closed with a useful reason, even on partially initialized instances."""
+        monitor = getattr(self, "_monitor", None)
+        challenge = monitor.get_challenge(platform, challenge_id) if monitor is not None else None
 
-        scan_targets = targets or challenge.targets
-        if not scan_targets:
-            return {
-                "platform": platform,
-                "challenge_id": challenge_id,
-                "error": "No targets to scan — register targets first",
-            }
+        if targets == [] or (challenge is not None and not challenge.targets):
+            error = "No targets to scan; verified program scope and authorization are required before scanning."
+        elif monitor is not None and challenge is None:
+            error = f"Challenge {platform}/{challenge_id} not found; scanning is disabled."
+        else:
+            error = (
+                f"Scanning {platform}/{challenge_id} is disabled until verified program scope "
+                "and per-request authorization are supplied."
+            )
 
-        start = time.time()
-        all_findings: list[dict[str, Any]] = []
-        scan_errors: list[str] = []
-
-        for target in scan_targets:
-            try:
-                result = self._run_scan_on_target(target, challenge.focus_areas)
-                all_findings.extend(result.get("findings", []))
-                if result.get("error"):
-                    scan_errors.append(result["error"])
-            except Exception as exc:
-                logger.warning("Scan failed for %s target %s: %s", challenge_id, target, exc)
-                scan_errors.append(str(exc))
-
-        duration_ms = (time.time() - start) * 1000
-        self._monitor.mark_scanned(platform, challenge_id)
-
-        scan_result = {
+        logger.warning(
+            "[AI_BOUNTY] Scan blocked for %s/%s: %s",
+            platform,
+            challenge_id,
+            error,
+        )
+        return {
             "platform": platform,
             "challenge_id": challenge_id,
-            "targets": scan_targets,
-            "findings": all_findings,
-            "total_findings": len(all_findings),
-            "scan_duration_ms": duration_ms,
-            "errors": scan_errors,
+            "targets": [],
+            "findings": [],
+            "total_findings": 0,
+            "scan_duration_ms": 0.0,
+            "error": error,
+            "errors": [error],
+            "scan_blocked": True,
         }
-        self._scan_history[f"{platform}:{challenge_id}"] = scan_result
-
-        self._publisher.challenge_scanned(
-            platform=platform,
-            challenge_id=challenge_id,
-            findings_count=len(all_findings),
-            scan_duration_ms=duration_ms,
-        )
-
-        if all_findings:
-            self._auto_queue_reports(platform, challenge_id, all_findings)
-
-        return scan_result
 
     def _run_scan_on_target(
         self,
         target: str,
         focus_areas: list[str],
     ) -> dict[str, Any]:
-        """Run existing tools against a target.
-
-        Uses UnifiedScanner for web targets, with specialized focus.
-        Falls back gracefully if tools aren't installed.
-        """
-        findings: list[dict[str, Any]] = []
-
-        try:
-            from cores.tools.pipeline import UnifiedScanner
-
-            scanner = UnifiedScanner()
-            deep = bool(focus_areas)
-            result = scanner.scan_domain(target, scan_vulns=deep)
-
-            for v in result.get("vulnerabilities", []):
-                findings.append(
-                    {
-                        "target": target,
-                        "tool": v.get("source", "pipeline"),
-                        "type": v.get("result_type", "vulnerability"),
-                        "name": v.get("name", "Unknown"),
-                        "severity": v.get("severity", "medium"),
-                        "confidence": v.get("confidence", 0.5),
-                        "description": v.get("description", ""),
-                        "evidence": v.get("evidence", {}),
-                    }
-                )
-
-            return {"findings": findings, "error": None}
-        except ImportError:
-            pass
-        except Exception as exc:
-            return {"findings": findings, "error": str(exc)}
-
-        try:
-            from cores.tools.nuclei import NucleiTool
-
-            nuclei = NucleiTool()
-            if nuclei.is_available():
-                nresult = nuclei.scan([target])
-                for r in getattr(nresult, "results", []):
-                    findings.append(
-                        {
-                            "target": target,
-                            "tool": "nuclei",
-                            "type": r.result_type,
-                            "name": r.name,
-                            "severity": r.severity,
-                            "confidence": r.confidence,
-                            "description": r.description,
-                            "evidence": r.evidence,
-                        }
-                    )
-        except Exception:
-            pass
-
-        return {"findings": findings, "error": None}
+        """Fail closed: this private scanner has no scope authorization input."""
+        logger.warning("[AI_BOUNTY] Direct target scan blocked: missing verified program scope")
+        return {
+            "findings": [],
+            "error": "verified program scope and authorization are required before scanning",
+            "scan_blocked": True,
+        }
 
     def _auto_queue_reports(
         self,

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import time
 import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -82,59 +81,17 @@ class RevenueMultiplierOrchestrator:
         return results
 
     def _run_bounty_pipeline(self) -> dict[str, Any]:
-        logger.info("── Bug Bounty Pipeline ──")
-        self._bounty = BugBountyHunter(self._config, self._registry)
-        targets = self._discover_targets()
-
-        results: dict[str, Any] = {
+        """Fail closed: public target lists and fallback domains are not authorization."""
+        logger.warning(
+            "Bug bounty scanning skipped: no authoritative, current program-scope attestation is available."
+        )
+        return {
             "targets": [],
             "total_findings": 0,
             "high_value_findings": 0,
+            "scan_blocked": True,
+            "reason": "verified_program_scope_required_before_active_scanning",
         }
-
-        for target in targets[: self._config.max_daily_bounty_targets]:
-            logger.info("Scanning target: %s", target)
-            start = time.monotonic()
-            findings = self._bounty.run_full_pipeline(target)
-            elapsed = time.monotonic() - start
-
-            for f in findings:
-                self._metrics.record_finding(
-                    severity=f.severity or "info",
-                    tool=f.tool,
-                    cvss=f.cvss_score,
-                )
-                if f.severity in ("critical", "high"):
-                    results["high_value_findings"] += 1
-
-                self._publisher.publish_event(
-                    RevenueEvent(
-                        source=f"bounty:{f.tool}",
-                        category=RevenueCategory.BUG_BOUNTY,
-                        amount=Decimal("0"),
-                        description=f"{f.severity}: {f.title[:100]} on {target}",
-                        metadata={
-                            "target": target,
-                            "tool": f.tool,
-                            "severity": f.severity or "info",
-                            "endpoint": f.endpoint,
-                        },
-                    )
-                )
-
-            results["targets"].append(
-                {
-                    "domain": target,
-                    "findings": len(findings),
-                    "elapsed_s": round(elapsed, 1),
-                }
-            )
-            results["total_findings"] += len(findings)
-
-            if self._config.auto_report_enabled and findings:
-                self._generate_report(target, findings)
-
-        return results
 
     def _run_crypto_pipeline(self) -> dict[str, Any]:
         logger.info("── Crypto Trading Pipeline ──")

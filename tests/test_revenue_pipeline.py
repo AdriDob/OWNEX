@@ -123,6 +123,34 @@ def pipeline() -> RevenuePipeline:
     return RevenuePipeline()
 
 
+def _persist_historical_submission(
+    *,
+    platform: str = "hackerone",
+    status: str = "submitted",
+    external_id: str = "H1-123",
+) -> int:
+    """Seed a historical submission row without invoking the now-blocked submit path."""
+    from database.db import SessionLocal
+    from database.models import Report, SubmissionRecord
+
+    db = SessionLocal()
+    try:
+        report = Report(status="draft", program="test-program")
+        db.add(report)
+        db.flush()
+        submission = SubmissionRecord(
+            report_id=report.id,
+            platform=platform,
+            external_id=external_id,
+            status=status,
+        )
+        db.add(submission)
+        db.commit()
+        return submission.id
+    finally:
+        db.close()
+
+
 # ── Unit: cvss_to_severity ──────────────────────────────────────
 
 
@@ -164,47 +192,49 @@ class TestPipelineResult:
 
 class TestSubmitReport:
     def test_submit_success(self, pipeline: RevenuePipeline, sample_finding: int):
-        with patch.object(pipeline, "_get_platform", return_value=_make_mock_platform()):
+        with patch.object(pipeline, "_get_platform", return_value=_make_mock_platform()) as mock_platform:
             result = pipeline.submit_report(
                 finding_id=sample_finding,
                 platform_id="hackerone",
                 program="test-program",
                 evidence={"vulnerability_type": "idor", "summary": "IDOR found", "cvss_score": 7.5},
             )
-        assert result.success
-        assert result.submission_id is not None
-        assert result.report_id is not None
-        assert result.external_id == "H1-123"
+        assert not result.success
+        assert "approval" in result.error.lower()
+        mock_platform.assert_not_called()
 
     def test_submit_finding_not_found(self, pipeline: RevenuePipeline):
         result = pipeline.submit_report(finding_id=99999, platform_id="hackerone")
         assert not result.success
-        assert "not found" in result.error.lower()
+        assert "approval" in result.error.lower()
 
     def test_submit_platform_not_found(self, pipeline: RevenuePipeline, sample_finding: int):
-        with patch.object(pipeline, "_get_platform", return_value=None):
+        with patch.object(pipeline, "_get_platform", return_value=None) as mock_platform:
             result = pipeline.submit_report(finding_id=sample_finding, platform_id="nonexistent")
         assert not result.success
-        assert "not found" in result.error.lower()
+        assert "approval" in result.error.lower()
+        mock_platform.assert_not_called()
 
     def test_submit_platform_failure(self, pipeline: RevenuePipeline, sample_finding: int):
-        with patch.object(pipeline, "_get_platform", return_value=_make_mock_platform(success=False)):
+        with patch.object(pipeline, "_get_platform", return_value=_make_mock_platform(success=False)) as mock_platform:
             result = pipeline.submit_report(
                 finding_id=sample_finding,
                 platform_id="hackerone",
                 program="test-program",
             )
         assert not result.success
-        assert result.error
+        assert "approval" in result.error.lower()
+        mock_platform.assert_not_called()
 
     def test_submit_without_evidence(self, pipeline: RevenuePipeline, sample_finding: int):
-        with patch.object(pipeline, "_get_platform", return_value=_make_mock_platform()):
+        with patch.object(pipeline, "_get_platform", return_value=_make_mock_platform()) as mock_platform:
             result = pipeline.submit_report(
                 finding_id=sample_finding,
                 platform_id="hackerone",
             )
-        assert result.success
-        assert result.submission_id is not None
+        assert not result.success
+        assert "approval" in result.error.lower()
+        mock_platform.assert_not_called()
 
 
 # ── Pipeline: check_submission_status ─────────────────────────
@@ -212,19 +242,30 @@ class TestSubmitReport:
 
 class TestCheckSubmissionStatus:
     def test_check_status_success(self, pipeline: RevenuePipeline, sample_finding: int):
+        from database.db import SessionLocal
+        from database.models import Report, SubmissionRecord
+
+        db = SessionLocal()
+        try:
+            report = Report()
+            db.add(report)
+            db.flush()
+            submission = SubmissionRecord(
+                report_id=report.id,
+                platform="hackerone",
+                external_id="H1-123",
+                status="submitted",
+            )
+            db.add(submission)
+            db.commit()
+            submission_id = submission.id
+        finally:
+            db.close()
+
         mock_platform = _make_mock_platform()
         with patch.object(pipeline, "_get_platform", return_value=mock_platform):
-            submit_result = pipeline.submit_report(
-                finding_id=sample_finding,
-                platform_id="hackerone",
-                program="test-program",
-            )
-        assert submit_result.success
-
-        with patch.object(pipeline, "_get_platform", return_value=mock_platform):
-            result = pipeline.check_submission_status(submit_result.submission_id)
+            result = pipeline.check_submission_status(submission_id)
         assert result.success
-        # The mock check_status returns "unknown" for unmatched IDs
         assert result.status in ("unknown", "resolved", "submitted")
 
     def test_check_submission_not_found(self, pipeline: RevenuePipeline):
@@ -305,9 +346,8 @@ class TestRevenueSummary:
         assert "hackerone" in summary["by_platform"]
         assert "bugcrowd" in summary["by_platform"]
 
-    def test_summary_with_submissions(self, pipeline: RevenuePipeline, sample_finding: int):
-        with patch.object(pipeline, "_get_platform", return_value=_make_mock_platform()):
-            pipeline.submit_report(finding_id=sample_finding, platform_id="hackerone")
+    def test_summary_with_submissions(self, pipeline: RevenuePipeline):
+        _persist_historical_submission(status="submitted")
 
         summary = pipeline.revenue_summary()
         assert summary["active_submissions"] == 1
@@ -331,9 +371,8 @@ class TestListSubmissions:
         subs = pipeline.list_submissions()
         assert subs == []
 
-    def test_list_with_filters(self, pipeline: RevenuePipeline, sample_finding: int):
-        with patch.object(pipeline, "_get_platform", return_value=_make_mock_platform()):
-            pipeline.submit_report(finding_id=sample_finding, platform_id="hackerone")
+    def test_list_with_filters(self, pipeline: RevenuePipeline):
+        _persist_historical_submission(status="submitted")
 
         subs = pipeline.list_submissions(platform="hackerone")
         assert len(subs) == 1
@@ -341,9 +380,8 @@ class TestListSubmissions:
         assert subs[0]["status"] == "submitted"
         assert subs[0]["external_id"] == "H1-123"
 
-    def test_list_filter_by_status(self, pipeline: RevenuePipeline, sample_finding: int):
-        with patch.object(pipeline, "_get_platform", return_value=_make_mock_platform()):
-            pipeline.submit_report(finding_id=sample_finding, platform_id="hackerone")
+    def test_list_filter_by_status(self, pipeline: RevenuePipeline):
+        _persist_historical_submission(status="submitted")
 
         subs = pipeline.list_submissions(status="submitted")
         assert len(subs) == 1
@@ -351,9 +389,8 @@ class TestListSubmissions:
         subs = pipeline.list_submissions(status="draft")
         assert len(subs) == 0
 
-    def test_list_filters_other_platform(self, pipeline: RevenuePipeline, sample_finding: int):
-        with patch.object(pipeline, "_get_platform", return_value=_make_mock_platform()):
-            pipeline.submit_report(finding_id=sample_finding, platform_id="hackerone")
+    def test_list_filters_other_platform(self, pipeline: RevenuePipeline):
+        _persist_historical_submission(platform="hackerone", status="submitted")
 
         subs = pipeline.list_submissions(platform="bugcrowd")
         assert len(subs) == 0
@@ -439,5 +476,18 @@ class TestRevenueAPI:
             "/api/revenue/submit",
             json={"finding_id": 99999, "platform": "hackerone"},
         )
-        if resp.status_code == 400:
-            assert "not found" in resp.json()["detail"].lower()
+        # The centralized exception middleware may sanitize the detail.
+        # The route must still return 503 and never submit externally.
+        assert resp.status_code == 503
+
+
+
+def test_revenue_submit_route_returns_503_until_report_approval_exists() -> None:
+    from fastapi import HTTPException
+
+    from api.routers.revenue import submit_report
+
+    with pytest.raises(HTTPException) as exc:
+        submit_report(None)
+
+    assert exc.value.status_code == 503

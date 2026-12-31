@@ -334,7 +334,7 @@ class TestValidateEndpoint:
         results = bridge.validate_endpoint(
             {"path": "/api/users/123", "method": "GET", "host": "api.target.com", "params": {"user_id": "123"}},
             target_id=1,
-            dry_run=False,
+            dry_run=True,
         )
 
         assert len(results) == 1
@@ -395,6 +395,7 @@ class TestValidateEndpoint:
                 {"path": "/api/fetch", "method": "POST"},
             ],
             target_id=1,
+            dry_run=True,
         )
 
         assert len(results) >= 1
