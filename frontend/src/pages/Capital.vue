@@ -31,7 +31,6 @@ import {
   Search,
   Settings,
   Shield,
-  ShieldCheck,
   Star,
   Target,
   TrendingDown,
@@ -277,7 +276,6 @@ const kpiCards = computed(() => {
   // /api/revenue/capital-dashboard already embeds payout_summary + finding_pipeline
   // (core/revenue/metrics.py::capital_dashboard → full_dashboard). getRevenueMetrics()
   // is a client-side aggregate kept only as fallback.
-  const payout = capitalData.value?.payout_summary || revenueData.value?.payout_summary || {}
   const pipeline = capitalData.value?.finding_pipeline || revenueData.value?.finding_pipeline || {}
   const usdPerHour = capitalData.value.usd_per_hour || 0
   const platformSpeed = capitalData.value.platform_speed_days || {}
