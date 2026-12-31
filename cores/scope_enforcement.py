@@ -14,13 +14,13 @@ No reemplaza validaciones existentes; es la fuente de verdad única de scope.
 
 from __future__ import annotations
 
+import ipaddress
 import logging
-import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 from cores.events.event_bus import EventBus, get_event_bus
 
@@ -73,86 +73,153 @@ class ProgramScopePolicy:
     version: int = 1
 
     def is_asset_in_scope(self, asset_type: AssetType, value: str) -> ScopeDecision:
-        """Verifica si un asset está in-scope, out-of-scope, o unknown.
-
-        Precedencia: exclusiones (out-of-scope) siempre ganan.
-        """
+        """Resolve an asset using exact host/IP/CIDR semantics; exclusions win."""
         for rule in self.rules:
-            if rule.asset_type == asset_type and not rule.is_in_scope and self._matches(rule, value):
+            if not rule.is_in_scope and self._matches(rule, value):
                 return ScopeDecision.OUT_OF_SCOPE
         for rule in self.rules:
-            if rule.asset_type == asset_type and rule.is_in_scope and self._matches(rule, value):
+            if rule.is_in_scope and self._matches(rule, value):
                 return ScopeDecision.IN_SCOPE
         return ScopeDecision.UNKNOWN
 
     def is_endpoint_in_scope(self, url: str) -> ScopeDecision:
-        """Verifica si un endpoint (URL completa) está in-scope.
+        """Match an HTTP(S) endpoint by host, effective port and path boundaries."""
+        parsed = _parse_http_url(url)
+        if parsed is None:
+            return ScopeDecision.UNKNOWN
+        _scheme, host, _port, _path, _query = parsed
 
-        Precedencia: cualquier exclusión (out-of-scope) gana sobre inclusiones.
-        """
-        parsed = urlparse(url)
-        host = parsed.netloc.lower()
-
-        # Pass 1 — exclusions always win
+        # Exclusions always win, regardless of the order in the policy.
         for rule in self.rules:
-            if rule.is_in_scope:
-                continue
-            matched = (
-                (rule.asset_type in (AssetType.DOMAIN, AssetType.SUBDOMAIN) and self._matches(rule, host))
-                or (rule.asset_type == AssetType.WILDCARD and self._matches_wildcard(rule, host))
-                or (rule.asset_type in (AssetType.API_ENDPOINT, AssetType.URL) and self._matches_endpoint(rule, url))
-                or (rule.asset_type in (AssetType.IP, AssetType.CIDR) and self._is_ip(host) and self._matches(rule, host))
-            )
-            if matched:
+            if not rule.is_in_scope and self._matches_endpoint_rule(rule, url, host):
                 return ScopeDecision.OUT_OF_SCOPE
-
-        # Pass 2 — inclusions
         for rule in self.rules:
-            if not rule.is_in_scope:
-                continue
-            matched = (
-                (rule.asset_type in (AssetType.DOMAIN, AssetType.SUBDOMAIN) and self._matches(rule, host))
-                or (rule.asset_type == AssetType.WILDCARD and self._matches_wildcard(rule, host))
-                or (rule.asset_type in (AssetType.API_ENDPOINT, AssetType.URL) and self._matches_endpoint(rule, url))
-                or (rule.asset_type in (AssetType.IP, AssetType.CIDR) and self._is_ip(host) and self._matches(rule, host))
-            )
-            if matched:
+            if rule.is_in_scope and self._matches_endpoint_rule(rule, url, host):
                 return ScopeDecision.IN_SCOPE
-
         return ScopeDecision.UNKNOWN
 
     @staticmethod
     def _matches(rule: ScopeRule, value: str) -> bool:
+        candidate = value.strip()
+        if not candidate:
+            return False
+
+        if rule.asset_type in (AssetType.DOMAIN, AssetType.SUBDOMAIN):
+            return _normalise_host(rule.pattern) == _normalise_host(candidate)
         if rule.asset_type == AssetType.WILDCARD:
-            return False  # handled separately
-        try:
-            return bool(re.fullmatch(rule.pattern, value, re.IGNORECASE))
-        except re.error:
-            return rule.pattern.lower() == value.lower()
+            host = _normalise_host(candidate)
+            return bool(host and _wildcard_matches(rule.pattern, host))
+        if rule.asset_type == AssetType.IP:
+            try:
+                return ipaddress.ip_address(rule.pattern.strip()) == ipaddress.ip_address(candidate)
+            except ValueError:
+                return False
+        if rule.asset_type == AssetType.CIDR:
+            try:
+                return ipaddress.ip_address(candidate) in ipaddress.ip_network(rule.pattern.strip(), strict=False)
+            except ValueError:
+                return False
+        if rule.asset_type in (AssetType.URL, AssetType.API_ENDPOINT):
+            return _url_rule_matches(rule.pattern, candidate)
+        return rule.pattern.strip().casefold() == candidate.casefold()
 
     @staticmethod
-    def _matches_wildcard(rule: ScopeRule, host: str) -> bool:
-        """Matches wildcard like *.example.com"""
-        pattern = rule.pattern
-        if pattern.startswith("*."):
-            suffix = pattern[2:].lower()
-            return host.endswith(suffix) or host == suffix
+    def _matches_endpoint_rule(rule: ScopeRule, url: str, host: str) -> bool:
+        if rule.asset_type in (AssetType.DOMAIN, AssetType.SUBDOMAIN):
+            return _normalise_host(rule.pattern) == host
+        if rule.asset_type == AssetType.WILDCARD:
+            return _wildcard_matches(rule.pattern, host)
+        if rule.asset_type == AssetType.IP:
+            try:
+                return ipaddress.ip_address(rule.pattern.strip()) == ipaddress.ip_address(host)
+            except ValueError:
+                return False
+        if rule.asset_type == AssetType.CIDR:
+            try:
+                return ipaddress.ip_address(host) in ipaddress.ip_network(rule.pattern.strip(), strict=False)
+            except ValueError:
+                return False
+        if rule.asset_type in (AssetType.URL, AssetType.API_ENDPOINT):
+            return _url_rule_matches(rule.pattern, url)
         return False
 
-    @staticmethod
-    def _matches_endpoint(rule: ScopeRule, url: str) -> bool:
-        try:
-            return bool(re.search(rule.pattern, url, re.IGNORECASE))
-        except re.error:
-            return rule.pattern in url
 
-    @staticmethod
-    def _is_ip(value: str) -> bool:
+def _normalise_host(value: str | None) -> str | None:
+    """Return a canonical IDNA hostname or compressed IP address."""
+    if not isinstance(value, str):
+        return None
+    host = value.strip().rstrip(".").lower()
+    if not host or any(ch.isspace() for ch in host):
+        return None
+    if host.startswith("[") and host.endswith("]"):
+        host = host[1:-1]
+    try:
+        return ipaddress.ip_address(host).compressed.lower()
+    except ValueError:
         try:
-            parts = value.split(":")[0].split(".")  # remove port if present
-            return all(p.isdigit() and 0 <= int(p) <= 255 for p in parts) and len(parts) == 4
-        except (ValueError, AttributeError):
-            return False
+            ascii_host = host.encode("idna").decode("ascii").lower()
+        except UnicodeError:
+            return None
+        if not ascii_host or len(ascii_host) > 253:
+            return None
+        labels = ascii_host.split(".")
+        if any(not label or len(label) > 63 for label in labels):
+            return None
+        if any(label.startswith("-") or label.endswith("-") for label in labels):
+            return None
+        if any(not all(ch.isalnum() or ch == "-" for ch in label) for ch in labels):
+            return None
+        return ascii_host
+
+
+def _parse_http_url(value: str) -> tuple[str, str, int, str, str] | None:
+    if not isinstance(value, str) or not value or value != value.strip():
+        return None
+    try:
+        parsed = urlsplit(value)
+        scheme = parsed.scheme.lower()
+        if scheme not in {"http", "https"} or parsed.username or parsed.password:
+            return None
+        host = _normalise_host(parsed.hostname)
+        if host is None:
+            return None
+        explicit_port = parsed.port
+        port = explicit_port if explicit_port is not None else (443 if scheme == "https" else 80)
+        if not 1 <= port <= 65535:
+            return None
+        path = parsed.path or "/"
+        if not path.startswith("/"):
+            return None
+        return scheme, host, port, path, parsed.query
+    except (ValueError, UnicodeError):
+        return None
+
+
+def _wildcard_matches(pattern: str, host: str) -> bool:
+    """A *.example.com rule matches subdomains, never the apex or evil suffixes."""
+    if not isinstance(pattern, str) or not pattern.startswith("*."):
+        return False
+    suffix = _normalise_host(pattern[2:])
+    return bool(suffix and host != suffix and host.endswith("." + suffix))
+
+
+def _url_rule_matches(pattern: str, candidate_url: str) -> bool:
+    """Match a URL rule by exact scheme/host/port and segment-safe path prefix."""
+    scope_parts = _parse_http_url(pattern)
+    candidate_parts = _parse_http_url(candidate_url)
+    if scope_parts is None or candidate_parts is None:
+        return False
+    scope_scheme, scope_host, scope_port, scope_path, scope_query = scope_parts
+    candidate_scheme, candidate_host, candidate_port, candidate_path, candidate_query = candidate_parts
+    if (scope_scheme, scope_host, scope_port) != (candidate_scheme, candidate_host, candidate_port):
+        return False
+
+    base_path = scope_path.rstrip("/") or "/"
+    if base_path != "/" and candidate_path != base_path and not candidate_path.startswith(base_path + "/"):
+        return False
+    if scope_query and scope_query != candidate_query:
+        return False
+    return True
 
 
 class ScopeEnforcer:
@@ -242,7 +309,9 @@ class ScopeEnforcer:
                     ScopeRule(
                         asset_type=asset_type,
                         pattern=item.get("asset_identifier", ""),
-                        is_in_scope=item.get("eligible_for_submission", True),
+                        # Membership in structured_scopes establishes provider
+                        # scope; bounty/report eligibility is a separate fact.
+                        is_in_scope=True,
                         description=item.get("instruction", ""),
                         severity=item.get("severity", "medium"),
                     )
@@ -283,18 +352,43 @@ class ScopeEnforcer:
     def _parse_intigriti(data: dict) -> ProgramScopePolicy:
         """Parsea scope desde estructura Intigriti."""
         rules = []
-        scopes = data.get("scope", [])
-        for scope in scopes:
-            asset_type = ScopeEnforcer._map_intigriti_asset_type(scope.get("type", ""))
-            if asset_type:
-                rules.append(
-                    ScopeRule(
-                        asset_type=asset_type,
-                        pattern=scope.get("endpoint", ""),
-                        is_in_scope=scope.get("in_scope", True),
-                        description=scope.get("description", ""),
+        domains = data.get("domains", {})
+        versioned_domains = domains.get("content", []) if isinstance(domains, dict) else []
+        if isinstance(versioned_domains, list) and versioned_domains:
+            # Researcher API domains are the published provider scope. The
+            # provider does not expose a separate out-of-scope flag here.
+            for domain in versioned_domains:
+                raw_type = domain.get("type", "")
+                if isinstance(raw_type, dict):
+                    raw_type = raw_type.get("value", "")
+                asset_type = ScopeEnforcer._map_intigriti_asset_type(str(raw_type))
+                endpoint = domain.get("endpoint", "")
+                if asset_type and endpoint:
+                    rules.append(
+                        ScopeRule(
+                            asset_type=asset_type,
+                            pattern=endpoint,
+                            is_in_scope=True,
+                            description=domain.get("description", ""),
+                        )
                     )
-                )
+        else:
+            # Backward-compatible parser for archived legacy scope records.
+            scopes = data.get("scope", [])
+            for scope in scopes:
+                asset_type = ScopeEnforcer._map_intigriti_asset_type(scope.get("type", ""))
+                if asset_type:
+                    explicit_flag = scope.get("in_scope")
+                    if not isinstance(explicit_flag, bool):
+                        continue
+                    rules.append(
+                        ScopeRule(
+                            asset_type=asset_type,
+                            pattern=scope.get("endpoint", ""),
+                            is_in_scope=explicit_flag,
+                            description=scope.get("description", ""),
+                        )
+                    )
         return ProgramScopePolicy(
             program_id=str(data.get("id", "")),
             program_name=data.get("name", ""),
