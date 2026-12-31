@@ -14,6 +14,7 @@ from core.scope_import.review import (
     ScopeReviewError,
     finalize_scope_policy,
     get_scope_review_state,
+    materialize_reviewed_policy,
     record_asset_review,
 )
 from database.db import Base
@@ -463,4 +464,104 @@ def test_new_human_decision_invalidates_compiled_policy_until_refinalized():
         finally:
             session.close()
     finally:
+        engine.dispose()
+
+
+
+def test_materialize_policy_checks_digest_and_does_not_register_enforcer():
+    from cores.scope_enforcement import ScopeEnforcer
+
+    factory, engine = _database()
+    values = _review_fixture(factory, second_asset=False)
+    try:
+        session = factory()
+        try:
+            user = session.query(User).filter_by(id=values["user_id"]).one()
+            record_asset_review(
+                session,
+                program_id=values["program_id"],
+                scope_document_id=values["document_id"],
+                asset_id=values["first_asset_id"],
+                snapshot_hash=values["snapshot_hash"],
+                decision="include",
+                reason="Provider explicitly marked this domain in scope.",
+                reviewer=user,
+            )
+            policy = finalize_scope_policy(
+                session,
+                program_id=values["program_id"],
+                scope_document_id=values["document_id"],
+                snapshot_hash=values["snapshot_hash"],
+                reviewer=user,
+            )
+            materialized = materialize_reviewed_policy(session, policy.id)
+            assert materialized.program_id == str(values["program_id"])
+            assert materialized.version == 1
+            assert len(materialized.rules) == 1
+            assert materialized.rules[0].is_in_scope is True
+
+            # Materialization is a read/validation operation, not activation.
+            isolated_enforcer = ScopeEnforcer()
+            assert isolated_enforcer.get_policy(str(values["program_id"])) is None
+
+            policy.policy_json += " "
+            session.commit()
+            with pytest.raises(ScopeReviewError, match="integrity check failed"):
+                materialize_reviewed_policy(session, policy.id)
+        finally:
+            session.close()
+    finally:
+        engine.dispose()
+
+
+def test_materialize_policy_rejects_policy_for_noncurrent_snapshot():
+    factory, engine = _database()
+    values = _review_fixture(factory, second_asset=False)
+    session = factory()
+    try:
+        user = session.query(User).filter_by(id=values["user_id"]).one()
+        record_asset_review(
+            session,
+            program_id=values["program_id"],
+            scope_document_id=values["document_id"],
+            asset_id=values["first_asset_id"],
+            snapshot_hash=values["snapshot_hash"],
+            decision="include",
+            reason="Provider explicitly marked this domain in scope.",
+            reviewer=user,
+        )
+        policy = finalize_scope_policy(
+            session,
+            program_id=values["program_id"],
+            scope_document_id=values["document_id"],
+            snapshot_hash=values["snapshot_hash"],
+            reviewer=user,
+        )
+        program = session.query(Program).filter_by(id=values["program_id"]).one()
+        now = datetime.now(UTC)
+        new_hash = "d" * 64
+        newer_document = ScopeDocument(
+            program_id=program.id,
+            original_url=program.program_url,
+            content_type="application/json",
+            raw_text='{"source":"newer-snapshot"}',
+            summary="Newer scope snapshot",
+            hash=new_hash,
+            assets_extracted="[]",
+            changes_from_previous="{}",
+            source_type="authenticated_api",
+            source_version="test-provider-v2",
+            scope_state="imported_unverified",
+            is_complete=True,
+            fetched_at=now,
+        )
+        session.add(newer_document)
+        session.flush()
+        program.last_scope_hash = new_hash
+        session.commit()
+
+        with pytest.raises(ScopeReviewError, match="stale"):
+            materialize_reviewed_policy(session, policy.id)
+    finally:
+        session.close()
         engine.dispose()
