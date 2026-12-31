@@ -54,7 +54,7 @@ Los límites y el ritmo de llamadas se aplican dentro de los adaptadores. Los er
 | Asset.provider_in_scope | true / false / null | Bandera devuelta por el proveedor; no es permiso operativo de OWNEX. |
 | Asset.eligible_for_bounty | true / false / null | Elegibilidad de recompensa reportada por el proveedor, separada del scope. |
 | Asset.eligible_for_submission | true / false / null | Elegibilidad de envío reportada por el proveedor, separada del scope. |
-| Asset.authorization_state | pending_review, import_incomplete, superseded_by_new_snapshot, discovery_only | Estado de revisión/actualidad del activo. |
+| Asset.authorization_state | pending_review, import_incomplete, superseded_by_new_snapshot, legacy_unverified, discovery_only | Estado de revisión/actualidad del activo. |
 
 Todos los Assets creados por esta importación permanecen:
 
@@ -63,7 +63,7 @@ Todos los Assets creados por esta importación permanecen:
 - last_verified_at = null
 - confidence = 0.0
 
-Un snapshot nuevo invalida los Assets ligados al snapshot anterior (superseded_by_new_snapshot). Los Assets de catálogos públicos, sin procedencia autenticada, se guardan como discovery_only y tampoco se autorizan.
+Un snapshot nuevo invalida los Assets ligados al snapshot anterior (superseded_by_new_snapshot). Los Assets de catálogos públicos, sin procedencia autenticada, se guardan como discovery_only y tampoco se autorizan. Al sincronizar un scope autenticado, las filas legacy sin snapshot asociado se revocan como legacy_unverified, incluso si antes tenían flags de autorización.
 
 ## Persistencia e idempotencia
 
