@@ -633,3 +633,70 @@ def test_intigriti_incomplete_when_rules_or_domain_version_is_missing() -> None:
     assert program.assets == []
     assert any("domains" in note.lower() for note in program.completeness_notes)
     assert any("rules-of-engagement" in note.lower() for note in program.completeness_notes)
+
+
+
+def test_hackerone_host_only_url_asset_is_normalized_to_exact_domain() -> None:
+    def handler(call):
+        path = call["path"]
+        if path == "/v1/hackers/programs":
+            return FakeResponse({"data": [{
+                "id": "program-host",
+                "attributes": {"handle": "host-only", "name": "Host Only"},
+            }]})
+        if path == "/v1/hackers/programs/host-only":
+            return FakeResponse({"data": {
+                "id": "program-host",
+                "attributes": {"handle": "host-only", "name": "Host Only"},
+            }})
+        if path.endswith("/structured_scopes"):
+            return FakeResponse({"data": [{
+                "id": "scope-host",
+                "attributes": {
+                    "asset_type": "URL",
+                    "asset_identifier": "api.host-only.example",
+                },
+            }]})
+        if path.endswith("/scope_exclusions"):
+            return FakeResponse({"data": []})
+        raise AssertionError(path)
+
+    program = asyncio.run(
+        HackerOneScopeProvider("u", "t", FakeClient(handler), structured_scope_delay=0.0).fetch_programs(1)
+    )[0]
+    assert program.complete is True
+    assert program.assets[0].asset_type == "domain"
+    assert program.assets[0].value == "api.host-only.example"
+
+
+def test_hackerone_relative_url_scope_is_marked_incomplete() -> None:
+    def handler(call):
+        path = call["path"]
+        if path == "/v1/hackers/programs":
+            return FakeResponse({"data": [{
+                "id": "program-relative",
+                "attributes": {"handle": "relative", "name": "Relative"},
+            }]})
+        if path == "/v1/hackers/programs/relative":
+            return FakeResponse({"data": {
+                "id": "program-relative",
+                "attributes": {"handle": "relative", "name": "Relative"},
+            }})
+        if path.endswith("/structured_scopes"):
+            return FakeResponse({"data": [{
+                "id": "scope-relative",
+                "attributes": {
+                    "asset_type": "URL",
+                    "asset_identifier": "/private/api",
+                },
+            }]})
+        if path.endswith("/scope_exclusions"):
+            return FakeResponse({"data": []})
+        raise AssertionError(path)
+
+    program = asyncio.run(
+        HackerOneScopeProvider("u", "t", FakeClient(handler), structured_scope_delay=0.0).fetch_programs(1)
+    )[0]
+    assert program.complete is False
+    assert program.assets[0].asset_type == "other"
+    assert program.completeness_notes
