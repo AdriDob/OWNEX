@@ -117,8 +117,12 @@ def _reward_schedule(program: dict[str, Any]) -> list[dict[str, Any]]:
     for item in rewards:
         if not isinstance(item, dict):
             continue
+        fixed_reward = _number(item.get("fixedReward"))
         minimum = _number(item.get("minReward"))
         maximum = _number(item.get("maxReward"))
+        if fixed_reward > 0 and minimum <= 0 and maximum <= 0:
+            minimum = fixed_reward
+            maximum = fixed_reward
         if minimum <= 0 or maximum < minimum:
             continue
         rows.append(
@@ -129,6 +133,7 @@ def _reward_schedule(program: dict[str, Any]) -> list[dict[str, Any]]:
                 "max_reward_usd": maximum,
                 "fixed": minimum == maximum,
                 "reward_model": str(item.get("rewardModel") or ""),
+                "poc_required": item.get("pocRequired"),
             }
         )
     return rows
