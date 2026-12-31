@@ -68,7 +68,7 @@ def test_public_refresh_does_not_downgrade_authenticated_import_state() -> None:
         legacy_asset = session.query(Asset).filter_by(program_id=program.id).one()
         legacy_asset.is_in_scope = True
         legacy_asset.is_active = True
-        legacy_asset.authorization_state = "unknown"
+        legacy_asset.authorization_state = "authorized"
         program.scope_state = "imported_unverified"
         program.scope_source = "bugcrowd_authenticated_api"
         session.commit()
