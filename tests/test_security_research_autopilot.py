@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -61,6 +62,38 @@ def _slither_result() -> SimpleNamespace:
         confidence=0.9,
         description="The external call is reached before the withdrawal balance is reduced.",
     )
+
+
+class TestImmunefiProgramAvailability:
+    def test_expired_and_future_programs_are_not_eligible(self) -> None:
+        now = datetime(2026, 12, 31, tzinfo=UTC)
+        active = _program(
+            launchDate=(now - timedelta(days=30)).isoformat(),
+            endDate=None,
+        )
+        expired = _program(
+            slug="expired",
+            launchDate=(now - timedelta(days=60)).isoformat(),
+            endDate=(now - timedelta(seconds=1)).isoformat(),
+        )
+        future = _program(
+            slug="future",
+            launchDate=(now + timedelta(days=2)).isoformat(),
+            endDate=None,
+        )
+
+        eligible = [
+            item["slug"]
+            for item in (active, expired, future)
+            if autopilot._program_is_current(item, now)
+        ]
+
+        assert eligible == ["sample-protocol"]
+
+    def test_malformed_program_dates_fail_closed(self) -> None:
+        program = _program(launchDate="not-a-date", endDate=None)
+
+        assert autopilot._program_is_current(program) is False
 
 
 class TestRadarProgramRanking:
