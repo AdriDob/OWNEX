@@ -218,7 +218,14 @@ def explicit_in_scope_repositories(program: dict[str, Any]) -> list[dict[str, st
             continue
         candidate = _github_scope_asset(asset)
         if candidate:
-            found[candidate["repo_url"] + "::" + candidate["scope_subpath"]] = candidate
+            key = "::".join(
+                [
+                    candidate["repo_url"],
+                    candidate.get("source_ref", ""),
+                    candidate["scope_subpath"],
+                ]
+            )
+            found[key] = candidate
     return list(found.values())
 
 
