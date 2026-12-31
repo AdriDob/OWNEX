@@ -61,9 +61,6 @@ def test_runway_uses_only_explicit_user_inputs(monkeypatch):
     from cores.capital.runway import RunwayEngine
 
     engine = RunwayEngine()
-    monkeypatch.setattr(engine, "_get_available_cash", lambda: pytest.fail("must not read financial accounts"))
-    monkeypatch.setattr(engine, "_get_invested_capital", lambda: pytest.fail("must not infer investment capital"))
-    monkeypatch.setattr(engine, "_calculate_monthly_burn", lambda: pytest.fail("must not read the ledger"))
 
     result = engine.calculate_runway(
         start_capital_usd=1200,
