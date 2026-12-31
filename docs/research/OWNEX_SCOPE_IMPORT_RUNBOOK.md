@@ -1,4 +1,4 @@
-# OWNEX — Programa y scope importado (Bloque 1)
+# OWNEX — Importación, revisión y políticas de scope (Bloques 1–2)
 
 ## Qué hace
 
@@ -18,7 +18,7 @@ Configurar en el archivo de entorno local protegido que utiliza OWNEX (no pegar 
     HACKERONE_API_TOKEN=
     BUGCROWD_API_USERNAME=
     BUGCROWD_API_TOKEN=
-INTIGRITI_RESEARCHER_TOKEN=
+    INTIGRITI_RESEARCHER_TOKEN=
 
 HackerOne utiliza HTTP Basic con username y token de API. Bugcrowd utiliza el formato de autorización Token USERNAME:TOKEN.
 
@@ -30,7 +30,7 @@ Se necesita una sesión válida de OWNEX. El endpoint es manual y está limitado
 
     POST /api/scope-import/hackerone/sync?limit=10
     POST /api/scope-import/bugcrowd/sync?limit=10
-POST /api/scope-import/intigriti/sync?limit=10
+    POST /api/scope-import/intigriti/sync?limit=10
 
 No existe un job de scheduler para estas rutas; la sincronización no se ejecuta en segundo plano. No se inició ninguna sincronización real como parte de este cambio porque no se proporcionaron credenciales de proveedor para ese fin.
 
@@ -48,7 +48,7 @@ Los límites y el ritmo de llamadas se aplican dentro de los adaptadores. Los er
 
 | Campo | Valores relevantes | Significado |
 |---|---|---|
-| Program.scope_state | imported_unverified, imported_incomplete, discovery_only | Estado del dato importado, no una autorización para escanear. |
+| Program.scope_state | imported_unverified, imported_incomplete, discovery_only, review_in_progress, reviewed_not_enforced | Estado del dato y de su revisión; ninguno activa escaneos por sí solo. |
 | Program.scope_source | hackerone_authenticated_api, bugcrowd_authenticated_api, etc. | Procedencia del catálogo/snapshot. |
 | ScopeDocument.source_type | authenticated_api | El documento provino de una API autenticada. |
 | ScopeDocument.source_version | versión/contrato del adaptador | Versión del contrato usado para interpretar el payload. |
@@ -56,7 +56,7 @@ Los límites y el ritmo de llamadas se aplican dentro de los adaptadores. Los er
 | Asset.provider_in_scope | true / false / null | Bandera devuelta por el proveedor; no es permiso operativo de OWNEX. |
 | Asset.eligible_for_bounty | true / false / null | Elegibilidad de recompensa reportada por el proveedor, separada del scope. |
 | Asset.eligible_for_submission | true / false / null | Elegibilidad de envío reportada por el proveedor, separada del scope. |
-| Asset.authorization_state | pending_review, import_incomplete, superseded_by_new_snapshot, legacy_unverified, discovery_only | Estado de revisión/actualidad del activo. |
+| Asset.authorization_state | pending_review, import_incomplete, superseded_by_new_snapshot, legacy_unverified, discovery_only | Estado de procedencia del activo; las decisiones humanas viven en ScopeReviewDecision. |
 
 En Intigriti, la colección versionada `domains` del programa se importa como la lista publicada de dominios en scope; la API Researcher v1 no expone un flag `is_in_scope` ni una lista estructurada de exclusiones de activos por dominio. Las reglas de engagement se conservan como política; por eso un programa sin versión de domains o sin reglas de engagement queda incompleto.
 
@@ -81,13 +81,58 @@ Cada snapshot conserva:
 
 Un import idéntico no duplica el snapshot. Las respuestas incompletas también se conservan para revisión, pero nunca crean activos autorizables.
 
-## Lo que aún no está implementado
+## Revisión humana y compilación de políticas (Bloque 2)
 
-- Revisión humana persistente para aceptar/rechazar cada inclusión/exclusión.
-- Modelo de precedencia de exclusiones, redirects, host/puerto/ruta y subrecursos.
-- Conversión de un scope revisado a una política versionada de ScopeEnforcer.
-- Comprobación fail-closed antes de cada request, incluyendo redirects.
-- Autorización renovable y caducidad del scope.
-- Historial de versiones anteriores de domains/Rules of Engagement y feed de actividades para detectar cambios entre snapshots.
+La revisión solo puede realizarla una cuenta OWNEX activa y con email verificado. La identidad se deriva del token de sesión firmado y se resuelve contra la tabla users. Las sesiones locales/anónimas y los identificadores de dispositivo no pueden aprobar scope.
 
-No habilitar escaneos ni quitar la contención P0 por tener un snapshot imported_unverified. El bloque 2 debe implementar el ciclo de revisión y una política persistente antes de conectar estos datos a los motores activos.
+El primer paso es obtener el snapshot más reciente y su hash:
+
+    GET /api/scope-import/programs/{program_id}/snapshots/{scope_document_id}/review
+
+La respuesta incluye cada Asset, las banderas originales del proveedor, las decisiones anteriores y las notas de completitud. Los snapshots incompletos pueden consultarse, pero no admiten decisiones ni finalización.
+
+Para decidir un Asset se debe enviar el hash exacto mostrado por la respuesta, una decisión y una razón:
+
+    POST /api/scope-import/programs/{program_id}/snapshots/{scope_document_id}/assets/{asset_id}/review
+
+Ejemplo de cuerpo JSON para una inclusión:
+
+    {
+      "snapshot_hash": "<sha256-del-snapshot>",
+      "decision": "include",
+      "reason": "El proveedor lo marca dentro de scope y la URL corresponde al activo indicado."
+    }
+
+Para una exclusión se usa `decision: "exclude"` y se documenta el motivo. Cada decisión se añade al historial; nunca sobrescribe ni borra una decisión anterior. La última decisión del mismo reviewer/snapshot/asset prevalece para compilar. Una decisión `include` solo se admite cuando el proveedor marcó explícitamente `provider_in_scope=true` y el tipo de activo es compatible con el modelo actual.
+
+Cuando **todos** los Assets del snapshot tengan decisión, se puede compilar una versión determinista:
+
+    POST /api/scope-import/programs/{program_id}/snapshots/{scope_document_id}/finalize
+
+    {
+      "snapshot_hash": "<sha256-del-snapshot>"
+    }
+
+La política almacena las reglas incluidas y excluidas, el snapshot exacto, el usuario aprobador, la versión y un SHA-256 de su JSON canónico. El estado resultante es `approved_not_enforced`; el programa queda `reviewed_not_enforced`.
+
+Para inspeccionar y volver a validar una versión:
+
+    GET /api/scope-import/programs/{program_id}/policies/{policy_version_id}
+
+Ese endpoint vuelve a comprobar que el hash del documento sigue siendo el actual y que el digest del JSON coincide. Devuelve las reglas tipadas, pero siempre informa:
+
+- `enforcement_loaded = false`
+- `authorization_enabled = false`
+
+Si llega una nueva decisión humana, la política anterior se invalida hasta volver a finalizar. Si llega un nuevo snapshot del proveedor, las políticas antiguas quedan invalidadas, los Assets anteriores quedan `superseded_by_new_snapshot` y hace falta revisar de nuevo.
+
+## Límites antes de reactivar motores
+
+El bloque 2 persiste decisiones y compila una política auditable, y endurece el comparador de URL/domain/IP/CIDR; **no** constituye aún una capa de enforcement lista para activar tráfico. Siguen pendientes:
+
+- Conectar un cargador persistente a cada cliente HTTP y comprobar la política antes de cada request.
+- Volver a comprobar todos los redirects (incluidos redirects automáticos de clientes HTTP), sin confiar en un primer URL autorizado.
+- Precedencia completa de exclusiones de path/puerto/subrecurso en las especificaciones de los tres proveedores.
+- Revalidación/expiración de autorizaciones y pruebas de carrera entre cambio de snapshot y request.
+
+No habilitar escaneos ni quitar la contención P0 por tener un snapshot `imported_unverified`, una decisión humana o una política `approved_not_enforced`.
