@@ -30,8 +30,8 @@ from core.validation.models import (
     VulnType,
 )
 from core.validation.planner import ValidationPlanner
-from cores.validation.engine import ValidationEngine as DuplicateValidationEngine
 from core.validation.promoter import ValidationPromoter
+from cores.validation.engine import ValidationEngine as DuplicateValidationEngine
 
 # ═══════════════════════════════════════════════════════════════
 # Fixtures
