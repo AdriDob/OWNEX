@@ -12,7 +12,7 @@ from cores.pipeline.report_service import (
     report_stats,
     update_report,
 )
-from cores.tracking.service import get_submission_status, submit_report_to_platform
+from cores.tracking.service import get_submission_status
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
