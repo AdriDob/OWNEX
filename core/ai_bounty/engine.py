@@ -85,13 +85,13 @@ class AIBountyEngine:
         targets: list[str] | None = None,
     ) -> dict[str, Any]:
         """Fail closed until every challenge target has verified program scope."""
-        challenge = self._monitor.get_challenge(platform, challenge_id)
-        if challenge is None:
-            error = f"Challenge {platform}/{challenge_id} not found; scanning is disabled."
-        elif targets == [] or not challenge.targets:
+        if targets == []:
             error = "No targets to scan; verified program scope and authorization are required before scanning."
         else:
-            error = "Verified program scope and authorization are required before scanning."
+            error = (
+                f"Scanning {platform}/{challenge_id} is disabled until verified program scope "
+                "and per-request authorization are supplied."
+            )
         logger.warning(
             "[AI_BOUNTY] Scan blocked for %s/%s: %s",
             platform,
