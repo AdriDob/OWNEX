@@ -94,16 +94,18 @@ class SlitherTool(BaseTool):
         args: list[str],
         timeout: int = 120,
         input_data: str | None = None,
+        cwd: str | None = None,
     ) -> ToolResult:
         if self._use_python_module:
             args = ["-m", "slither"] + args
-        return super().run(args, timeout=timeout, input_data=input_data)
+        return super().run(args, timeout=timeout, input_data=input_data, cwd=cwd)
 
     def scan_source(
         self,
         source_path: str | Path,
         contract_name: str = "",
         timeout: int = 120,
+        cwd: str | Path | None = None,
     ) -> list[UnifiedResult]:
         """Run Slither on a Solidity source file and parse findings."""
         args = [
@@ -112,7 +114,7 @@ class SlitherTool(BaseTool):
             "-",
             "--exclude-dependencies",
         ]
-        result = self.run(args, timeout=timeout)
+        result = self.run(args, timeout=timeout, cwd=str(cwd) if cwd else None)
         if not result.success:
             logger.warning("Slither scan failed for %s: %s", source_path, result.error)
             return []
