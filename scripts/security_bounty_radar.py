@@ -92,9 +92,9 @@ def _kyc_label(opp) -> str:
     if value is False:
         return "not_required"
     desc = (getattr(opp, "description", "") or "").lower()
-    if re.search(r"\\bkyc\\s+(?:is\\s+)?required\\b", desc):
+    if re.search(r"\bkyc\s+(?:is\s+)?required\b", desc):
         return "required"
-    if re.search(r"\\bkyc\\s+(?:is\\s+)?not\\s+required\\b", desc):
+    if re.search(r"\bkyc\s+(?:is\s+)?not\s+required\b", desc):
         return "not_required"
     return "unknown"
 
@@ -167,7 +167,6 @@ def _to_markdown(rows: list[dict], generated: str, by_reward: list[dict] | None 
         cap_value = r.get("maximum_reward_usd")
         cap = f"${cap_value:,.0f} cap" if cap_value else "—"
         fee = f" · fee ${r['submission_fee_usd']:,.0f}" if r.get("submission_fee_usd") else ""
-        auto = (r.get("automation") or {}).get("execute_mode") or "-"
         lines.append(
             f"| {floor} | {cap} | {r.get('circuit') or '-'} | {r['platform']} | "
             f"[{r['title'][:45]}]({r['url']}){fee} | {kyc} | {argentina} | "
