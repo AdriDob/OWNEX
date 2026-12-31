@@ -122,13 +122,14 @@ def _github_scope_asset(asset: dict[str, Any]) -> dict[str, str] | None:
     directly covered by the program's own scope declaration.
     """
     raw_url = asset.get("url")
-    if not isinstance(raw_url, str):
+    if not isinstance(raw_url, str) or raw_url != raw_url.strip():
         return None
     try:
-        parsed = urlsplit(raw_url.strip())
+        parsed = urlsplit(raw_url)
         if (
             parsed.scheme.lower() != "https"
             or (parsed.hostname or "").lower() not in {"github.com", "www.github.com"}
+            or parsed.port not in (None, 443)
             or parsed.username
             or parsed.password
             or parsed.query
@@ -138,20 +139,27 @@ def _github_scope_asset(asset: dict[str, Any]) -> dict[str, str] | None:
         parts = [unquote(part) for part in parsed.path.strip("/").split("/") if part]
     except (TypeError, ValueError):
         return None
-    if len(parts) < 2 or not all(REPO_ID_RE.fullmatch(part) for part in parts[:2]):
+    if (
+        len(parts) < 2
+        or any(part in {".", ".."} or "/" in part or "\\" in part for part in parts)
+        or not all(REPO_ID_RE.fullmatch(part) for part in parts[:2])
+    ):
         return None
     owner, name = parts[0], parts[1]
     if name.endswith(".git"):
         name = name[:-4]
-    if not owner or not name:
+    if not owner or not name or owner in {".", ".."} or name in {".", ".."}:
         return None
 
     subpath = ""
     if len(parts) == 2:
         pass
-    elif len(parts) >= 4 and parts[2] == "tree":
+    elif len(parts) >= 4 and parts[2] == "tree" and parts[3] not in {".", ".."}:
         # A tree URL is scope-limited to the named repository subdirectory.
-        subpath = "/".join(parts[4:])
+        scope_parts = parts[4:]
+        if any(part in {".", ".."} for part in scope_parts):
+            return None
+        subpath = "/".join(scope_parts)
     else:
         return None
 
