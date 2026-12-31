@@ -69,19 +69,28 @@ def test_scope_document_output_exposes_source_and_completeness() -> None:
     assert result.scope_state == "imported_incomplete"
     assert result.is_complete is False
 
-def test_intigriti_scope_sync_returns_not_implemented_without_researcher_api_contract() -> None:
+def test_intigriti_scope_sync_is_available_with_researcher_api_contract(monkeypatch) -> None:
     import asyncio
 
-    import pytest
-    from fastapi import HTTPException
+    from api.routers import scope_import
 
-    from api.routers.scope_import import sync_program_scopes
+    async def fake_sync(platform, *, limit):
+        return {
+            "platform": platform,
+            "retrieved_programs": 1,
+            "imported": 1,
+            "unchanged": 0,
+            "incomplete": 0,
+            "assets_stored": 1,
+            "authorization_enabled": False,
+            "results": [],
+        }
 
-    with pytest.raises(HTTPException) as exc:
-        asyncio.run(sync_program_scopes("intigriti", limit=10))
+    monkeypatch.setattr(scope_import, "sync_scope_provider", fake_sync)
+    result = asyncio.run(scope_import.sync_program_scopes("intigriti", limit=10))
 
-    assert exc.value.status_code == 501
-    assert "Company Admin credentials" in exc.value.detail
+    assert result["platform"] == "intigriti"
+    assert result["authorization_enabled"] is False
 
 def test_hackerone_scope_sync_requires_researcher_credentials(monkeypatch) -> None:
     import asyncio
