@@ -68,13 +68,19 @@ def import_program(
                 name=name,
                 platform=platform,
                 program_url=program_url,
-                status="active",
+                status="unknown",
+                scope_state="discovery_only",
+                scope_source=platform,
                 created_at=datetime.now(UTC),
                 updated_at=datetime.now(UTC),
             )
             session.add(program)
             session.flush()
             is_new = True
+
+        if program.scope_state == "unknown":
+            program.scope_state = "discovery_only"
+            program.scope_source = platform
 
         technologies = program_data.get("technologies", [])
         if technologies:
@@ -180,8 +186,10 @@ def _import_assets(
                     asset_type="domain",
                     value=domain,
                     protocol="https",
-                    is_active=True,
-                    is_in_scope=True,
+                    is_active=False,
+                    is_in_scope=False,
+                    provider_in_scope=None,
+                    authorization_state="discovery_only",
                     source=source or "discovery",
                     confidence=confidence,
                     discovered_at=now,
@@ -209,8 +217,10 @@ def _import_assets(
                     asset_type="wildcard",
                     value=wc,
                     protocol="https",
-                    is_active=True,
-                    is_in_scope=True,
+                    is_active=False,
+                    is_in_scope=False,
+                    provider_in_scope=None,
+                    authorization_state="discovery_only",
                     source=source or "discovery",
                     confidence=confidence,
                     discovered_at=now,
@@ -234,8 +244,10 @@ def _import_assets(
                     program_id=program_id,
                     asset_type="url",
                     value=scope_url,
-                    is_active=True,
-                    is_in_scope=True,
+                    is_active=False,
+                    is_in_scope=False,
+                    provider_in_scope=None,
+                    authorization_state="discovery_only",
                     source=source or "discovery",
                     confidence=confidence * 0.7,
                     discovered_at=now,
