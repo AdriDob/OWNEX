@@ -275,7 +275,7 @@ class HackerOneScopeProvider:
 
 class BugcrowdScopeProvider:
     platform = "bugcrowd"
-    api_base = "https://api.bugcrowd.com/v1"
+    api_base = "https://api.bugcrowd.com"
     page_size = 100
     max_pages = 100
 
@@ -346,7 +346,7 @@ class BugcrowdScopeProvider:
         group_refs = _as_list(_as_dict(brief_relationships.get("target_groups")).get("data"))
 
         assets: list[ScopeAssetData] = []
-        complete = bool(brief)
+        complete = bool(brief and group_refs)
         for group_ref in group_refs:
             group_ref = _as_dict(group_ref)
             group_id = str(group_ref.get("id") or "")
@@ -361,12 +361,20 @@ class BugcrowdScopeProvider:
             group_name = str(group_attrs.get("name") or "")
             group_relationships = _as_dict(group.get("relationships"))
             target_refs = _as_list(_as_dict(group_relationships.get("targets")).get("data"))
-            for target_ref in target_refs:
-                target_id = str(_as_dict(target_ref).get("id") or "")
-                target = resource_index.get(("target", target_id), {})
-                if not target:
-                    complete = False
-                    continue
+            embedded_targets = _as_list(group_attrs.get("targets"))
+            if not target_refs and embedded_targets:
+                target_rows = [(_as_dict(item), _as_dict(item)) for item in embedded_targets]
+            else:
+                target_rows = []
+                for target_ref in target_refs:
+                    target_id = str(_as_dict(target_ref).get("id") or "")
+                    target = resource_index.get(("target", target_id), {})
+                    if not target:
+                        complete = False
+                        continue
+                    target_rows.append((target, _as_dict(target_ref)))
+            for target, target_ref in target_rows:
+                target_id = str(target.get("id") or target_ref.get("id") or "")
                 target_attrs = _resource_attributes(target)
                 value = str(
                     target_attrs.get("uri")
@@ -413,7 +421,7 @@ class BugcrowdScopeProvider:
             policy_text=policy_text,
             assets=assets,
             raw_program=row,
-            raw_scope={"brief": brief, "groups": [resource_index.get(("target_group", str(_as_dict(x).get("id") or "")), {}) for x in group_refs], "included": included},
+            raw_scope={"brief": brief, "groups": [resource_index.get(("target_group", str(_as_dict(x).get("id") or "")), {}) for x in group_refs]},
             complete=complete,
             completeness_notes=() if complete else ("Some target groups or explicit in-scope flags were unavailable.",),
         )
