@@ -896,11 +896,12 @@ def _repair_failed_poc(
 
 
 async def _request_opencode_triage(prompt: str) -> dict[str, Any]:
-    """Use only the no-key OpenCode free endpoint; no agent tools are exposed."""
+    """Use the configured OpenCode free endpoint/model; no agent tools are exposed."""
     from cores.ai.runtime.adapters import create_opencode_adapter
     from cores.ai.runtime.interfaces import AIRequest, TaskType
 
-    adapter = create_opencode_adapter()
+    model = os.getenv("OWNEX_SECURITY_RESEARCH_MODEL") or os.getenv("OPENCODE_MODEL") or "deepseek-v4-flash-free"
+    adapter = create_opencode_adapter(model=model)
     try:
         health = await adapter.check_health()
         health_status = getattr(health.status, "value", health.status)
@@ -909,7 +910,7 @@ async def _request_opencode_triage(prompt: str) -> dict[str, Any]:
         response = await adapter.chat(AIRequest(
             messages=[{"role": "user", "content": prompt}],
             task_type=TaskType.SECURITY_ANALYSIS,
-            model="deepseek-v4-flash-free",
+            model=model,
             max_tokens=4096,
             temperature=0.1,
         ))
