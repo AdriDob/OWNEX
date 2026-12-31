@@ -33,6 +33,11 @@ class ReportGenerator:
             reason = ReportGate().reject_reason(verdict)
             raise ValidationError(f"Cannot generate report: evidence is not submission-ready ({reason})")
 
+        if not ReportGate.has_empirical_evidence_records(evidence_list):
+            raise ValidationError(
+                "Cannot generate report: at least three distinct request/response evidence records are required"
+            )
+
         passed_rules = ""
         if verdict and verdict.validation.passed_rules:
             passed_rules = "\n".join(f"- {r}" for r in verdict.validation.passed_rules)
