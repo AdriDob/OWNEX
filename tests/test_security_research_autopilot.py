@@ -116,7 +116,17 @@ class TestExplicitScopeSelection:
         )
 
         assert result is not None
+        assert result["source_ref"] == "main"
         assert result["scope_subpath"] == "contracts/vault"
+
+    def test_repository_tree_url_records_the_exact_branch_without_subpath(self) -> None:
+        result = autopilot._github_scope_asset(
+            {"type": "smart_contract", "url": "https://github.com/sample-org/sample-contracts/tree/develop"}
+        )
+
+        assert result is not None
+        assert result["source_ref"] == "develop"
+        assert result["scope_subpath"] == ""
 
     @pytest.mark.parametrize(
         "url",
@@ -129,6 +139,7 @@ class TestExplicitScopeSelection:
             "https://github.com/sample-org/sample-contracts?tab=readme",
             " https://github.com/sample-org/sample-contracts",
             "https://github.com/sample-org/%2e%2e",
+            "https://github.com/sample-org/sample-contracts/tree/feature%2Fbranch/contracts",
         ],
     )
     def test_ambiguous_or_untrusted_github_urls_are_rejected(self, url: str) -> None:
@@ -163,6 +174,12 @@ class TestExplicitScopeSelection:
         assert row["max_reward_usd"] == 2500
         assert row["fixed"] is True
         assert row["poc_required"] is True
+
+    def test_job_ids_differ_by_declared_git_ref(self) -> None:
+        main_id = autopilot._safe_job_id("sample", "org-repo", "contracts", "main")
+        develop_id = autopilot._safe_job_id("sample", "org-repo", "contracts", "develop")
+
+        assert main_id != develop_id
 
     def test_program_requires_explicit_repository_and_reward_floor(self) -> None:
         without_repo = _program(assets=[{"type": "smart_contract", "url": "0x1234"}])
