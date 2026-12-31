@@ -1284,6 +1284,8 @@ def _run_slither(repo_path: Path, files: list[Path]) -> tuple[list[Any], list[st
         timeout = min(SLITHER_TIMEOUT_SECONDS, max(1, int(remaining)))
         try:
             findings.extend(tool.scan_source(source_path, timeout=timeout, cwd=repo_path))
+            if tool.last_error:
+                errors.append(f"{source_path.relative_to(repo_path)}: {tool.last_error}")
         except Exception as exc:  # continue the queue; preserve the blocker
             errors.append(f"{source_path.relative_to(repo_path)}: {type(exc).__name__}: {exc}")
     return findings, errors
