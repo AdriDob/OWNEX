@@ -61,6 +61,7 @@ class SlitherTool(BaseTool):
         super().__init__(binary_path or "slither")
         self._use_python_module = False
         self._venv_python = sys.executable
+        self.last_error: str | None = None
 
     def is_available(self) -> bool:
         try:
@@ -114,9 +115,15 @@ class SlitherTool(BaseTool):
             "-",
             "--exclude-dependencies",
         ]
+        self.last_error = None
         result = self.run(args, timeout=timeout, cwd=str(cwd) if cwd else None)
         if not result.success:
-            logger.warning("Slither scan failed for %s: %s", source_path, result.error)
+            self.last_error = result.error or "Slither exited unsuccessfully without an error message."
+            logger.warning("Slither scan failed for %s: %s", source_path, self.last_error)
+            return []
+        if not result.stdout.strip():
+            self.last_error = "Slither returned empty output."
+            logger.warning("Slither scan returned empty output for %s", source_path)
             return []
         return self._parse_output(result.stdout)
 
@@ -145,11 +152,13 @@ class SlitherTool(BaseTool):
             return results
         try:
             data = json.loads(stdout)
-        except json.JSONDecodeError:
-            logger.warning("Slither output is not valid JSON: %.200s", stdout)
+        except json.JSONDecodeError as exc:
+            self.last_error = f"Slither output is not valid JSON: {exc}"
+            logger.warning("%s: %.200s", self.last_error, stdout)
             return results
 
         if not data.get("success"):
+            self.last_error = "Slither JSON reports success=false."
             logger.warning("Slither analysis did not complete successfully")
             return results
 
