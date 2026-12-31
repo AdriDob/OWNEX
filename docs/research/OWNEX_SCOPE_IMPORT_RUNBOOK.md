@@ -18,6 +18,7 @@ Configurar en el archivo de entorno local protegido que utiliza OWNEX (no pegar 
     HACKERONE_API_TOKEN=
     BUGCROWD_API_USERNAME=
     BUGCROWD_API_TOKEN=
+INTIGRITI_RESEARCHER_TOKEN=
 
 HackerOne utiliza HTTP Basic con username y token de API. Bugcrowd utiliza el formato de autorización Token USERNAME:TOKEN.
 
@@ -29,6 +30,7 @@ Se necesita una sesión válida de OWNEX. El endpoint es manual y está limitado
 
     POST /api/scope-import/hackerone/sync?limit=10
     POST /api/scope-import/bugcrowd/sync?limit=10
+POST /api/scope-import/intigriti/sync?limit=10
 
 No existe un job de scheduler para estas rutas; la sincronización no se ejecuta en segundo plano. No se inició ninguna sincronización real como parte de este cambio porque no se proporcionaron credenciales de proveedor para ese fin.
 
@@ -56,7 +58,9 @@ Los límites y el ritmo de llamadas se aplican dentro de los adaptadores. Los er
 | Asset.eligible_for_submission | true / false / null | Elegibilidad de envío reportada por el proveedor, separada del scope. |
 | Asset.authorization_state | pending_review, import_incomplete, superseded_by_new_snapshot, legacy_unverified, discovery_only | Estado de revisión/actualidad del activo. |
 
-En Intigriti, la colección versionada `domains` del programa se importa como la lista publicada de dominios en scope; la API Researcher v1 no expone un flag `is_in_scope` ni una lista estructurada de exclusiones de activos por dominio. Las reglas de engagement se conservan como política; por eso un programa sin versión de domains o sin reglas de engagement queda incompleto.\n\nTodos los Assets creados por esta importación permanecen:
+En Intigriti, la colección versionada `domains` del programa se importa como la lista publicada de dominios en scope; la API Researcher v1 no expone un flag `is_in_scope` ni una lista estructurada de exclusiones de activos por dominio. Las reglas de engagement se conservan como política; por eso un programa sin versión de domains o sin reglas de engagement queda incompleto.
+
+Todos los Assets creados por esta importación permanecen:
 
 - is_in_scope = false
 - is_active = false
