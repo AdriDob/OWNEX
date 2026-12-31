@@ -1518,6 +1518,7 @@ def _render_findings_markdown(
     findings: list[dict[str, Any]],
     tool_errors: list[str],
     ai_triage: dict[str, Any] | None = None,
+    source_review: dict[str, Any] | None = None,
 ) -> str:
     lines = [
         f"# Static security research — {program['title']}",
@@ -1538,6 +1539,16 @@ def _render_findings_markdown(
         "No target endpoint, mainnet, public testnet, or live service was contacted.",
         "",
     ]
+    if source_review:
+        lines.extend([
+            "## Independent source-review coverage",
+            "",
+            f"- Reviewed chunks: {source_review.get('chunks_reviewed_total', source_review.get('chunks_selected', 0))}/{source_review.get('candidate_chunks', 0)}",
+            f"- Remaining chunks: {source_review.get('chunks_remaining', 0)}",
+            f"- Files truncated by the per-file review cap: {source_review.get('files_truncated', 0)}",
+            f"- Coverage complete: {bool(source_review.get('coverage_complete', False))}",
+            "",
+        ])
     if not findings:
         lines.append("Neither Slither nor the bounded independent source-review pass produced a candidate in the reviewed code chunks.")
         lines.append("")
@@ -1995,6 +2006,15 @@ def _save_job(
             set(prior_reviewed_ids) | set(current_reviewed_ids)
         )
         source_review["chunks_reviewed_total"] = len(source_review["reviewed_chunk_ids"])
+        source_review["chunks_remaining"] = max(
+            0,
+            int(source_review.get("candidate_chunks", 0)) - source_review["chunks_reviewed_total"],
+        )
+        source_review["chunks_omitted"] = source_review["chunks_remaining"]
+        source_review["coverage_complete"] = (
+            source_review.get("coverage_complete", False)
+            and source_review["chunks_remaining"] == 0
+        )
         source_review["commit"] = commit
     source_findings = source_review.get("findings", [])
     findings_by_id = {
@@ -2248,7 +2268,14 @@ def _save_job(
 
     _atomic_write_text(
         job_dir / "FINDINGS.md",
-        _render_findings_markdown(program, {**repo_asset, "commit": commit}, findings, tool_errors, ai_triage),
+        _render_findings_markdown(
+            program,
+            {**repo_asset, "commit": commit},
+            findings,
+            tool_errors,
+            ai_triage,
+            source_review,
+        ),
     )
     _atomic_write_text(
         job_dir / "SUBMISSION_NOTES.md",
