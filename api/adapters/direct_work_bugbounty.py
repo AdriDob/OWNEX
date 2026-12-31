@@ -404,7 +404,7 @@ class BugBountyDweAdapter(LegacyOpportunityDweAdapter):
                 "provider_updated_at": str(prog.get("updatedDate") or ""),
                 "launch_date": str(prog.get("launchDate") or ""),
                 "end_date": str(prog.get("endDate") or ""),
-                "end_date_status": "dated" if end_date is not None else "not_published",
+                "end_date_status": "dated" if end_date is not None else "unknown" if prog.get("endDate") else "not_published",
                 "reward_basis": "minimum_published_severity_tier" if reward_tiers else "program_maximum_only",
                 "minimum_published_reward_usd": minimum_published_reward or None,
                 "maximum_reward_usd": maximum_reward or None,
@@ -420,7 +420,7 @@ class BugBountyDweAdapter(LegacyOpportunityDweAdapter):
                 "program_types": [str(value) for value in program_types],
                 "ecosystems": ecos,
                 "product_types": product,
-                "proof_of_concept_required": bool(prog.get("pocPerTypeAndSeverity")),
+                "proof_of_concept_required": bool(prog["pocPerTypeAndSeverity"]) if isinstance(prog.get("pocPerTypeAndSeverity"), list) else None,
                 "ai_policy": "Manual review required; do not generate or submit automated reports without independently verified impact and program-rule compliance.",
             },
         )
