@@ -577,6 +577,7 @@ def _render_findings_markdown(
     repo: dict[str, Any],
     findings: list[dict[str, Any]],
     tool_errors: list[str],
+    ai_triage: dict[str, Any] | None = None,
 ) -> str:
     lines = [
         f"# Static security research — {program['title']}",
@@ -620,6 +621,31 @@ def _render_findings_markdown(
                 lines.append(f"- {location['file']} (lines: {line_numbers or 'not supplied'})")
         else:
             lines.append(f"- {finding['target'] or 'Source location not supplied by analyzer'}")
+        triage_item = next(
+            (item for item in (ai_triage or {}).get("triage", []) if item.get("finding_id") == finding["id"]),
+            None,
+        )
+        if triage_item:
+            lines.extend(
+                [
+                    "",
+                    "### AI source triage (unverified)",
+                    f"- Assessment: {triage_item['assessment']}",
+                    f"- Root cause: {triage_item['root_cause']}",
+                    f"- Potential impact: {triage_item['potential_impact']}",
+                ]
+            )
+            for label, key in (
+                ("Attacker preconditions", "attacker_preconditions"),
+                ("False-positive checks", "false_positive_checks"),
+                ("Local PoC plan", "local_poc_plan"),
+                ("Missing context", "missing_context"),
+            ):
+                values = triage_item.get(key) or []
+                if values:
+                    lines.append(f"- {label}:")
+                    lines.extend(f"  - {value}" for value in values[:8])
+            lines.append("- AI assessment is not proof; local reproduction is still required.")
         lines.extend(
             [
                 "",
@@ -830,9 +856,18 @@ def _save_job(
         ],
     }
     _save_json(artifacts_dir / "source_manifest.json", source_manifest)
+
+    state["status"] = "ai_triage"
+    checkpoint()
+    ai_triage = _run_ai_triage(repo_dir, program, repo_asset, findings)
+    _save_json(artifacts_dir / "ai_triage.json", ai_triage)
+    state["ai_triage_status"] = ai_triage.get("status", "unknown")
+    state["ai_triage_candidate_count"] = len(ai_triage.get("triage", []))
+    checkpoint()
+
     _atomic_write_text(
         job_dir / "FINDINGS.md",
-        _render_findings_markdown(program, {**repo_asset, "commit": commit}, findings, tool_errors),
+        _render_findings_markdown(program, {**repo_asset, "commit": commit}, findings, tool_errors, ai_triage),
     )
     _atomic_write_text(
         job_dir / "SUBMISSION_NOTES.md",
@@ -846,6 +881,7 @@ def _save_job(
         artifacts_dir / "analysis.json",
         artifacts_dir / "repository.json",
         artifacts_dir / "source_manifest.json",
+        artifacts_dir / "ai_triage.json",
         job_dir / "FINDINGS.md",
         job_dir / "SUBMISSION_NOTES.md",
     ]
