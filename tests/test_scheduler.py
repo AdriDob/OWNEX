@@ -295,8 +295,8 @@ class TestScanSchedulerAdaptive:
         assert "recon" in sched._last_run
 
     def test_direct_recon_target_is_noop(self):
-        import asyncio
         from api import scheduler as sched_mod
+        import asyncio
 
         sched = sched_mod.ScanScheduler(interval_minutes=30)
         target = _FakeTarget(1, "example", "example.test")
