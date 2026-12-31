@@ -26,37 +26,9 @@ class DifferentialEngine:
         probe_token: str | None = None,
         min_attempts: int = 3,
     ) -> dict[str, Verdict]:
-        scenarios = self._poc_generator.build_test_plan(
-            hot_paths=hot_paths,
-            endpoint_details_map=endpoint_details_map,
-            endpoint_signals_map=endpoint_signals_map,
-            baseline_token=baseline_token,
-            probe_token=probe_token,
+        """Return no verdicts until every scenario carries verified scope."""
+        LOG.warning(
+            "Differential validation blocked: verified program scope and "
+            "evidence provenance are not integrated."
         )
-
-        verdicts: dict[str, Verdict] = {}
-        for scenario in scenarios:
-            verdict = self._vle.evaluate(
-                hot_path_id=scenario.hot_path_id,
-                endpoint_details={
-                    "url": scenario.request_spec.url,
-                    "method": scenario.request_spec.method,
-                    "headers": scenario.request_spec.headers,
-                    "params": scenario.request_spec.params,
-                    "body": scenario.request_spec.body,
-                },
-                endpoint_signals=scenario.endpoint_signals,
-                auth_baseline=scenario.auth_baseline,
-                auth_probe=scenario.auth_probe,
-                mutations=scenario.mutations,
-                min_attempts=min_attempts,
-            )
-            verdicts[scenario.hot_path_id] = verdict
-            LOG.info(
-                "Verdict %s: %s (confidence=%.2f, rules=%s)",
-                scenario.hot_path_id,
-                verdict.status,
-                verdict.confidence,
-                verdict.validation.passed_rules,
-            )
-        return verdicts
+        return {}

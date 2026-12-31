@@ -12,7 +12,7 @@ from cores.pipeline.report_service import (
     report_stats,
     update_report,
 )
-from cores.tracking.service import get_submission_status, submit_report_to_platform
+from cores.tracking.service import get_submission_status
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -205,13 +205,11 @@ def create_report_version(report_id: int, body: dict[str, str] | None = None):
 
 @router.post("/{report_id}/submit")
 def submit_report_to_platform_endpoint(report_id: int, body: dict[str, str]):
-    platform = body.get("platform", "")
-    if not platform:
-        raise HTTPException(status_code=400, detail="platform is required")
-    result = submit_report_to_platform(report_id, platform)
-    if not result.get("success"):
-        raise HTTPException(status_code=400, detail=result.get("error", "Submission failed"))
-    return result
+    """Disable the legacy desktop submission endpoint pending report-bound approval."""
+    raise HTTPException(
+        status_code=503,
+        detail="External report submission is disabled until auditable approval is bound to the exact report content.",
+    )
 
 
 @router.get("/{report_id}/submissions")

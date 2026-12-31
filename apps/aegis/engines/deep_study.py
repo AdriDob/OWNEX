@@ -272,7 +272,14 @@ class DeepStudyEngine:
         self._copilot = copilot_agent
 
     async def run(self, target_id: int) -> DeepStudyResult:
-        """Run full deep study on a target."""
+        """Fail closed until this target has verified program scope."""
+        from fastapi import HTTPException
+
+        raise HTTPException(
+            status_code=503,
+            detail="Aegis Deep Study is disabled until verified program scope and authorization are enforced.",
+        )
+
         from api.services.data_service import get_target as svc_get_target
         from api.services.data_service import list_endpoints
 

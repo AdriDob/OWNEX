@@ -205,6 +205,8 @@ def _migrate_indexes(session) -> None:
         "CREATE INDEX IF NOT EXISTS ix_reports_program ON reports (program);",
         "CREATE INDEX IF NOT EXISTS ix_reports_target ON reports (target);",
         "CREATE INDEX IF NOT EXISTS ix_reports_status ON reports (status);",
+        "CREATE INDEX IF NOT EXISTS ix_assets_scope_document_id ON assets (scope_document_id);",
+        "CREATE INDEX IF NOT EXISTS ix_assets_external_asset_id ON assets (external_asset_id);",
     ]
     for sql in indexes:
         try:
@@ -241,6 +243,44 @@ def init_db():
                     ("cms_detected", "VARCHAR"),
                     ("framework_detected", "VARCHAR"),
                     ("wordpress_plugins_detected", "VARCHAR"),
+                ],
+            )
+
+            _migrate_columns(
+                session,
+                "programs",
+                [
+                    ("scope_state", "VARCHAR(32) NOT NULL DEFAULT 'unknown'"),
+                    ("scope_source", "VARCHAR(32)"),
+                    ("provider_exclusions_text", "TEXT"),
+                ],
+            )
+
+            _migrate_columns(
+                session,
+                "scope_documents",
+                [
+                    ("source_type", "VARCHAR(32) NOT NULL DEFAULT 'manual'"),
+                    ("source_version", "VARCHAR(128)"),
+                    ("scope_state", "VARCHAR(32) NOT NULL DEFAULT 'unknown'"),
+                    ("is_complete", "BOOLEAN NOT NULL DEFAULT 0"),
+                    ("source_updated_at", "DATETIME"),
+                ],
+            )
+
+            _migrate_columns(
+                session,
+                "assets",
+                [
+                    ("scope_document_id", "INTEGER REFERENCES scope_documents(id) ON DELETE SET NULL"),
+                    ("external_asset_id", "VARCHAR(128)"),
+                    ("provider_in_scope", "BOOLEAN"),
+                    ("eligible_for_bounty", "BOOLEAN"),
+                    ("eligible_for_submission", "BOOLEAN"),
+                    ("max_severity", "VARCHAR(32)"),
+                    ("instruction", "TEXT"),
+                    ("group_name", "VARCHAR(255)"),
+                    ("authorization_state", "VARCHAR(32) NOT NULL DEFAULT 'unknown'"),
                 ],
             )
 

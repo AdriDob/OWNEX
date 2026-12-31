@@ -314,7 +314,7 @@ class TestAnalyzer:
         analyzer = Analyzer()
         pr = _make_probe_result(status="confirmed", confidence=0.8)
         result = analyzer.analyze([pr], hypothesis_id="hyp-001", vulnerability_type="xss")
-        assert result.status == "confirmed"
+        assert result.status == "unknown"
         assert result.confidence == 0.8
         assert result.vulnerability_type == "xss"
 
@@ -452,7 +452,9 @@ class TestProbeEngine:
             vulnerability_type="idor",
             params={"id": "123"},
         )
-        assert result.status in ("rejected", "unknown")
+        assert result.status == "unknown"
+        assert "verified program scope" in " ".join(result.indicators).lower()
+        mock_send.assert_not_called()
 
     @patch.object(HTTPClient, "send")
     def test_probe_xss_confirmed(self, mock_send: MagicMock) -> None:
@@ -472,8 +474,9 @@ class TestProbeEngine:
             vulnerability_type="xss",
             params={"q": "test"},
         )
-        assert result.status == "confirmed"
-        assert result.confidence > 0.0
+        assert result.status == "unknown"
+        assert result.confidence == 0.0
+        mock_send.assert_not_called()
 
     @patch.object(HTTPClient, "send")
     def test_probe_sqli_confirmed(self, mock_send: MagicMock) -> None:
@@ -506,8 +509,9 @@ class TestProbeEngine:
             vulnerability_type="xss",
             params={"q": "test"},
         )
-        assert result.status in ("unknown", "rejected")
-        assert any("error" in i.lower() or "fail" in i.lower() for i in result.indicators)
+        assert result.status == "unknown"
+        assert "verified program scope" in " ".join(result.indicators).lower()
+        mock_client.send.assert_not_called()
 
     def test_probe_batch(self) -> None:
         engine, mock_client = self._mock_engine()
@@ -529,6 +533,8 @@ class TestProbeEngine:
             ]
         )
         assert len(results) == 2
+        assert all(result.status == "unknown" for result in results)
+        mock_client.send.assert_not_called()
 
 
 # ── HTTPClient Tests ─────────────────────────────────────────
@@ -601,3 +607,20 @@ class TestEvidenceCompatibility:
         assert "vulnerability_type" in d
         assert "payload_used" in d
         assert "evidence_snippets" in d
+
+
+
+def test_http_client_send_refuses_network_request() -> None:
+    client = HTTPClient()
+    response = client.send(ProbeRequest(url="https://example.invalid/admin"))
+
+    assert response.status_code == 0
+    assert "verified program scope" in response.error.lower()
+
+
+def test_http_client_private_transports_refuse_network_requests() -> None:
+    client = HTTPClient()
+    request = ProbeRequest(url="https://example.invalid/admin")
+
+    assert client._send_with_httpx(request).status_code == 0
+    assert client._send_with_urllib(request).status_code == 0

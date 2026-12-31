@@ -4,7 +4,6 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from cores.reporting.severity import risk_to_severity
 from cores.validation.gate import Verdict
 from database import models
 
@@ -23,11 +22,20 @@ class VerdictHandler:
         evidence_records: list[dict[str, Any]],
         comparison_summary: dict[str, Any] | None = None,
     ) -> models.Finding | None:
+        if verdict.status == "confirmed":
+            LOG.warning(
+                "Downgrading claimed confirmed verdict %s to inconclusive: "
+                "verified scope and evidence provenance are not attached",
+                verdict.hot_path_id,
+            )
+            verdict.status = "inconclusive"
+            verdict.reason = (
+                f"{verdict.reason} | Promotion blocked: verified scope and "
+                "experimental evidence provenance are unavailable."
+            )
+
         db_verdict = self._save_verdict(verdict, endpoint_id, comparison_summary)
         self._save_evidence(db_verdict.id, evidence_records)
-
-        if verdict.status == "confirmed":
-            return self._create_finding(verdict, endpoint_id, target_id)
         return None
 
     def _save_verdict(
@@ -114,45 +122,11 @@ class VerdictHandler:
 
         self._session.commit()
 
-    def _create_finding(self, verdict: Verdict, endpoint_id: int, target_id: int) -> models.Finding:
-        severity = risk_to_severity(verdict.confidence * 100)
-
-        passed = ", ".join(verdict.validation.passed_rules) if verdict.validation.passed_rules else "none"
-        uncertainty = getattr(verdict, "uncertainty_level", "unknown")
-        missing = getattr(verdict, "missing_verifications", [])
-        description = (
-            f"Validation confirmed ({verdict.confidence:.0%} confidence, "
-            f"{verdict.reproducibility_score:.0%} reproducibility, "
-            f"uncertainty={uncertainty}). "
-            f"Rules passed: {passed}. "
-            f"Reason: {verdict.reason}"
+    def _create_finding(self, verdict: Verdict, endpoint_id: int, target_id: int) -> None:
+        """Fail closed: this handler has no verified scope/evidence attestation."""
+        LOG.warning(
+            "Direct Finding creation blocked for verdict %s; "
+            "promotion requires verified scope and provenance-bearing evidence",
+            verdict.hot_path_id,
         )
-        if missing:
-            description += f" | Missing verifications: {'; '.join(missing)}"
-
-        if verdict.validation.passed_rules:
-            if "privilege_boundary_break" in verdict.validation.passed_rules:
-                title = f"IDOR / Privilege Boundary Break at endpoint {endpoint_id}"
-            elif "auth_bypass" in verdict.validation.passed_rules:
-                title = f"Authentication Bypass at endpoint {endpoint_id}"
-            elif "sensitive_data_exposure" in verdict.validation.passed_rules:
-                title = f"Sensitive Data Exposure at endpoint {endpoint_id}"
-            elif "cross_session_mismatch" in verdict.validation.passed_rules:
-                title = f"Cross-Session Data Mismatch at endpoint {endpoint_id}"
-            else:
-                title = f"Security Finding at endpoint {endpoint_id}"
-        else:
-            title = f"Security Finding at endpoint {endpoint_id}"
-
-        finding = models.Finding(
-            target_id=target_id,
-            endpoint_id=endpoint_id,
-            title=title,
-            severity=severity,
-            description=description,
-            vulnerability_type=getattr(verdict, "vulnerability_type", "unknown"),
-        )
-        self._session.add(finding)
-        self._session.commit()
-        self._session.refresh(finding)
-        return finding
+        return None

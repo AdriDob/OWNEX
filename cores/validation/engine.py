@@ -69,23 +69,16 @@ class ValidationEngine:
         session: Any = None,
         dry_run: bool = False,
     ) -> ValidationEngineResult:
-        """Ejecuta el ciclo completo de validación para un AttackCandidate.
+        """Plan safely; never execute live probes without verified scope.
 
-        Args:
-            candidate: El AttackCandidate a validar
-            session: Sesión de DB para promover Findings (opcional)
-            dry_run: Si True, no ejecuta requests reales
-
-        Returns:
-            ValidationEngineResult con todo el ciclo
+        AttackCandidate does not carry a current, authoritative program-scope
+        authorization or request-bound evidence provenance. Live execution is
+        therefore disabled at this boundary. Scoring, plan_only and explicit
+        dry-run planning remain available.
         """
         start = time.monotonic()
-
-        # 1. Economic Score (si no tiene)
         if candidate.economic_score.priority == 0:
             candidate.economic_score = self._scorer.score(candidate)
-
-        # 2. Validation Plan
         plan = self._planner.plan(candidate)
 
         if dry_run:
@@ -108,37 +101,32 @@ class ValidationEngine:
                 ),
                 duration_ms=0.0,
                 dry_run=True,
+                execution_blocked=False,
             )
 
-        # 3. Ejecutar probes
-        result = self._execute_plan(candidate, plan)
-
-        # 4. Calcular confianza
-        confidence = self._confidence.evaluate(result)
-
-        # 5. Promover a Finding
-        decision = self._promoter.promote(candidate, result, session=session)
-
-        duration_ms = (time.monotonic() - start) * 1000
-
-        logger.info(
-            "[ENGINE] %s %s → %s (confianza=%.1f%%, %d probes, %.0fms)%s",
+        reason = (
+            "Live validation blocked: verified program scope and "
+            "experimental evidence provenance are not available."
+        )
+        logger.warning(
+            "[ENGINE] %s %s blocked before any HTTP probe",
             candidate.method,
             candidate.endpoint_path,
-            "✅ PROMOTED" if decision.promoted else "❌ rejected",
-            confidence.score * 100,
-            len(result.probes),
-            duration_ms,
-            f" → Finding #{decision.finding_id}" if decision.finding_id else "",
         )
-
         return ValidationEngineResult(
             candidate=candidate,
             plan=plan,
-            result=result,
-            confidence=confidence,
-            decision=decision,
-            duration_ms=duration_ms,
+            result=None,
+            confidence=None,
+            decision=PromoteDecision(
+                attack_candidate_id=candidate.id,
+                promoted=False,
+                target_id=candidate.target_id,
+                rejected_reason=reason,
+            ),
+            duration_ms=(time.monotonic() - start) * 1000,
+            dry_run=False,
+            execution_blocked=True,
         )
 
     def score(self, candidate: AttackCandidate) -> EconomicScore:
@@ -159,103 +147,25 @@ class ValidationEngine:
         return self._adapter
 
     def _execute_plan(self, candidate: AttackCandidate, plan: ValidationPlan) -> ValidationResult:
-        """Ejecuta un ValidationPlan y devuelve el ValidationResult."""
-        self._get_adapter()
-
-        evidence_data: dict[str, Any] = {}
-
-        # Ejecutar cada probe del plan
-        use_probe_engine = self._probe_engine is not None and candidate.original_hypothesis_id
-
-        vr = self._execute_with_probe_engine(candidate, plan) if use_probe_engine else self._execute_with_adapter(candidate, plan)
-
-        all_probes = vr.probes
-        baseline_result = vr.baseline
-        total_signals = vr.total_signals
-
-        # Generate PoC snippets
-        poc_curl = self._generate_poc_curl(candidate, plan)
-        poc_python = self._generate_poc_python(candidate, plan)
-
-        # Resumen de evidencia
-        evidence_summary = self._build_evidence_summary(candidate, baseline_result, all_probes, total_signals)
-
-        # Reproducibilidad
-        reproducible = self._check_reproducible(baseline_result, all_probes)
-
-        # Riesgo de falso positivo
-        fp_risk = self._assess_fp_risk(total_signals, all_probes)
-
-        return ValidationResult(
-            attack_candidate_id=candidate.id,
-            validation_plan_id=plan.id,
-            baseline=baseline_result,
-            probes=all_probes,
-            total_signals=total_signals,
-            evidence_summary=evidence_summary,
-            reproducible=reproducible,
-            false_positive_risk=fp_risk,
-            poc_curl=poc_curl,
-            poc_python=poc_python,
-            poc_httpie="",
-            evidence_data=evidence_data,
+        """Hard stop for direct/private callers without a scope contract."""
+        raise RuntimeError(
+            "Active validation probes are disabled until verified program scope "
+            "and request-bound evidence provenance are enforced."
         )
 
     def _execute_with_adapter(self, candidate: AttackCandidate, plan: ValidationPlan) -> ValidationResult:
-        """Execute probes using the HTTP adapter and return a ValidationResult."""
-        adapter = self._get_adapter()
-        base_url = candidate.base_url
-        path = candidate.endpoint_path
-        method = candidate.method.upper()
-        url = adapter.build_url(base_url, path)
-
-        probes: list[ProbeResult] = []
-        total_signals: list[str] = []
-        baseline_result: ProbeResult | None = None
-
-        for instruction in plan.probes:
-            headers = instruction.headers or {}
-            params = instruction.params or {}
-            body = instruction.body
-
-            resp = adapter.fire(method, url, headers=headers, params=params, body=body)
-
-            pr = ProbeResult(
-                probe_type=instruction.probe_type,
-                success=resp.success,
-                status_code=resp.status_code,
-                response_time_ms=resp.elapsed_ms,
-                response_size=resp.body_bytes,
-                response_preview=resp.body[:500],
-                headers=dict(resp.headers) if resp.headers else {},
-                error=resp.error,
-            )
-
-            # Detect signals
-            if resp.success and resp.has_data_leak:
-                pr.data_leaked = True
-                total_signals.append(f"Data leak in {instruction.probe_type.value}")
-
-            if not resp.success and resp.error:
-                total_signals.append(f"Connection error in {instruction.probe_type.value}: {resp.error[:100]}")
-
-            probes.append(pr)
-            if instruction.probe_type == ProbeType.BASELINE:
-                baseline_result = pr
-
-        return ValidationResult(
-            attack_candidate_id=candidate.id,
-            validation_plan_id=plan.id,
-            baseline=baseline_result,
-            probes=probes,
-            total_signals=total_signals,
+        """Fail closed for direct callers; active HTTP is scope-gated at a higher layer."""
+        raise RuntimeError(
+            "Active validation adapter calls are disabled until verified program scope "
+            "and request-bound evidence provenance are enforced."
         )
 
     def _execute_with_probe_engine(self, candidate: AttackCandidate, plan: ValidationPlan) -> ValidationResult:
-        """Execute probes using the probe engine if available, else fall back to adapter."""
-        if self._probe_engine and hasattr(self._probe_engine, "execute"):
-            return self._probe_engine.execute(candidate, plan)
-        return self._execute_with_adapter(candidate, plan)
+        """Fail closed for direct callers; injected probe engines are not scope attestations."""
+        raise RuntimeError(
+            "Injected validation probes are disabled until verified program scope "
+            "and request-bound evidence provenance are enforced."
+        )
 
     # ── Analysis helpers ───────────────────────────────────────
 
@@ -407,6 +317,7 @@ class ValidationEngineResult:
         decision: PromoteDecision,
         duration_ms: float,
         dry_run: bool = False,
+        execution_blocked: bool = False,
     ) -> None:
         self.candidate = candidate
         self.plan = plan
@@ -415,6 +326,7 @@ class ValidationEngineResult:
         self.decision = decision
         self.duration_ms = duration_ms
         self.dry_run = dry_run
+        self.execution_blocked = execution_blocked
 
     @property
     def promoted(self) -> bool:
@@ -425,7 +337,10 @@ class ValidationEngineResult:
         parts = [
             f"[{self.candidate.vulnerability_type.value.upper()}] {self.candidate.method} {self.candidate.endpoint_path}",
         ]
-        if self.dry_run:
+        if self.execution_blocked:
+            parts.append("  ⛔ Validación en vivo bloqueada: falta scope verificado y provenance de evidencia")
+            parts.append(f"  Plan seguro disponible: {len(self.plan.probes)} probes, {self.plan.estimated_cost} requests")
+        elif self.dry_run:
             parts.append(f"  Plan: {len(self.plan.probes)} probes, {self.plan.estimated_cost} requests")
             parts.append("  ⏭ Dry run — no se ejecutaron requests")
         elif self.decision.promoted:
@@ -446,5 +361,6 @@ class ValidationEngineResult:
             "decision": self.decision.to_dict(),
             "duration_ms": round(self.duration_ms, 1),
             "dry_run": self.dry_run,
+            "execution_blocked": self.execution_blocked,
             "promoted": self.promoted,
         }

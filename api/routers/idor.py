@@ -43,6 +43,11 @@ class IDORScanResponse(BaseModel):
 
 @router.post("/idor", response_model=IDORScanResponse)
 def idor_scan(request: IDORScanRequest):
+    raise HTTPException(
+        status_code=503,
+        detail="IDOR active testing is disabled until verified program scope and evidence provenance are enforced.",
+    )
+
     from cores.target_auth.idor_tester import IDORTester
     from cores.target_auth.session_resolver import get_session_resolver
     from cores.validation.replayer import AuthContext
