@@ -11,9 +11,9 @@ from fastapi import HTTPException
 from api.routers.scans import launch_scan as api_launch_scan
 from api.routers.scans import run_nuclei_scan, run_unified_scan
 from api.routers.targets import trigger_target_scan
+from api.scheduler import ScanScheduler
 from apps.aegis.api.routers import run_full_scan as aegis_full_scan_route
 from apps.aegis.api.routers import run_recon as aegis_recon_route
-from api.scheduler import ScanScheduler
 from apps.aegis.engines.deep_study import DeepStudyEngine
 from apps.aegis.engines.recon import ReconEngine
 from apps.aegis.engines.scanner import ScannerEngine
