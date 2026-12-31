@@ -8,7 +8,6 @@ public discovery feed.
 from __future__ import annotations
 
 import asyncio
-
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -233,12 +232,16 @@ class HackerOneScopeProvider:
 
         assets: list[ScopeAssetData] = []
         scope_complete = bool(scope_rows)
+        scope_notes: list[str] = []
+        if not scope_rows:
+            scope_notes.append("HackerOne returned no structured-scope records.")
         latest_update = _parse_datetime(attrs.get("updated_at"))
         for row in scope_rows:
             item_attrs = _resource_attributes(row)
             value = str(item_attrs.get("asset_identifier") or "").strip()
             if not value:
                 scope_complete = False
+                scope_notes.append("A structured-scope row did not expose asset_identifier.")
                 continue
             updated = _parse_datetime(item_attrs.get("updated_at"))
             if updated and (latest_update is None or updated > latest_update):
@@ -283,7 +286,7 @@ class HackerOneScopeProvider:
             raw_program=raw_program,
             raw_scope=raw_scope,
             complete=scope_complete,
-            completeness_notes=() if scope_complete else ("One or more structured-scope records did not expose asset_identifier.",),
+            completeness_notes=tuple(scope_notes),
         )
 
     async def fetch_programs(self, limit: int = 100) -> list[ProgramScopeData]:
@@ -353,12 +356,16 @@ class BugcrowdScopeProvider:
         brief_attrs = _resource_attributes(brief)
         scope = _as_dict(brief_attrs.get("scope"))
         groups = _as_list(scope.get("target_groups"))
-        complete = bool(groups) and not bool(brief_attrs.get("redacted", False))
+        redacted = _bool_or_none(brief_attrs.get("redacted"))
+        complete = bool(groups) and redacted is False
         notes: list[str] = []
         assets: list[ScopeAssetData] = []
 
-        if bool(brief_attrs.get("redacted", False)):
+        if redacted is True:
             notes.append("Latest published engagement brief is redacted.")
+        elif redacted is None:
+            complete = False
+            notes.append("Published engagement brief did not expose an explicit redacted flag.")
         if not groups:
             notes.append("Published engagement brief did not expose scope.target_groups.")
 
@@ -487,7 +494,8 @@ class BugcrowdScopeProvider:
                 engagement_relationship = _as_dict(relationships.get("engagements"))
                 engagement_refs = _as_list(engagement_relationship.get("data"))
                 engagement_links = _as_dict(engagement_relationship.get("links"))
-                engagement_related = _as_dict(engagement_links.get("related"))
+                raw_related = engagement_links.get("related")
+                engagement_related = _as_dict(raw_related)
                 engagement_meta = _as_dict(engagement_related.get("meta")) or _as_dict(engagement_relationship.get("meta"))
                 expected_engagement_count = engagement_meta.get("total_hits") or engagement_meta.get("count")
                 if not engagement_refs:
@@ -526,7 +534,7 @@ class BugcrowdScopeProvider:
                     except (TypeError, ValueError):
                         complete = False
                         notes.append("Program engagement relationship count was invalid.")
-                elif engagement_related.get("href"):
+                elif engagement_related.get("href") or isinstance(raw_related, str):
                     complete = False
                     notes.append("Program advertises a related engagements page without a complete count.")
                 engagement_states: list[str] = []
