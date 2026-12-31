@@ -151,7 +151,6 @@ def test_report_package_rejects_poc_without_successful_run_provenance():
     assert "poc-run" in result.invalid_artifacts
 
 
-
 def test_argentina_payment_and_submission_checks_are_deferred_until_after_research():
     flux = _catalog()["flux-finance"]
 
