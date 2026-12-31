@@ -12,7 +12,7 @@ from core.credentials.vault import get_platform_credentials, validate_scope_impo
 from core.scope_import.providers import ProgramScopeData, ScopeAssetData, ScopeProviderError, make_scope_provider
 from database.db import SessionLocal
 from database.models_assets import Asset
-from database.models_economic import Program, ScopeDocument
+from database.models_economic import Program, ScopeDocument, ScopePolicyVersion
 
 logger = logging.getLogger("ownex.scope_import")
 
@@ -191,6 +191,25 @@ def _persist_program_snapshot(session: Any, data: ProgramScopeData) -> dict[str,
             "assets": len(data.assets),
             "scope_state": program.scope_state,
         }
+
+    # Any provider scope change invalidates compiled policy approvals tied
+    # to an older snapshot. Review decisions remain append-only history.
+    (
+        session.query(ScopePolicyVersion)
+        .filter(
+            ScopePolicyVersion.program_id == program.id,
+            ScopePolicyVersion.status == "approved_not_enforced",
+            ScopePolicyVersion.snapshot_hash != snapshot_hash,
+        )
+        .update(
+            {
+                ScopePolicyVersion.status: "invalidated",
+                ScopePolicyVersion.invalidated_at: datetime.now(UTC),
+                ScopePolicyVersion.invalidation_reason: "Provider scope snapshot changed; re-review is required.",
+            },
+            synchronize_session=False,
+        )
+    )
 
     previous_doc = (
         session.query(ScopeDocument)
