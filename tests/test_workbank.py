@@ -61,6 +61,38 @@ class TestWorkBank:
         assert "reward_verified: USD 500.00" in item.deliverables
         assert not any(entry.startswith("reward_reported:") for entry in item.deliverables)
 
+    def test_program_catalog_is_never_marked_delivery_ready(self, tmp_path) -> None:
+        bank = WorkBank(tmp_path / "workbank.json")
+        program = make_opp(
+            id="hackerone_program_acme",
+            category=OpportunityCategory.BUG_BOUNTY,
+            payment=0.0,
+            metadata={
+                "source_kind": "bounty_program",
+                "reward_basis": "program_maximum_only",
+                "maximum_reward_usd": 250000.0,
+                "scope_status": "not_reviewed",
+                "argentina_eligibility": "not_verified",
+                "kyc_status": "unknown",
+            },
+        )
+
+        summary = bank.daily_cycle([program], target=10)
+        item = bank.get_item(program.id)
+
+        assert summary["new_items_added"] == 1
+        assert item is not None
+        assert item.reward == 0.0
+        assert item.kind == "bounty"
+        assert item.status == "needs_access"
+        assert item.access_status == "needs_manual_setup"
+        assert item.ready_to_deliver is False
+        assert any("program_discovery:" in entry for entry in item.deliverables)
+        assert any("scope_review_pending:" in entry for entry in item.deliverables)
+        assert any("eligibility_review_pending:" in entry for entry in item.deliverables)
+        assert any("human_submission_required:" in entry for entry in item.deliverables)
+        assert bank.best_ready() == []
+
     def test_needs_access_is_flagged_for_manual_platforms(self, tmp_path) -> None:
         bank = WorkBank(tmp_path / "workbank.json")
         bank.daily_cycle([make_opp(id="op-f", platform=WorkPlatform.FREELANCER)], target=10)
