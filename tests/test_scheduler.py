@@ -276,6 +276,7 @@ class TestScanSchedulerAdaptive:
 
     def test_recon_stage_is_noop_without_database_or_target_execution(self, monkeypatch):
         import asyncio
+
         from api import scheduler as sched_mod
 
         sched = sched_mod.ScanScheduler(interval_minutes=30)
@@ -309,6 +310,7 @@ class TestScanSchedulerAdaptive:
     def test_cycle_purges_stale_cooldowns(self, monkeypatch):
         import asyncio
         import time
+
         from api import scheduler as sched_mod
 
         sched = sched_mod.ScanScheduler(interval_minutes=30)
