@@ -90,7 +90,15 @@ def _sha256_file(path: Path) -> str:
 
 
 def _slug_from_url(url: str) -> str:
-    return url.rstrip("/").rsplit("/", 1)[-1].strip().lower()
+    try:
+        parts = [part for part in urlsplit(url).path.split("/") if part]
+    except ValueError:
+        return ""
+    if "bug-bounty" in parts:
+        index = parts.index("bug-bounty")
+        if index + 1 < len(parts):
+            return parts[index + 1].strip().lower()
+    return parts[-1].strip().lower() if parts else ""
 
 
 def _number(value: Any) -> float:
