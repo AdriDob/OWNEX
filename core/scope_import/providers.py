@@ -301,12 +301,9 @@ class HackerOneScopeProvider:
                 or ""
             )
             exclusion_lines.append(f"{category}: {details}".rstrip(": "))
-        exclusions_text = (
-            "HackerOne report/category exclusions (not out-of-scope assets):\n"
-            + "\n".join(exclusion_lines)
-            if exclusion_lines
-            else ""
-        )
+        exclusions_text = "HackerOne report/category exclusions (not out-of-scope assets):"
+        if exclusion_lines:
+            exclusions_text += "\n" + "\n".join(exclusion_lines)
         raw_scope = {
             "structured_scopes": scope_rows,
             "scope_exclusions": exclusions,
@@ -443,16 +440,10 @@ class BugcrowdScopeProvider:
                 target_in_scope = _bool_or_none(target_attrs.get("in_scope"))
                 if target_in_scope is None:
                     target_in_scope = _bool_or_none(target_attrs.get("is_in_scope"))
-                if (
-                    target_in_scope is not None
-                    and group_in_scope is not None
-                    and target_in_scope != group_in_scope
-                ):
-                    provider_in_scope = None
-                    complete = False
-                    notes.append(f"Target '{value}' has conflicting target/group in-scope flags.")
-                else:
-                    provider_in_scope = target_in_scope if target_in_scope is not None else group_in_scope
+                # A target-level flag is the most specific provider fact.
+                # It may intentionally override the containing group's default
+                # (for example, one excluded host inside an included web group).
+                provider_in_scope = target_in_scope if target_in_scope is not None else group_in_scope
                 if provider_in_scope is None:
                     complete = False
                     notes.append(f"Target '{value}' has no unambiguous in-scope flag at target or group level.")
@@ -509,6 +500,159 @@ class BugcrowdScopeProvider:
         policy_parts = [part for part in policy_parts if part]
         return assets, complete, notes, "\n\n".join(policy_parts)
 
+    def _normalise_relationship_brief(
+        self,
+        brief: dict[str, Any],
+        resource_index: dict[tuple[str, str], dict[str, Any]],
+    ) -> tuple[list[ScopeAssetData], bool, list[str], str, dict[str, Any]]:
+        """Normalize older JSON:API program_brief relationships without assuming missing scope."""
+        brief_attrs = _resource_attributes(brief)
+        relationships = _as_dict(brief.get("relationships"))
+        group_relationship = _as_dict(relationships.get("target_groups"))
+        group_refs = _as_list(group_relationship.get("data"))
+        assets: list[ScopeAssetData] = []
+        notes: list[str] = []
+        redacted = _bool_or_none(brief_attrs.get("redacted"))
+        complete = redacted is False
+
+        if redacted is True:
+            notes.append("Current program brief is redacted.")
+        elif redacted is None:
+            notes.append("Current program brief did not expose an explicit redacted flag.")
+        if not group_refs:
+            complete = False
+            notes.append("Current program brief did not expose target-group relationships.")
+
+        normalized_groups: list[dict[str, Any]] = []
+        for group_ref in group_refs:
+            group_ref = _as_dict(group_ref)
+            group_id = str(group_ref.get("id") or "").strip()
+            group = resource_index.get(("target_group", group_id)) if group_id else None
+            if group is None:
+                complete = False
+                notes.append("A current program brief target group could not be resolved.")
+                continue
+
+            group_attrs = _resource_attributes(group)
+            group_name = str(group_attrs.get("name") or "")
+            group_flag = _bool_or_none(group_attrs.get("in_scope"))
+            target_relationship = _as_dict(_as_dict(group.get("relationships")).get("targets"))
+            target_refs = _as_list(target_relationship.get("data"))
+            target_meta = _as_dict(target_relationship.get("meta"))
+            expected_count = target_meta.get("total_hits")
+            returned_count = target_meta.get("count")
+            if expected_count is not None:
+                try:
+                    if int(expected_count) > len(target_refs):
+                        complete = False
+                        notes.append(
+                            f"Target group '{group_name or group_id}' is only partially represented."
+                        )
+                except (TypeError, ValueError):
+                    complete = False
+                    notes.append("A current program brief target count was invalid.")
+            elif target_relationship.get("links"):
+                complete = False
+                notes.append("A target group advertises additional targets without a verifiable count.")
+            if not target_refs:
+                complete = False
+                notes.append(f"Target group '{group_name or group_id}' has no resolved target references.")
+
+            normalized_targets: list[dict[str, Any]] = []
+            for target_ref in target_refs:
+                target_ref = _as_dict(target_ref)
+                target_id = str(target_ref.get("id") or "").strip()
+                target = resource_index.get(("target", target_id)) if target_id else None
+                if target is None:
+                    complete = False
+                    notes.append("A current program brief target could not be resolved.")
+                    continue
+                target_attrs = _resource_attributes(target)
+                category = target_attrs.get("category") or target_attrs.get("type") or ""
+                value = str(
+                    target_attrs.get("url_location")
+                    or target_attrs.get("uri")
+                    or target_attrs.get("ip_address")
+                    or target_attrs.get("url")
+                    or target_attrs.get("target")
+                    or target_attrs.get("endpoint")
+                    or target_attrs.get("hostname")
+                    or ""
+                ).strip()
+                # The legacy Researcher API represents website targets by their
+                # DNS-looking name field. Only accept that fallback for an
+                # unambiguous hostname; display labels are not scope entries.
+                if not value:
+                    name_candidate = str(target_attrs.get("name") or "").strip()
+                    if "." in name_candidate and not any(ch.isspace() for ch in name_candidate):
+                        value = name_candidate
+                if not value:
+                    complete = False
+                    notes.append("A current program brief target had no canonical asset identifier.")
+                    continue
+
+                target_flag = _bool_or_none(target_attrs.get("in_scope"))
+                if target_flag is None:
+                    target_flag = _bool_or_none(target_attrs.get("is_in_scope"))
+                provider_flag = target_flag if target_flag is not None else group_flag
+                if provider_flag is None:
+                    complete = False
+                    notes.append(f"Target '{value}' has no unambiguous provider in-scope flag.")
+
+                normalized_type = _provider_asset_type(category, value)
+                if normalized_type == "other":
+                    complete = False
+                    notes.append(f"Target '{value}' is a relative or ambiguous URL.")
+                normalized_targets.append(
+                    {
+                        "id": target_id,
+                        "attributes": {
+                            **target_attrs,
+                            "url_location": value,
+                            "in_scope": provider_flag,
+                        },
+                    }
+                )
+                assets.append(
+                    ScopeAssetData(
+                        source_id=f"program-brief:{brief.get('id') or ''}:{group_id}:{target_id}",
+                        asset_type=normalized_type,
+                        value=value,
+                        provider_in_scope=provider_flag,
+                        eligible_for_bounty=_bool_or_none(target_attrs.get("eligible_for_bounty")),
+                        eligible_for_submission=_bool_or_none(target_attrs.get("eligible_for_submission")),
+                        max_severity=str(target_attrs.get("max_severity") or group_attrs.get("max_severity") or "") or None,
+                        instruction=str(target_attrs.get("description") or group_attrs.get("description") or ""),
+                        group_name=group_name,
+                        source_updated_at=_parse_datetime(brief_attrs.get("published_at") or brief_attrs.get("updated_at")),
+                        raw={"brief": brief, "group": group, "target": target},
+                    )
+                )
+            normalized_groups.append(
+                {
+                    "id": group_id,
+                    "attributes": {
+                        **group_attrs,
+                        "in_scope": group_flag,
+                        "targets": normalized_targets,
+                    },
+                }
+            )
+
+        normalized_brief = {
+            **brief,
+            "attributes": {
+                **brief_attrs,
+                "scope": {"target_groups": normalized_groups},
+            },
+        }
+        policy_parts = [
+            str(brief_attrs.get(key) or "").strip()
+            for key in ("description", "additional_information", "targets_overview")
+        ]
+        policy_parts = [part for part in policy_parts if part]
+        return assets, complete and bool(assets), notes, "\n\n".join(policy_parts), normalized_brief
+
     async def _fetch(self, client: Any, limit: int) -> list[ProgramScopeData]:
         programs: list[ProgramScopeData] = []
         offset = 0
@@ -549,26 +693,66 @@ class BugcrowdScopeProvider:
                 engagement_meta = _as_dict(engagement_related.get("meta")) or _as_dict(engagement_relationship.get("meta"))
                 expected_engagement_count = engagement_meta.get("total_hits") or engagement_meta.get("count")
                 if not engagement_refs:
-                    programs.append(
-                        ProgramScopeData(
-                            platform=self.platform,
-                            platform_program_id=program_id,
-                            name=str(attrs.get("name") or attrs.get("code") or program_id),
-                            handle=str(attrs.get("code") or ""),
-                            program_url=f"https://bugcrowd.com/{attrs.get('code')}" if attrs.get("code") else "",
-                            description=str(attrs.get("tagline") or attrs.get("description") or ""),
-                            platform_status="unknown",
-                            private=False,
-                            source_version="bugcrowd-api-v1.4.1",
-                            source_updated_at=_parse_datetime(attrs.get("updated_at")),
-                            policy_text="",
-                            assets=[],
-                            raw_program=raw_program,
-                            raw_scope={"engagements": [], "published_briefs": []},
-                            complete=False,
-                            completeness_notes=("Program response did not expose accessible engagements.",),
-                        )
+                    current_brief_ref = _as_dict(
+                        _as_dict(relationships.get("current_brief")).get("data")
                     )
+                    current_brief_id = str(current_brief_ref.get("id") or "").strip()
+                    current_brief = (
+                        resource_index.get(("program_brief", current_brief_id))
+                        or resource_index.get(("engagement_brief", current_brief_id))
+                    ) if current_brief_id else None
+                    if current_brief is not None:
+                        brief_assets, brief_complete, brief_notes, brief_policy, normalized_brief = (
+                            self._normalise_relationship_brief(current_brief, resource_index)
+                        )
+                        brief_updated = _parse_datetime(
+                            _resource_attributes(current_brief).get("published_at")
+                            or _resource_attributes(current_brief).get("updated_at")
+                        )
+                        programs.append(
+                            ProgramScopeData(
+                                platform=self.platform,
+                                platform_program_id=program_id,
+                                name=str(attrs.get("name") or attrs.get("code") or program_id),
+                                handle=str(attrs.get("code") or ""),
+                                program_url=f"https://bugcrowd.com/{attrs.get('code')}" if attrs.get("code") else "",
+                                description=str(attrs.get("tagline") or attrs.get("description") or ""),
+                                platform_status="unknown",
+                                private=bool(attrs.get("private", False)),
+                                source_version="bugcrowd-api-v1.4.1",
+                                source_updated_at=brief_updated or _parse_datetime(attrs.get("updated_at")),
+                                policy_text=brief_policy,
+                                assets=brief_assets,
+                                raw_program=raw_program,
+                                raw_scope={
+                                    "engagements": [],
+                                    "published_briefs": [normalized_brief],
+                                },
+                                complete=brief_complete,
+                                completeness_notes=tuple(brief_notes),
+                            )
+                        )
+                    else:
+                        programs.append(
+                            ProgramScopeData(
+                                platform=self.platform,
+                                platform_program_id=program_id,
+                                name=str(attrs.get("name") or attrs.get("code") or program_id),
+                                handle=str(attrs.get("code") or ""),
+                                program_url=f"https://bugcrowd.com/{attrs.get('code')}" if attrs.get("code") else "",
+                                description=str(attrs.get("tagline") or attrs.get("description") or ""),
+                                platform_status="unknown",
+                                private=False,
+                                source_version="bugcrowd-api-v1.4.1",
+                                source_updated_at=_parse_datetime(attrs.get("updated_at")),
+                                policy_text="",
+                                assets=[],
+                                raw_program=raw_program,
+                                raw_scope={"engagements": [], "published_briefs": []},
+                                complete=False,
+                                completeness_notes=("Program response did not expose accessible engagements or a resolvable current brief.",),
+                            )
+                        )
                     continue
 
                 assets: list[ScopeAssetData] = []
