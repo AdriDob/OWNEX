@@ -36,6 +36,11 @@ def _clear_credentials_singleton(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("OMNIROUTE_API_KEY", raising=False)
+    monkeypatch.delenv("HACKERONE_API_USERNAME", raising=False)
+    monkeypatch.delenv("HACKERONE_API_TOKEN", raising=False)
+    monkeypatch.delenv("BUGCROWD_API_USERNAME", raising=False)
+    monkeypatch.delenv("BUGCROWD_API_TOKEN", raising=False)
+    monkeypatch.delenv("INTIGRITI_API_TOKEN", raising=False)
     yield
     _vault._credentials = None
 
@@ -188,3 +193,40 @@ class TestCheckSecretsHealth:
             entry = result["platforms"][platform]
             assert "valid" in entry
             assert "missing" in entry
+
+
+
+class TestReadOnlyBountyScopeCredentials:
+    def test_hackerone_requires_username_and_token(self, monkeypatch):
+        monkeypatch.setenv("HACKERONE_API_USERNAME", "researcher")
+        monkeypatch.setenv("HACKERONE_API_TOKEN", "h1-token")
+        creds = get_platform_credentials("hackerone")
+        assert creds["api_username"] == "researcher"
+        assert creds["api_token"] == "h1-token"
+        assert validate_credentials("hackerone") == (True, [])
+
+    def test_hackerone_missing_username_is_incomplete(self, monkeypatch):
+        monkeypatch.setenv("HACKERONE_API_TOKEN", "h1-token")
+        assert validate_credentials("hackerone") == (False, ["api_username"])
+
+    def test_bugcrowd_requires_token_username_and_token(self, monkeypatch):
+        monkeypatch.setenv("BUGCROWD_API_USERNAME", "researcher")
+        monkeypatch.setenv("BUGCROWD_API_TOKEN", "bc-token")
+        creds = get_platform_credentials("bugcrowd")
+        assert creds["api_username"] == "researcher"
+        assert creds["api_token"] == "bc-token"
+        assert validate_credentials("bugcrowd") == (True, [])
+
+    def test_intigriti_uses_researcher_token(self, monkeypatch):
+        monkeypatch.setenv("INTIGRITI_API_TOKEN", "it-token")
+        creds = get_platform_credentials("intigriti")
+        assert creds["api_token"] == "it-token"
+        assert validate_credentials("intigriti") == (True, [])
+
+    def test_legacy_api_keys_do_not_claim_researcher_scope_access(self, monkeypatch):
+        monkeypatch.setenv("HACKERONE_API_KEY", "legacy-h1-key")
+        monkeypatch.setenv("BUGCROWD_API_KEY", "legacy-bc-key")
+        monkeypatch.setenv("INTIGRITI_API_KEY", "legacy-it-key")
+        assert validate_credentials("hackerone")[0] is False
+        assert validate_credentials("bugcrowd")[0] is False
+        assert validate_credentials("intigriti")[0] is False
