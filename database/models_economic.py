@@ -37,6 +37,10 @@ class Program(Base):
     # Scope tracking
     last_scope_fetch = Column(DateTime(timezone=True), nullable=True)
     last_scope_hash = Column(String, nullable=True)
+    # Imported platform data is never an authorization decision. Only a separate
+    # review workflow may move this state out of imported_unverified.
+    scope_state = Column(String(32), nullable=False, default="unknown", server_default="unknown")
+    scope_source = Column(String(32), nullable=True)
 
     # Stats
     total_reports = Column(Integer, default=0)
@@ -80,6 +84,11 @@ class ScopeDocument(Base):
     hash = Column(String, nullable=True, index=True)  # For change detection
     assets_extracted = Column(Text, nullable=True)  # JSON array of extracted assets
     changes_from_previous = Column(Text, nullable=True)  # JSON describing what changed
+    source_type = Column(String(32), nullable=False, default="manual", server_default="manual")
+    source_version = Column(String(128), nullable=True)
+    scope_state = Column(String(32), nullable=False, default="unknown", server_default="unknown")
+    is_complete = Column(Boolean, nullable=False, default=False, server_default="false")
+    source_updated_at = Column(DateTime(timezone=True), nullable=True)
 
     fetched_at = Column(DateTime(timezone=True), server_default=func.now())
     created_at = Column(DateTime(timezone=True), server_default=func.now())
