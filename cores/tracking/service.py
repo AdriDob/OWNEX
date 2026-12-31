@@ -5,7 +5,6 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-
 logger = logging.getLogger("ownex.tracking")
 
 PLATFORM_STATE_MAP: dict[str, str] = {
