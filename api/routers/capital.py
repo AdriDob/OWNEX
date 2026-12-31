@@ -174,10 +174,12 @@ def get_allocation() -> dict[str, Any]:
         runway_months = budget["available_capital_usd"] / monthly_budget if monthly_budget > 0 else float("inf")
         engine = get_allocation_engine()
         result = engine.recommend_allocation(
-            available_capital=budget["available_capital_usd"],
+            available_capital=budget["investable_capital_usd"],
             runway_months=runway_months,
         )
         result["capital_source"] = "user_declared"
+        result["available_capital_usd"] = budget["available_capital_usd"]
+        result["investable_capital_usd"] = budget["investable_capital_usd"]
         return result
     except Exception as e:
         logger.exception("Allocation recommendation failed")
