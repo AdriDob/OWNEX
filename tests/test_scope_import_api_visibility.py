@@ -17,7 +17,8 @@ def test_program_output_exposes_scope_state_separately_from_platform_status() ->
         status="active",
         scope_summary="policy",
         rewards_text=None,
-        exclusions_text=None,
+        exclusions_text="user-maintained asset exclusions",
+        provider_exclusions_text="HackerOne report/category exclusions (not out-of-scope assets): Physical attacks",
         policy_text="policy",
         technologies=None,
         assets="[]",
@@ -39,6 +40,8 @@ def test_program_output_exposes_scope_state_separately_from_platform_status() ->
     assert result.status == "active"
     assert result.scope_state == "imported_unverified"
     assert result.scope_source == "hackerone_authenticated_api"
+    assert result.exclusions_text == "user-maintained asset exclusions"
+    assert result.provider_exclusions_text.startswith("HackerOne report/category exclusions")
 
 def test_scope_document_output_exposes_source_and_completeness() -> None:
     doc = SimpleNamespace(
