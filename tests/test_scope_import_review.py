@@ -252,14 +252,6 @@ def test_finalized_policy_is_versioned_but_not_loaded_or_activated():
             assert payload["snapshot_hash"] == values["snapshot_hash"]
             assert payload["rules"] == [
                 {
-                    "asset_id": values["second_asset_id"],
-                    "asset_type": "url",
-                    "description": "This URL is excluded by the human reviewer.",
-                    "is_in_scope": False,
-                    "pattern": "https://app.example.test/portal",
-                    "provider_in_scope": True,
-                },
-                {
                     "asset_id": values["first_asset_id"],
                     "asset_type": "domain",
                     "description": "Provider explicitly marked this domain in scope.",
@@ -267,7 +259,15 @@ def test_finalized_policy_is_versioned_but_not_loaded_or_activated():
                     "pattern": "api.example.test",
                     "provider_in_scope": True,
                 },
-            ] or sorted(payload["rules"], key=lambda item: (item["asset_type"], item["pattern"].casefold(), not item["is_in_scope"]))
+                {
+                    "asset_id": values["second_asset_id"],
+                    "asset_type": "url",
+                    "description": "This URL is excluded by the human reviewer.",
+                    "is_in_scope": False,
+                    "pattern": "https://app.example.test/portal",
+                    "provider_in_scope": True,
+                },
+            ]
 
             program = session.query(Program).filter_by(id=values["program_id"]).one()
             assets = session.query(Asset).filter_by(program_id=program.id).all()
@@ -355,6 +355,40 @@ def test_stale_snapshot_cannot_be_reviewed_after_new_document_arrives():
                 snapshot_hash=values["snapshot_hash"],
                 decision="include",
                 reason="This decision belongs to an obsolete provider snapshot.",
+                reviewer=user,
+            )
+    finally:
+        session.close()
+        engine.dispose()
+
+
+
+def test_incomplete_snapshot_is_visible_but_cannot_be_reviewed(tmp_path):
+    factory, engine = _database()
+    values = _review_fixture(factory, second_asset=False)
+    session = factory()
+    try:
+        document = session.query(ScopeDocument).filter_by(id=values["document_id"]).one()
+        document.is_complete = False
+        document.scope_state = "imported_incomplete"
+        session.commit()
+
+        state = get_scope_review_state(session, values["program_id"], values["document_id"])
+        assert state["is_complete"] is False
+        assert state["reviewable"] is False
+        assert state["finalizable"] is False
+        assert state["authorization_enabled"] is False
+
+        user = session.query(User).filter_by(id=values["user_id"]).one()
+        with pytest.raises(ScopeReviewError, match="incomplete"):
+            record_asset_review(
+                session,
+                program_id=values["program_id"],
+                scope_document_id=values["document_id"],
+                asset_id=values["first_asset_id"],
+                snapshot_hash=values["snapshot_hash"],
+                decision="exclude",
+                reason="This snapshot is incomplete and should not be approved.",
                 reviewer=user,
             )
     finally:
