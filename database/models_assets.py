@@ -17,6 +17,7 @@ from database.db import Base
 ASSET_TYPES = (
     "domain",
     "wildcard",
+    "ip",
     "ip_range",
     "mobile_app",
     "api_endpoint",
