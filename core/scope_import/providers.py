@@ -53,6 +53,7 @@ class ProgramScopeData:
     raw_scope: dict[str, Any]
     complete: bool
     completeness_notes: tuple[str, ...] = ()
+    exclusions_text: str = ""
 
 
 def _as_dict(value: Any) -> dict[str, Any]:
@@ -268,6 +269,27 @@ class HackerOneScopeProvider:
             )
 
         policy_text = str(attrs.get("policy") or "")
+        exclusion_lines: list[str] = []
+        for exclusion in exclusions:
+            exclusion_attrs = _resource_attributes(exclusion)
+            category = str(
+                exclusion_attrs.get("category")
+                or exclusion_attrs.get("name")
+                or exclusion.get("id")
+                or "Uncategorized exclusion"
+            )
+            details = str(
+                exclusion_attrs.get("details")
+                or exclusion_attrs.get("description")
+                or ""
+            )
+            exclusion_lines.append(f"{category}: {details}".rstrip(": "))
+        exclusions_text = (
+            "HackerOne report/category exclusions (not out-of-scope assets):\n"
+            + "\n".join(exclusion_lines)
+            if exclusion_lines
+            else ""
+        )
         raw_scope = {
             "structured_scopes": scope_rows,
             "scope_exclusions": exclusions,
@@ -291,6 +313,7 @@ class HackerOneScopeProvider:
             raw_scope=raw_scope,
             complete=scope_complete,
             completeness_notes=tuple(scope_notes),
+            exclusions_text=exclusions_text,
         )
 
     async def fetch_programs(self, limit: int = 100) -> list[ProgramScopeData]:
