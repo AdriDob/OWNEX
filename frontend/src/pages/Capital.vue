@@ -31,6 +31,7 @@ import {
   Search,
   Settings,
   Shield,
+  ShieldCheck,
   Star,
   Target,
   TrendingDown,
