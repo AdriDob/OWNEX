@@ -177,10 +177,20 @@ def _github_scope_asset(asset: dict[str, Any]) -> dict[str, str] | None:
         return None
 
     subpath = ""
+    source_ref = ""
     if len(parts) == 2:
         pass
-    elif len(parts) >= 4 and parts[2] == "tree" and parts[3] not in {".", ".."}:
-        # A tree URL is scope-limited to the named repository subdirectory.
+    elif len(parts) >= 4 and parts[2] == "tree":
+        # A tree URL is scoped to one explicit branch/tag and optional subtree.
+        # Reject slash-containing refs because GitHub's path form is ambiguous.
+        source_ref = parts[3]
+        if (
+            not source_ref
+            or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]*", source_ref)
+            or ".." in source_ref
+            or source_ref.endswith(".")
+        ):
+            return None
         scope_parts = parts[4:]
         if any(part in {".", ".."} for part in scope_parts):
             return None
@@ -192,6 +202,7 @@ def _github_scope_asset(asset: dict[str, Any]) -> dict[str, str] | None:
         "repo_url": f"https://github.com/{owner}/{name}.git",
         "repo_name": f"{owner}-{name}",
         "scope_subpath": subpath,
+        "source_ref": source_ref,
         "scope_asset_url": raw_url,
         "scope_asset_type": str(asset.get("type") or "unknown"),
     }
@@ -296,11 +307,19 @@ def _git(command: list[str], cwd: Path | None = None) -> str:
     return completed.stdout.strip()
 
 
-def _clone_scoped_repository(repo_url: str, destination: Path) -> str:
+def _clone_scoped_repository(
+    repo_url: str,
+    destination: Path,
+    source_ref: str = "",
+) -> str:
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists():
         shutil.rmtree(destination)
-    _git(["git", "clone", "--depth", "1", "--filter=blob:none", repo_url, str(destination)])
+    command = ["git", "clone", "--depth", "1", "--filter=blob:none"]
+    if source_ref:
+        command.extend(["--branch", source_ref])
+    command.extend([repo_url, str(destination)])
+    _git(command)
     return _git(["git", "rev-parse", "HEAD"], cwd=destination)
 
 
@@ -1338,8 +1357,13 @@ def _run_slither(repo_path: Path, files: list[Path]) -> tuple[list[Any], list[st
     return findings, errors
 
 
-def _safe_job_id(slug: str, repo_name: str, scope_subpath: str) -> str:
-    raw = f"{slug}-{repo_name}-{scope_subpath}".lower()
+def _safe_job_id(
+    slug: str,
+    repo_name: str,
+    scope_subpath: str,
+    source_ref: str = "",
+) -> str:
+    raw = f"{slug}-{repo_name}-{source_ref}-{scope_subpath}".lower()
     safe = re.sub(r"[^a-z0-9_-]+", "-", raw).strip("-")[:90]
     digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:8]
     return f"{safe}-{digest}"
@@ -1363,6 +1387,7 @@ def _save_job(
         "repo_url": repo_asset["repo_url"],
         "scope_asset_url": repo_asset["scope_asset_url"],
         "scope_subpath": repo_asset["scope_subpath"],
+        "source_ref": repo_asset.get("source_ref", ""),
         "status": "queued",
         "created_at": _now(),
         "updated_at": _now(),
@@ -1389,6 +1414,7 @@ def _save_job(
             "scope_asset_url": repo_asset["scope_asset_url"],
             "repo_url": repo_asset["repo_url"],
             "scope_subpath": repo_asset["scope_subpath"],
+            "source_ref": repo_asset.get("source_ref", ""),
             "scope_asset_type": repo_asset["scope_asset_type"],
             "checked_at": _now(),
         },
@@ -1397,7 +1423,11 @@ def _save_job(
     try:
         state["status"] = "cloning"
         checkpoint()
-        commit = _clone_scoped_repository(repo_asset["repo_url"], repo_dir)
+        commit = _clone_scoped_repository(
+            repo_asset["repo_url"],
+            repo_dir,
+            repo_asset.get("source_ref", ""),
+        )
         state["commit"] = commit
         state["cloned_at"] = _now()
         checkpoint()
@@ -1452,6 +1482,7 @@ def _save_job(
         "repo_url": repo_asset["repo_url"],
         "scope_asset_url": repo_asset["scope_asset_url"],
         "scope_subpath": repo_asset["scope_subpath"],
+        "source_ref": repo_asset.get("source_ref", ""),
         "commit": commit,
         "source_file_count": len(source_files),
         "analyzed_at": _now(),
@@ -1806,7 +1837,12 @@ def tick(
             break
         repo_assets = program["repositories"]
         for repo_asset in repo_assets:
-            job_id = _safe_job_id(program["slug"], repo_asset["repo_name"], repo_asset["scope_subpath"])
+            job_id = _safe_job_id(
+                program["slug"],
+                repo_asset["repo_name"],
+                repo_asset["scope_subpath"],
+                repo_asset.get("source_ref", ""),
+            )
             existing = jobs.get(job_id)
             if existing and existing.get("status") in {
                 "needs_local_poc",
@@ -1822,6 +1858,7 @@ def tick(
                 "program": program["slug"],
                 "repo_url": repo_asset["repo_url"],
                 "scope_asset_url": repo_asset["scope_asset_url"],
+                "source_ref": repo_asset.get("source_ref", ""),
                 "status": "queued",
                 "queued_at": _now(),
             }
