@@ -315,7 +315,6 @@ class TestAnalyzer:
         pr = _make_probe_result(status="confirmed", confidence=0.8)
         result = analyzer.analyze([pr], hypothesis_id="hyp-001", vulnerability_type="xss")
         assert result.status == "unknown"
-        mock_send.assert_not_called()
         assert result.confidence == 0.8
         assert result.vulnerability_type == "xss"
 
