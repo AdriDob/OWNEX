@@ -45,14 +45,19 @@ SLITHER_TIMEOUT_SECONDS = 45
 MAX_RESEARCH_SECONDS_PER_REPO = 600
 GIT_TIMEOUT_SECONDS = 180
 MAX_SOURCE_REVIEW_CHUNKS = 12
-MAX_SOURCE_REVIEW_CHUNKS_PER_FILE = 3
+MAX_SOURCE_REVIEW_CHUNKS_PER_FILE = 12
 SOURCE_REVIEW_CHUNK_CHARS = 7000
+SOURCE_REVIEW_CONTEXT_CHARS = 3500
+SOURCE_REVIEW_CONTEXT_DECLARATIONS = 30
 SOURCE_REVIEW_OVERLAP_LINES = 10
 SOURCE_REVIEW_BATCH_SIZE = 2
 SOURCE_REVIEW_RISK_PATTERN = re.compile(
     r"\b(?:withdraw|redeem|claim|transfer|safeTransfer|borrow|repay|liquidat|swap|deposit|"
     r"flashLoan|initialize|upgrade|delegatecall|call|transferFrom|permit|signature|nonce|"
-    r"oracle|price|mint|burn|role|onlyOwner|admin|selfdestruct|assembly|execute|bridge)\w*\b",
+    r"oracle|price|mint|burn|role|onlyOwner|admin|selfdestruct|assembly|execute|bridge|"
+    r"accountinfo|uncheckedaccount|remaining_accounts|invoke_signed|invoke|cpicontext|"
+    r"has_one|seeds|bump|init_if_needed|realloc|close|token_interface|authority|"
+    r"associated_token|signer|accountloader|interfaceaccount|transfer_checked)\\w*\\b",
     flags=re.IGNORECASE,
 )
 EXCLUDED_DIRS = {
@@ -1115,6 +1120,27 @@ def _build_source_review_batches(
 
         relative_path = resolved.relative_to(repo_root).as_posix()
         risk_score = len(SOURCE_REVIEW_RISK_PATTERN.findall(source))
+        declaration_pattern = re.compile(
+            r"\\b(?:contract|interface|library|function|modifier|constructor|receive|fallback|"
+            r"struct|enum|impl|trait|pub\\s+fn|fn|uncheckedaccount|accountinfo)\\b|#\\[(?:derive|account)",
+            flags=re.IGNORECASE,
+        )
+        context_lines: list[tuple[int, str]] = [
+            (index + 1, line)
+            for index, line in enumerate(lines[:35])
+        ]
+        seen_context_lines = {line_number for line_number, _ in context_lines}
+        for index, line in enumerate(lines):
+            line_number = index + 1
+            if line_number in seen_context_lines or not declaration_pattern.search(line):
+                continue
+            context_lines.append((line_number, line))
+            if len(context_lines) >= 35 + SOURCE_REVIEW_CONTEXT_DECLARATIONS:
+                break
+        file_context = "\n".join(
+            f"{line_number}: {line}"
+            for line_number, line in sorted(context_lines)
+        )[:SOURCE_REVIEW_CONTEXT_CHARS]
         cursor = 0
         file_chunks = 0
         while cursor < len(lines) and file_chunks < MAX_SOURCE_REVIEW_CHUNKS_PER_FILE:
@@ -1148,6 +1174,7 @@ def _build_source_review_batches(
                 "line_start": start_line,
                 "line_end": end_line,
                 "source": excerpt,
+                "file_context": file_context,
                 "source_sha256": excerpt_hash,
                 "risk_score": chunk_risk,
                 "chunk_index": file_chunks,
@@ -1259,6 +1286,7 @@ def _build_ai_source_review_prompt(
                 "line_start": item["line_start"],
                 "line_end": item["line_end"],
                 "source_sha256": item["source_sha256"],
+                "file_context": item["file_context"],
                 "source": item["source"],
             }
             for item in chunks
