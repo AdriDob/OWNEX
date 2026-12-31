@@ -399,7 +399,6 @@ class ScopeEnforcer:
                 or target_attrs.get("ip_address")
                 or target_attrs.get("url")
                 or target_attrs.get("target")
-                or target_attrs.get("name")
                 or ""
             )
             if not isinstance(value, str) or not value.strip():
