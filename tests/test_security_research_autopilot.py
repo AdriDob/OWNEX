@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -237,6 +238,12 @@ def test_research_job_persists_snapshot_analysis_and_handoff_without_promoting_h
     assert findings[0]["poc_verified"] is False
     assert (job_dir / "FINDINGS.md").is_file()
     assert (job_dir / "SUBMISSION_NOTES.md").is_file()
+    source_manifest = json.loads((job_dir / "artifacts" / "source_manifest.json").read_text(encoding="utf-8"))
+    source_file = job_dir / "repository" / "contracts" / "Vault.sol"
+    assert source_manifest["files"][0]["sha256"] == hashlib.sha256(source_file.read_bytes()).hexdigest()
+    checksums = (job_dir / "artifacts" / "SHA256SUMS").read_text(encoding="utf-8")
+    assert "FINDINGS.md" in checksums
+    assert "source_manifest.json" in checksums
     report = (job_dir / "FINDINGS.md").read_text(encoding="utf-8")
     assert "NOT_READY_FOR_MANUAL_SUBMISSION" in report
     assert "hypotheses, not confirmed vulnerabilities" in report
