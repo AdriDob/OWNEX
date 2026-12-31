@@ -15,9 +15,9 @@ from core.validation.bridge import ValidationBridge
 from core.validation.models import AttackCandidate, ProbeResult, ValidationResult, VulnType
 from cores.execution.differential_engine import DifferentialEngine
 from cores.scope_enforcement import AssetType, ScopeEnforcer, ScopeViolationError
-from cores.validation.verdict_handler import VerdictHandler
 from cores.validation.bridge import ValidationBridge as LegacyValidationBridge
 from cores.validation.promoter import ValidationPromoter as LegacyValidationPromoter
+from cores.validation.verdict_handler import VerdictHandler
 
 
 def test_verdict_handler_downgrades_confirmed_without_attestations(monkeypatch) -> None:
