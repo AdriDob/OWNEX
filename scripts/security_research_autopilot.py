@@ -16,6 +16,7 @@ Artifacts and resumable state are stored under ~/.ownex/security_research.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hashlib
 import json
 import logging
@@ -780,6 +781,13 @@ def tick(
     state["jobs"] = jobs
     state["updated_at"] = _now()
     _save_json(state_path, state)
+    return stats
+
+
+async def run_scheduled_research_cycle() -> dict[str, Any]:
+    """Scheduler entry point; keep blocking discovery and analysis off the event loop."""
+    stats = await asyncio.to_thread(tick, max_programs=1)
+    logger.info("Autonomous security research cycle completed: %s", stats)
     return stats
 
 
