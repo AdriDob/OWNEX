@@ -516,7 +516,11 @@ def _parse_ai_triage_output(content: str, allowed_ids: list[str]) -> dict[str, A
     }
 
 
-def _persist_poc_drafts(artifacts_dir: Path, ai_triage: dict[str, Any]) -> list[Path]:
+def _persist_poc_drafts(
+    artifacts_dir: Path,
+    ai_triage: dict[str, Any],
+    foundry_available: bool,
+) -> list[Path]:
     """Persist generated Foundry test drafts as inert evidence; never execute here."""
     saved: list[Path] = []
     forbidden_patterns = (
@@ -530,6 +534,9 @@ def _persist_poc_drafts(artifacts_dir: Path, ai_triage: dict[str, Any]) -> list[
         if not isinstance(item, dict):
             continue
         draft = item.get("poc_test_draft")
+        if not foundry_available:
+            item["poc_draft_status"] = "skipped_non_foundry_project"
+            continue
         if not isinstance(draft, str) or not draft.strip():
             item["poc_draft_status"] = "not_generated"
             continue
@@ -687,6 +694,10 @@ def _render_findings_markdown(
                     f"- Potential impact: {triage_item['potential_impact']}",
                 ]
             )
+            if triage_item.get("poc_draft_path"):
+                lines.append(f"- Local PoC draft: {triage_item['poc_draft_path']} (saved, not executed, unverified)")
+            elif triage_item.get("poc_draft_status"):
+                lines.append(f"- Local PoC draft status: {triage_item['poc_draft_status']}")
             for label, key in (
                 ("Attacker preconditions", "attacker_preconditions"),
                 ("False-positive checks", "false_positive_checks"),
@@ -912,6 +923,9 @@ def _save_job(
     state["status"] = "ai_triage"
     checkpoint()
     ai_triage = _run_ai_triage(repo_dir, program, repo_asset, findings)
+    scope_root = (repo_dir / repo_asset["scope_subpath"]).resolve() if repo_asset["scope_subpath"] else repo_dir
+    foundry_available = (scope_root / "foundry.toml").is_file()
+    poc_draft_paths = _persist_poc_drafts(artifacts_dir, ai_triage, foundry_available)
     _save_json(artifacts_dir / "ai_triage.json", ai_triage)
     state["ai_triage_status"] = ai_triage.get("status", "unknown")
     state["ai_triage_candidate_count"] = len(ai_triage.get("triage", []))
@@ -934,6 +948,7 @@ def _save_job(
         artifacts_dir / "repository.json",
         artifacts_dir / "source_manifest.json",
         artifacts_dir / "ai_triage.json",
+        *poc_draft_paths,
         job_dir / "FINDINGS.md",
         job_dir / "SUBMISSION_NOTES.md",
     ]
