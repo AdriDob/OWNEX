@@ -812,8 +812,13 @@ class TestBugBountyDweAdapter:
             opps = asyncio.run(adapter.fetch_opportunities())
 
         assert len(opps) == len(sample) * len(_BOUNTY_DATA_URLS)
-        top = max(opps, key=lambda o: o.payment)
-        assert top.payment == 3000000.0
+        top = max(opps, key=lambda o: o.metadata.get("maximum_reward_usd") or 0)
+        assert top.payment == 0.0
+        assert top.metadata["maximum_reward_usd"] == 3000000.0
+        assert top.metadata["max_bounty_is_ceiling"] is True
+        assert top.metadata["source_kind"] == "bounty_program"
+        assert top.payment_proven is False
+        assert "ceiling" in top.description.lower()
         assert top.category.value == "bug_bounty"
         assert top.employment_type.value == "bounty"
         assert top.portfolio_required is False
