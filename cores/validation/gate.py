@@ -105,6 +105,21 @@ class ReportGate:
     # ── Context-aware admission ─────────────────────
 
     @staticmethod
+    def has_empirical_evidence_records(records: list[dict[str, Any]] | None) -> bool:
+        """Require three distinct stored request/response attempts for report rendering."""
+        if not records or len(records) < 3:
+            return False
+        attempts: set[str] = set()
+        for record in records:
+            status = record.get("response_status")
+            diff = record.get("body_diff_ratio")
+            attempt = record.get("attempt", record.get("attempt_label"))
+            if status in (None, 0, "0", "", "?") or diff in (None, "") or not attempt:
+                return False
+            attempts.add(str(attempt))
+        return len(attempts) >= 3
+
+    @staticmethod
     def _missing_evidence_requirements(verdict: Verdict) -> list[str]:
         missing: list[str] = []
         if verdict.evidence_source != "probe_observed" or verdict.empirical_evidence_count < 1:
