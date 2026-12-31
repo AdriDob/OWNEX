@@ -82,6 +82,18 @@ def test_rejects_high_confidence_verdict_without_empirical_authorized_evidence()
     assert "three independent confirmed reproductions" in reason
 
 
+def test_empirical_record_gate_requires_three_distinct_attempts() -> None:
+    records = [
+        {"attempt": "attempt_1", "response_status": 200, "body_diff_ratio": "0.2"},
+        {"attempt": "attempt_2", "response_status": 200, "body_diff_ratio": "0.2"},
+        {"attempt": "attempt_3", "response_status": 200, "body_diff_ratio": "0.2"},
+    ]
+    assert ReportGate.has_empirical_evidence_records(records)
+    assert not ReportGate.has_empirical_evidence_records(records[:2])
+    duplicate_attempts = [*records[:2], {**records[2], "attempt": "attempt_2"}]
+    assert not ReportGate.has_empirical_evidence_records(duplicate_attempts)
+
+
 def test_rejects_rejected_status() -> None:
     gate = ReportGate()
     verdict = _make_verdict("rejected", 0.90, "xss")
