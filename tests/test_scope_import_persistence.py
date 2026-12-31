@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from urllib.parse import urlparse
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -195,7 +194,6 @@ def test_repeated_identical_import_is_idempotent_and_changed_scope_is_snapshotte
 def test_incomplete_provider_snapshot_is_retained_but_not_usable(tmp_path, monkeypatch) -> None:
     from datetime import UTC, datetime
     from core.scope_import.providers import ProgramScopeData
-    from types import SimpleNamespace
 
     factory, engine = _session_factory(tmp_path)
     incomplete = ProgramScopeData(
