@@ -156,12 +156,11 @@ def _mark_public_discovery_asset(existing: Asset, source: str) -> None:
     # not rewrite provider provenance or a later, explicit authorization state.
     if existing.scope_document_id is not None:
         return
-    if existing.authorization_state not in {"authorized", "human_approved"}:
-        existing.is_active = False
-        existing.is_in_scope = False
-        existing.provider_in_scope = None
-        existing.authorization_state = "discovery_only"
-        existing.source = source or "discovery"
+    existing.is_active = False
+    existing.is_in_scope = False
+    existing.provider_in_scope = None
+    existing.authorization_state = "discovery_only"
+    existing.source = source or "discovery"
 
 
 def _import_assets(
