@@ -347,6 +347,8 @@ class BugcrowdScopeProvider:
 
         assets: list[ScopeAssetData] = []
         complete = bool(brief and group_refs)
+        raw_groups: list[dict[str, Any]] = []
+        raw_targets: list[dict[str, Any]] = []
         for group_ref in group_refs:
             group_ref = _as_dict(group_ref)
             group_id = str(group_ref.get("id") or "")
@@ -354,6 +356,7 @@ class BugcrowdScopeProvider:
             if not group:
                 complete = False
                 continue
+            raw_groups.append(group)
             group_attrs = _resource_attributes(group)
             group_in_scope = _bool_or_none(group_attrs.get("in_scope"))
             if group_in_scope is None:
@@ -375,6 +378,7 @@ class BugcrowdScopeProvider:
                     target_rows.append((target, _as_dict(target_ref)))
             for target, target_ref in target_rows:
                 target_id = str(target.get("id") or target_ref.get("id") or "")
+                raw_targets.append(target)
                 target_attrs = _resource_attributes(target)
                 value = str(
                     target_attrs.get("uri")
@@ -421,7 +425,7 @@ class BugcrowdScopeProvider:
             policy_text=policy_text,
             assets=assets,
             raw_program=row,
-            raw_scope={"brief": brief, "groups": [resource_index.get(("target_group", str(_as_dict(x).get("id") or "")), {}) for x in group_refs]},
+            raw_scope={"brief": brief, "groups": raw_groups, "targets": raw_targets},
             complete=complete,
             completeness_notes=() if complete else ("Some target groups or explicit in-scope flags were unavailable.",),
         )
