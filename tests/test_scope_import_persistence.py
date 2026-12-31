@@ -192,27 +192,43 @@ def test_repeated_identical_import_is_idempotent_and_changed_scope_is_snapshotte
         engine.dispose()
 
 
-def test_incomplete_provider_snapshot_is_retained_but_not_usable(tmp_path) -> None:
-    factory, engine = _session_factory(tmp_path)
-    # The Intigriti researcher endpoint responded, but did not expose a
-    # recognized scope document. The raw response is still useful for review.
-    class FakeIntigritiClient:
-        async def get(self, url, *, params=None, headers=None, auth=None):
-            path = urlparse(url).path
-            if path.endswith("/programs"):
-                return FakeResponse({"data": [{"id": "it-program-1", "name": "Program"}]})
-            return FakeResponse({
-                "data": {
-                    "id": "it-program-1",
-                    "attributes": {"name": "Program", "scope": {"targets": []}},
-                }
-            })
+def test_incomplete_provider_snapshot_is_retained_but_not_usable(tmp_path, monkeypatch) -> None:
+    from datetime import UTC, datetime
+    from core.scope_import.providers import ProgramScopeData
+    from types import SimpleNamespace
 
+    factory, engine = _session_factory(tmp_path)
+    incomplete = ProgramScopeData(
+        platform="bugcrowd",
+        platform_program_id="bc-incomplete",
+        name="Incomplete Program",
+        handle="incomplete",
+        program_url="https://bugcrowd.com/incomplete",
+        description="",
+        platform_status="open",
+        private=False,
+        source_version="test-incomplete",
+        source_updated_at=datetime.now(UTC),
+        policy_text="",
+        assets=[],
+        raw_program={"id": "bc-incomplete"},
+        raw_scope={"partial": True},
+        complete=False,
+        completeness_notes=("targets were not fully returned",),
+    )
+
+    class FakeProvider:
+        async def fetch_programs(self, limit: int):
+            return [incomplete]
+
+    monkeypatch.setattr(
+        "core.scope_import.service.make_scope_provider",
+        lambda platform, credentials, client=None: FakeProvider(),
+    )
     try:
         result = asyncio.run(sync_scope_provider(
-            "intigriti",
-            credentials={"api_token": "researcher-token"},
-            client=FakeIntigritiClient(),
+            "bugcrowd",
+            credentials={"api_username": "researcher", "api_token": "token"},
             session_factory=factory,
         ))
         assert result["incomplete"] == 1
@@ -220,7 +236,7 @@ def test_incomplete_provider_snapshot_is_retained_but_not_usable(tmp_path) -> No
 
         session = factory()
         try:
-            program = session.query(Program).filter_by(platform="intigriti").one()
+            program = session.query(Program).filter_by(platform_program_id="bc-incomplete").one()
             snapshot = session.query(ScopeDocument).filter_by(program_id=program.id).one()
             assert program.scope_state == "imported_incomplete"
             assert snapshot.scope_state == "imported_incomplete"
@@ -230,6 +246,22 @@ def test_incomplete_provider_snapshot_is_retained_but_not_usable(tmp_path) -> No
             session.close()
     finally:
         engine.dispose()
+
+
+def test_intigriti_import_refuses_undocumented_researcher_credentials_before_db() -> None:
+    def forbidden_session_factory():
+        raise AssertionError("database must not be opened for unsupported Intigriti researcher API")
+
+    try:
+        asyncio.run(sync_scope_provider(
+            "intigriti",
+            credentials={"api_token": "not-an-official-researcher-credential"},
+            session_factory=forbidden_session_factory,
+        ))
+    except Exception as exc:
+        assert "Company Admin credentials" in str(exc)
+    else:
+        raise AssertionError("expected unsupported Intigriti scope-import error")
 
 
 def test_missing_credentials_fail_before_opening_database() -> None:
