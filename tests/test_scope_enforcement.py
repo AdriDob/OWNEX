@@ -455,3 +455,37 @@ def test_invalid_domain_values_never_match_each_other_as_none() -> None:
     )
     assert policy.is_asset_in_scope(AssetType.DOMAIN, "https://also bad") == ScopeDecision.UNKNOWN
     assert policy.is_asset_in_scope(AssetType.DOMAIN, "example.com") == ScopeDecision.UNKNOWN
+
+
+
+def test_bugcrowd_parser_conflicting_target_and_group_flags_creates_no_rule() -> None:
+    snapshot = {
+        "provider": "bugcrowd",
+        "program": {
+            "id": "program-uuid",
+            "attributes": {"code": "acme", "name": "Acme"},
+        },
+        "scope": {
+            "published_briefs": [{
+                "id": "brief-1",
+                "attributes": {
+                    "redacted": False,
+                    "scope": {
+                        "target_groups": [{
+                            "id": "group-1",
+                            "in_scope": True,
+                            "targets": [{
+                                "id": "target-1",
+                                "category": "website",
+                                "url_location": "https://api.acme.example",
+                                "in_scope": False,
+                            }],
+                        }]
+                    },
+                },
+            }]
+        },
+    }
+    policy = ScopeEnforcer.parse_from_platform("bugcrowd", snapshot)
+    assert policy.rules == []
+    assert policy.is_endpoint_in_scope("https://api.acme.example/") == ScopeDecision.UNKNOWN
