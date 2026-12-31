@@ -81,8 +81,10 @@ class OpportunityCredentials(BaseSettings):
     bugcrowd_api_token: str = Field(default="", alias="BUGCROWD_API_TOKEN")
     bugcrowd_api_url: str = Field(default="https://api.bugcrowd.com", alias="BUGCROWD_API_URL")
 
+    # INTIGRITI_API_KEY is retained for legacy platform integrations.
+    # Researcher program-scope import is not enabled: the documented API
+    # currently requires Company Admin credentials and is a separate contract.
     intigriti_api_key: str = Field(default="", alias="INTIGRITI_API_KEY")
-    intigriti_api_token: str = Field(default="", alias="INTIGRITI_API_TOKEN")
     intigriti_api_url: str = Field(default="https://api.intigriti.com", alias="INTIGRITI_API_URL")
 
     synack_api_key: str = Field(default="", alias="SYNACK_API_KEY")
@@ -195,7 +197,7 @@ def validate_credentials(platform: str) -> tuple[bool, list[str]]:
         "opyre_micro": ["api_key"],
         "hackerone": ["api_username", "api_token"],
         "bugcrowd": ["api_username", "api_token"],
-        "intigriti": ["api_token"],
+        "intigriti": ["api_key"],
         "synack": ["api_key"],
         "yeswehack": ["api_key"],
         "immunefi": ["api_key"],
