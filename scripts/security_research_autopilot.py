@@ -25,6 +25,7 @@ import re
 import shutil
 import subprocess
 import time
+import tomllib
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
@@ -557,6 +558,199 @@ def _persist_poc_drafts(
         item["poc_draft_sha256"] = _sha256_file(path)
         saved.append(path)
     return saved
+
+
+FOUNDRY_SANDBOX_IMAGE = "ghcr.io/foundry-rs/foundry@sha256:2c8acddef953726cb5aea21d4213e9238db06fd0c3c2536b7a8c2ff161244990"
+
+
+def _foundry_test_directory(scope_root: Path) -> tuple[Path | None, str | None]:
+    config_path = scope_root / "foundry.toml"
+    if not config_path.is_file():
+        return None, "foundry.toml is not present in the declared scope directory."
+    try:
+        config_data = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        return None, f"foundry.toml could not be parsed: {exc}"
+    default_profile = config_data.get("profile", {}).get("default", {})
+    profile = default_profile if isinstance(default_profile, dict) else {}
+    if bool(profile.get("ffi", config_data.get("ffi", False))):
+        return None, "Foundry FFI is enabled; external command execution is not permitted."
+    test_dir = str(profile.get("test", config_data.get("test", "test")))
+    relative = Path(test_dir)
+    if relative.is_absolute() or ".." in relative.parts:
+        return None, "Foundry test directory escapes the declared scope."
+    resolved = (scope_root / relative).resolve()
+    if resolved != scope_root and scope_root not in resolved.parents:
+        return None, "Foundry test directory escapes the declared scope."
+    return resolved, None
+
+
+def _is_safe_poc_draft(draft: str) -> bool:
+    forbidden_patterns = (
+        r"\bvm\.(?:ffi|rpc|createFork|createSelectFork|startBroadcast|broadcast|transact)\b",
+        r"\b(?:createFork|createSelectFork|startBroadcast)\s*\(",
+        r"https?://",
+        r"\b(?:curl|wget|cast\s+send)\b",
+        r"0x[a-fA-F0-9]{40}",
+    )
+    return (
+        len(draft) <= 20000
+        and "pragma solidity" in draft
+        and re.search(r"\bfunction\s+test\w*\s*\(", draft) is not None
+        and re.search(r"\b(?:assert|assertEq|assertTrue|assertFalse|require)\s*\(", draft) is not None
+        and not any(re.search(pattern, draft, flags=re.IGNORECASE) for pattern in forbidden_patterns)
+    )
+
+
+async def _execute_foundry_test(
+    project_root: Path,
+    test_relative_path: str,
+    timeout: int = 240,
+) -> dict[str, Any]:
+    from core.security.sandbox import Sandbox, SandboxConfig
+
+    config = SandboxConfig()
+    config.DOCKER_IMAGE = FOUNDRY_SANDBOX_IMAGE
+    config.MEMORY_LIMIT_MB = 1536
+    config.TIME_LIMIT_S = timeout
+    config.TMPFS_SIZE_MB = 512
+    config.ENABLE_NETWORK = False
+    config.DROP_CAPABILITIES = ("ALL",)
+    config.READ_ONLY_ROOTFILESYSTEM = True
+    sandbox = Sandbox(config)
+    result = await sandbox.execute(
+        project_root,
+        [
+            "env",
+            "HOME=/tmp",
+            "XDG_CACHE_HOME=/tmp/.cache",
+            "forge",
+            "test",
+            "--offline",
+            "--match-path",
+            test_relative_path,
+            "-vvv",
+        ],
+        timeout=timeout,
+        writable=True,
+        network=False,
+    )
+    combined_output = "\n".join(part for part in [result.output, result.error] if part)
+    suite_passed = re.search(
+        r"Suite result:\s*ok\.\s*[1-9]\d*\s+passed;\s*0\s+failed",
+        combined_output,
+        flags=re.IGNORECASE,
+    ) is not None
+    test_passed = result.success and suite_passed and re.search(
+        r"\[PASS\]\s+test\w*",
+        combined_output,
+        flags=re.IGNORECASE,
+    ) is not None
+    return {
+        "success": test_passed,
+        "process_success": result.success,
+        "exit_code": result.exit_code,
+        "execution_time_seconds": result.execution_time,
+        "output": combined_output[-30000:],
+        "suite_passed": suite_passed,
+        "test_passed": test_passed,
+        "sandbox": {
+            "image": FOUNDRY_SANDBOX_IMAGE,
+            "network": "none",
+            "workspace": "read_write_disposable_clone_only",
+            "root_filesystem": "read_only",
+            "capabilities": "dropped_all",
+            "docker_socket": "not_mounted",
+            "host_fallback": False,
+        },
+    }
+
+
+def _run_foundry_poc_tests(
+    repo_path: Path,
+    repo_asset: dict[str, str],
+    artifacts_dir: Path,
+    ai_triage: dict[str, Any],
+) -> dict[str, Any]:
+    """Execute only screened generated Foundry tests in a no-network Docker sandbox."""
+    items = ai_triage.get("triage", [])
+    drafts = [item for item in items if isinstance(item, dict) and item.get("poc_draft_path")]
+    if not drafts:
+        return {"status": "skipped_no_safe_drafts", "tests": []}
+
+    scope_root = (repo_path / repo_asset["scope_subpath"]).resolve() if repo_asset["scope_subpath"] else repo_path.resolve()
+    test_dir, config_error = _foundry_test_directory(scope_root)
+    if config_error or test_dir is None:
+        for item in drafts:
+            item["poc_execution_status"] = "blocked_foundry_config"
+        return {"status": "blocked_foundry_config", "error": config_error, "tests": []}
+
+    try:
+        test_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        for item in drafts:
+            item["poc_execution_status"] = "blocked_test_directory"
+        return {"status": "blocked_test_directory", "error": f"{type(exc).__name__}: {exc}", "tests": []}
+
+    results: list[dict[str, Any]] = []
+    for item in drafts:
+        draft_relative = item.get("poc_draft_path")
+        if not isinstance(draft_relative, str):
+            continue
+        draft_path = (artifacts_dir / draft_relative).resolve()
+        if artifacts_dir.resolve() not in draft_path.parents or not draft_path.is_file():
+            item["poc_execution_status"] = "blocked_missing_draft"
+            continue
+        draft = draft_path.read_text(encoding="utf-8", errors="replace")
+        draft_hash = _sha256_file(draft_path)
+        if draft_hash != item.get("poc_draft_sha256") or not _is_safe_poc_draft(draft):
+            item["poc_execution_status"] = "blocked_draft_integrity_or_safety"
+            continue
+        finding_id = re.sub(r"[^a-f0-9]", "", str(item.get("finding_id") or "").lower())[:32]
+        if len(finding_id) < 8:
+            item["poc_execution_status"] = "blocked_invalid_finding_id"
+            continue
+
+        generated_dir = test_dir / "ownex_generated"
+        generated_dir.mkdir(parents=True, exist_ok=True)
+        test_file = generated_dir / f"OwnexCandidate_{finding_id}.t.sol"
+        if test_file.exists() and test_file.read_text(encoding="utf-8", errors="replace") != draft:
+            item["poc_execution_status"] = "blocked_existing_file_conflict"
+            continue
+        _atomic_write_text(test_file, draft.rstrip() + "\n")
+        relative_test = test_file.relative_to(scope_root).as_posix()
+        try:
+            result = asyncio.run(_execute_foundry_test(scope_root, relative_test))
+        except Exception as exc:
+            result = {
+                "success": False,
+                "process_success": False,
+                "exit_code": -1,
+                "output": f"{type(exc).__name__}: {exc}",
+                "sandbox": {"host_fallback": False, "network": "none"},
+            }
+        item["poc_execution_status"] = "passed_unverified" if result.get("success") else (
+            "sandbox_unavailable" if "fail-closed" in str(result.get("output", "")).lower() else "execution_failed"
+        )
+        item["poc_test_path"] = str(test_file.relative_to(repo_path).as_posix())
+        item["poc_test_sha256"] = _sha256_file(test_file)
+        results.append({
+            "finding_id": item["finding_id"],
+            "test_path": item["poc_test_path"],
+            "test_sha256": item["poc_test_sha256"],
+            "draft_sha256": draft_hash,
+            **result,
+        })
+
+    if not results:
+        status = "no_test_executed"
+    elif any(result.get("success") for result in results):
+        status = "poc_tests_passed_unverified"
+    elif any(item.get("poc_execution_status") == "sandbox_unavailable" for item in drafts):
+        status = "sandbox_unavailable"
+    else:
+        status = "execution_failed"
+    return {"status": status, "tests": results, "completed_at": _now()}
 
 
 async def _request_opencode_triage(prompt: str) -> dict[str, Any]:
