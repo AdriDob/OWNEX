@@ -181,7 +181,7 @@ class HackerOneScopeProvider:
                 attrs = _resource_attributes(raw)
                 handle = str(attrs.get("handle") or "").strip()
                 if not handle:
-                    continue
+                    raise ScopeProviderError("HackerOne program listing row is missing its handle")
                 programs.append(await self._fetch_program(client, raw, handle))
             if len(rows) < self.page_size:
                 break
@@ -234,7 +234,7 @@ class HackerOneScopeProvider:
         exclusions = await self._fetch_paginated(client, f"{path}/scope_exclusions")
 
         assets: list[ScopeAssetData] = []
-        scope_complete = True
+        scope_complete = bool(scope_rows)
         latest_update = _parse_datetime(attrs.get("updated_at"))
         for row in scope_rows:
             item_attrs = _resource_attributes(row)
@@ -407,6 +407,8 @@ class BugcrowdScopeProvider:
                 # metadata to prove that all targets were included.
                 complete = False
             embedded_targets = _as_list(group_attrs.get("targets"))
+            if not target_refs and not embedded_targets:
+                complete = False
             if not target_refs and embedded_targets:
                 target_rows = [(_as_dict(item), _as_dict(item)) for item in embedded_targets]
             else:
