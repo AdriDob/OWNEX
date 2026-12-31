@@ -75,10 +75,10 @@ class ProgramScopePolicy:
     def is_asset_in_scope(self, asset_type: AssetType, value: str) -> ScopeDecision:
         """Resolve an asset using exact host/IP/CIDR semantics; exclusions win."""
         for rule in self.rules:
-            if not rule.is_in_scope and self._matches(rule, value):
+            if rule.asset_type == asset_type and not rule.is_in_scope and self._matches(rule, value):
                 return ScopeDecision.OUT_OF_SCOPE
         for rule in self.rules:
-            if rule.is_in_scope and self._matches(rule, value):
+            if rule.asset_type == asset_type and rule.is_in_scope and self._matches(rule, value):
                 return ScopeDecision.IN_SCOPE
         return ScopeDecision.UNKNOWN
 
