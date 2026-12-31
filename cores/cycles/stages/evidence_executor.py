@@ -58,7 +58,10 @@ class EvidenceExecutor(BaseStageExecutor):
                 else:
                     gap_count += 1
 
-            summary = f"Collected evidence for {len(bundles)} findings: {ready_count} ready for report, {gap_count} with gaps"
+            summary = (
+                f"Prepared {len(bundles)} evidence artifacts: {ready_count} empirically verified and "
+                f"report-ready, {gap_count} hypothesis-only or incomplete"
+            )
 
             details: dict[str, Any] = {
                 "bundles": bundles,
@@ -169,18 +172,14 @@ class EvidenceExecutor(BaseStageExecutor):
             "Compare response with a baseline authenticated request",
         ]
 
-        # Assess report readiness
-        gaps = []
-        if not poc_curl:
-            gaps.append("PoC in at least one format (curl/Python/JS)")
-        if not adjusted_score:
-            gaps.append("CVSS score")
-        if not cwe_id:
-            gaps.append("CWE identifier")
-        if len(repro_steps) < 3:
-            gaps.append("Reproduction steps with exact requests")
-
-        is_ready = len(gaps) <= 2
+        # This fallback has no request/response observations or trusted attestations.
+        gaps = [
+            "No empirical request/response evidence supplied",
+            "Program scope not independently verified",
+            "Authorization for testing not independently verified",
+            "Three independent reproductions not completed",
+        ]
+        is_ready = False
 
         return {
             "hypothesis_id": finding.get("hypothesis_id", "unknown"),
@@ -215,14 +214,14 @@ class EvidenceExecutor(BaseStageExecutor):
                     "Ensure you have an active session/token for the target",
                     "The target must be in-scope for the program",
                 ],
-                "expected_result": "403 Forbidden or empty response for unauthenticated access",
-                "actual_result": "200 OK with sensitive data returned",
-                "business_impact": "Unauthorized access to sensitive user data",
+                "expected_result": "Expected security-control behavior (hypothesis; not empirically established)",
+                "actual_result": "Not tested: hypothesis-only artifact; no request/response evidence was supplied",
+                "business_impact": "Potential impact only; unauthorized access to sensitive user data was not observed",
                 "risk_factors": ["PII exposure", "Data breach potential", "Compliance violation"],
             },
             "system_reasoning": {
-                "what_was_tested": [f"Tested {method} {endpoint} with modified parameters"],
-                "what_was_ruled_out": [{"finding": "Network-level restrictions", "reason": "Direct access worked"}],
+                "what_was_tested": ["No network requests were sent; this artifact contains a hypothesis only"],
+                "what_was_ruled_out": [],
                 "contradictions_considered": [],
                 "alternative_explanations": [],
                 "confidence_level": "high" if confidence >= 0.7 else "medium",
@@ -232,6 +231,11 @@ class EvidenceExecutor(BaseStageExecutor):
             "readiness": {
                 "is_report_ready": is_ready,
                 "gaps": gaps,
+                "evidence_source": "hypothesis_only",
+                "empirical_evidence_count": 0,
+                "independent_reproduction_count": 0,
+                "scope_verified": False,
+                "authorization_verified": False,
             },
             "nuclei_template": "",
             "nuclei_template_id": "",
@@ -273,7 +277,11 @@ class EvidenceExecutor(BaseStageExecutor):
                             method=bundle.get("method", "GET"),
                             data=json.dumps(bundle),
                             cvss_score=bundle.get("scoring", {}).get("cvss_score", 0.0),
-                            status="collected",
+                            status=(
+                                "collected"
+                                if bundle.get("readiness", {}).get("evidence_source") == "probe_observed"
+                                else "hypothesis_only"
+                            ),
                         )
                         session.add(ev)
                     except ImportError:
