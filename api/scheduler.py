@@ -26,9 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
-from core.target_intelligence import TargetPrioritizer
 from cores.agents.types import EventType  # AÑADIR PipelineState
-from cores.env.config import get_config
 from cores.events.event_bus import get_event_bus  # AÑADIR
 from cores.intelligence.reward_learning import RewardLearner
 from cores.targets.models import TargetIntel
