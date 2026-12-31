@@ -1,64 +1,46 @@
-# OpenCode — Free Tier Provider
+# OpenCode via local OmniRoute
 
-## Estado: OK (via OmniRoute proxy)
+## Estado
 
-OpenCode provee modelos gratuitos (deepseek, qwen, nemotron, etc.)
-accesibles via API HTTP o CLI.
+OWNEX utiliza la instancia local de OmniRoute como gateway OpenAI-compatible para acceder a modelos de OpenCode configurados en la máquina. El runner de investigación no debe depender de la API pública de OpenCode ni asumir que un modelo gratuito está disponible desde clientes HTTP externos.
 
-## Conexión
+## Configuración local
 
-| Item | Valor |
-|------|-------|
-| API URL | `http://localhost:20128/v1` (via OmniRoute) |
-| API Key | `omniroute` |
-| CLI | `opencode` (snap) v1.18.8 |
-| CLI Config | `~/.config/opencode/config.json` |
-
-## Modelos gratuitos disponibles
-
-| ID | Descripción |
-|----|-------------|
-| `oc/deepseek-v4-flash-free` | DeepSeek V4 Flash |
-| `oc/qwen3.6-plus-free` | Qwen 3.6 Plus |
-| `oc/minimax-m3-free` | MiniMax M3 |
-| `oc/nemotron-3-ultra-free` | NVIDIA Nemotron 3 Ultra |
-
-## Uso con CLI
-
-```bash
-opencode run --model oc/deepseek-v4-flash-free -p "tu pregunta"
-```
-
-## Uso con API (via OmniRoute)
-
-```bash
-curl -X POST http://localhost:20128/v1/chat/completions \
-  -H "Authorization: Bearer omniroute" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"oc/deepseek-v4-flash-free","messages":[{"role":"user","content":"Hola"}],"stream":false}'
-```
-
-## Variables necesarias
-
-| Variable | Valor |
-|----------|-------|
-| `OPENCODE_API_KEY` | `omniroute` |
+| Variable | Valor predeterminado / uso |
+|----------|----------------------------|
 | `OPENCODE_BASE_URL` | `http://localhost:20128/v1` |
-| `OPENCODE_MODEL` | `oc/nemotron-3.5-lightning-free` (or another model published by the configured gateway) |
-| `OWNEX_SECURITY_RESEARCH_MODEL` | Optional override used only by the autonomous security triage runner |
+| `OPENCODE_API_KEY` | Opcional, según la autenticación configurada en OmniRoute |
+| `OPENCODE_MODEL` | `oc/nemotron-3.5-lightning-free` |
+| `OWNEX_SECURITY_RESEARCH_MODEL` | Override opcional usado solo por el motor de investigación |
 
-For autonomous security research, model selection order is:
+Ejemplo de configuración en el entorno local (no guardar credenciales en Git):
+
+```bash
+export OPENCODE_BASE_URL="http://localhost:20128/v1"
+export OPENCODE_API_KEY="omniroute"
+export OPENCODE_MODEL="oc/nemotron-3.5-lightning-free"
+```
+
+El gateway debe estar levantado localmente y publicar el modelo elegido. OWNEX no inicia OmniRoute ni otro servicio adicional.
+
+## Verificación
+
+Antes de usar el proveedor, OWNEX comprueba la disponibilidad del gateway mediante `/models` y después usa `/chat/completions`. Si no está disponible, el ciclo queda registrado como incompleto y se reintenta en una ejecución posterior. No se convierte una revisión fallida en una auditoría limpia.
+
+La selección del modelo de investigación es:
+
 1. `OWNEX_SECURITY_RESEARCH_MODEL`
 2. `OPENCODE_MODEL`
-3. `deepseek-v4-flash-free` as the generic fallback
+3. `oc/nemotron-3.5-lightning-free`
 
-The runner sends no tools to the model and rejects any returned candidate ID
-that was not part of the static-analysis batch. Model output is always
-unverified and never promotes a finding to confirmed status.
+## API pública de OpenCode
 
-## Notas
+La API actual de OpenCode Console usa endpoints bajo `https://opencode.ai/inference/openai/v1` y requiere una API key para clientes externos. Los modelos de chat del nivel gratuito solo están disponibles dentro de OpenCode; no debe configurarse esa API como un endpoint HTTP gratuito de OWNEX. Para el uso local gratuito, utilizar el gateway OmniRoute documentado arriba.
 
-- OpenCode free API directa (`api.opencode.ai`) no siempre responde correctamente
-- Se recomienda acceder via OmniRoute proxy para mejor confiabilidad
-- Es el proveedor **terciario** (free tier), para tareas simples
-- No requiere API key real para modelos free
+## Seguridad
+
+- Las llamadas del runner envían prompts de revisión de código, nunca herramientas al modelo.
+- La respuesta del modelo permanece como hipótesis no verificada.
+- OWNEX valida IDs y rangos de líneas contra los fragmentos proporcionados.
+- Ningún hallazgo se confirma automáticamente ni se envía a Immunefi.
+- Si el proveedor falla, el job se conserva para reintento sin marcar cobertura como completa.
