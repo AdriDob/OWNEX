@@ -184,7 +184,8 @@ class TestPocDraftPersistence:
                 "assessment": "likely_true",
                 "poc_test_draft": (
                     "pragma solidity ^0.8.20; "
-                    "contract VaultPoCTest { function testLocalInvariant() public pure { assert(true); } }"
+                    "contract Vault { uint256 private value = 1; function drain() public { value = 0; } function balance() public view returns (uint256) { return value; } } "
+                    "contract VaultPoCTest { function testLocalInvariant() public { Vault vault = new Vault(); vault.drain(); assert(vault.balance() == 0); } }"
                 ),
             },
             {
@@ -205,6 +206,25 @@ class TestPocDraftPersistence:
         assert findings[0]["poc_draft_status"] == "saved_unexecuted"
         assert findings[0]["poc_draft_sha256"]
         assert findings[1]["poc_draft_status"] == "rejected_external_or_unsafe_operation"
+
+    def test_trivial_assertions_are_not_saved_as_security_pocs(self, tmp_path: Path) -> None:
+        artifacts = tmp_path / "artifacts"
+        artifacts.mkdir()
+        triage = {
+            "triage": [{
+                "finding_id": "c1b2c3d4e5f6a7b8",
+                "assessment": "likely_true",
+                "poc_test_draft": (
+                    "pragma solidity ^0.8.20; "
+                    "contract EmptyPoCTest { function testNoop() public pure { assert(true); } }"
+                ),
+            }]
+        }
+
+        saved = autopilot._persist_poc_drafts(artifacts, triage, foundry_available=True)
+
+        assert saved == []
+        assert triage["triage"][0]["poc_draft_status"] == "rejected_invalid_or_non_demonstrative_test"
 
     def test_non_foundry_projects_never_get_solidity_test_drafts(self, tmp_path: Path) -> None:
         artifacts = tmp_path / "artifacts"
@@ -354,7 +374,8 @@ class TestFoundryPocExecution:
         draft_dir.mkdir(parents=True)
         draft = (
             "pragma solidity ^0.8.20; "
-            "contract PoCTest { function testLocalInvariant() public pure { assert(uint256(2) > 1); } }"
+            "contract Vault { uint256 private value = 1; function drain() public { value = 0; } function balance() public view returns (uint256) { return value; } } "
+            "contract PoCTest { function testLocalInvariant() public { Vault vault = new Vault(); vault.drain(); assert(vault.balance() == 0); } }"
         )
         draft_path = draft_dir / "a1b2c3d4e5f6a7b8.t.sol"
         draft_path.write_text(draft, encoding="utf-8")
