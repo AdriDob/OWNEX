@@ -307,3 +307,18 @@ def test_asset_type_is_not_ignored_when_checking_scope() -> None:
     )
     assert policy.is_asset_in_scope(AssetType.DOMAIN, "example.com") == ScopeDecision.IN_SCOPE
     assert policy.is_asset_in_scope(AssetType.SUBDOMAIN, "example.com") == ScopeDecision.UNKNOWN
+
+
+
+def test_noncanonical_url_paths_fail_closed() -> None:
+    policy = ProgramScopePolicy(
+        program_id="canonical-url",
+        program_name="Canonical URL",
+        platform="hackerone",
+        rules=[ScopeRule(AssetType.URL, "https://api.example.com/v1", True)],
+    )
+    assert policy.is_endpoint_in_scope("https://api.example.com/v1/users") == ScopeDecision.IN_SCOPE
+    assert policy.is_endpoint_in_scope("https://api.example.com/v1/../admin") == ScopeDecision.UNKNOWN
+    assert policy.is_endpoint_in_scope("https://api.example.com/v1/%2e%2e/admin") == ScopeDecision.UNKNOWN
+    assert policy.is_endpoint_in_scope("https://api.example.com/v1%2f..%2fadmin") == ScopeDecision.UNKNOWN
+    assert policy.is_endpoint_in_scope("https://api.example.com/v1\\admin") == ScopeDecision.UNKNOWN
