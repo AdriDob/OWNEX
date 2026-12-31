@@ -70,7 +70,7 @@ class OpportunityCredentials(BaseSettings):
 
     # ========== VAULT — Bug Bounty Platforms ==========
     # Researcher API credentials used only for read-only program/scope imports.
-    # Legacy api_key fields remain for existing integrations.
+    # Legacy api_key fields remain for existing platform integrations.
     hackerone_api_key: str = Field(default="", alias="HACKERONE_API_KEY")
     hackerone_api_username: str = Field(default="", alias="HACKERONE_API_USERNAME")
     hackerone_api_token: str = Field(default="", alias="HACKERONE_API_TOKEN")
@@ -82,8 +82,7 @@ class OpportunityCredentials(BaseSettings):
     bugcrowd_api_url: str = Field(default="https://api.bugcrowd.com", alias="BUGCROWD_API_URL")
 
     # INTIGRITI_API_KEY is retained for legacy platform integrations.
-    # Researcher program-scope import is not enabled: the documented API
-    # currently requires Company Admin credentials and is a separate contract.
+    # The Researcher API uses its own Personal Access Token and Bearer auth.
     intigriti_api_key: str = Field(default="", alias="INTIGRITI_API_KEY")
     # Personal Access Token for the read-only Intigriti Researcher API v1 beta.
     intigriti_researcher_token: str = Field(default="", alias="INTIGRITI_RESEARCHER_TOKEN")
