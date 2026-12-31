@@ -311,9 +311,12 @@ async def sync_scope_provider(
                 "Intigriti scope import is disabled: the documented API requires Company Admin credentials, "
                 "and no official researcher-scope API contract is verified."
             )
-        missing = ", ".join(missing_credentials)
+        env_names = ", ".join(
+            f"{normalized_platform.upper()}_{field.upper()}"
+            for field in missing_credentials
+        )
         raise ScopeProviderError(
-            f"{normalized_platform.title()} scope import requires researcher credentials: {missing}"
+            f"{normalized_platform.title()} scope import requires researcher credentials: {env_names}"
         )
     provider = make_scope_provider(normalized_platform, creds, client=client)
 
