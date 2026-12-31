@@ -425,6 +425,13 @@ def _build_ai_triage_prompt(
             "source_excerpts": excerpts,
         })
     allowed_ids = [item["finding_id"] for item in candidates]
+    foundry_config = scope_root / "foundry.toml"
+    foundry_context = {
+        "foundry_available": foundry_config.is_file(),
+        "foundry_config": foundry_config.read_text(encoding="utf-8", errors="replace")[:5000]
+        if foundry_config.is_file()
+        else "",
+    }
     prompt = json.dumps({
         "task": "Independently triage Solidity static-analysis candidates. Do not assume a detector is correct.",
         "constraints": [
@@ -448,7 +455,8 @@ def _build_ai_triage_prompt(
                 "local_poc_plan": ["self-contained local steps"],
                 "required_local_fixtures": ["mocks or contracts"],
                 "missing_context": ["unavailable facts"],
-                "known_issue_search_terms": ["audit/exclusion terms"]
+                "known_issue_search_terms": ["audit/exclusion terms"],
+                "poc_test_draft": "Complete Foundry test file or empty string when unsafe/insufficient context"
             }]
         },
         "program": {
@@ -458,6 +466,7 @@ def _build_ai_triage_prompt(
             "repository": repo_asset["repo_url"],
             "scope_subdirectory": repo_asset["scope_subpath"],
         },
+        "foundry_project_context": foundry_context,
         "candidates": candidates,
     }, ensure_ascii=False, sort_keys=True)
     return prompt, allowed_ids
@@ -499,11 +508,48 @@ def _parse_ai_triage_output(content: str, allowed_ids: list[str]) -> dict[str, A
             "required_local_fixtures": _bounded_strings(item.get("required_local_fixtures"), 12, 500),
             "missing_context": _bounded_strings(item.get("missing_context"), 12, 500),
             "known_issue_search_terms": _bounded_strings(item.get("known_issue_search_terms"), 12, 200),
+            "poc_test_draft": str(item.get("poc_test_draft") or "")[:20000],
             "verification_status": "model_assessment_unverified",
         })
     return {"status": "completed", "triage": accepted} if accepted else {
         "status": "invalid_output", "triage": [], "error": "No valid entries matched supplied finding IDs."
     }
+
+
+def _persist_poc_drafts(artifacts_dir: Path, ai_triage: dict[str, Any]) -> list[Path]:
+    """Persist generated Foundry test drafts as inert evidence; never execute here."""
+    saved: list[Path] = []
+    forbidden_patterns = (
+        r"\bvm\.(?:ffi|rpc|createFork|createSelectFork|startBroadcast|broadcast|transact)\b",
+        r"\b(?:createFork|createSelectFork|startBroadcast)\s*\(",
+        r"https?://",
+        r"\b(?:curl|wget|cast\s+send)\b",
+        r"0x[a-fA-F0-9]{40}",
+    )
+    for item in ai_triage.get("triage", []):
+        if not isinstance(item, dict):
+            continue
+        draft = item.get("poc_test_draft")
+        if not isinstance(draft, str) or not draft.strip():
+            item["poc_draft_status"] = "not_generated"
+            continue
+        if len(draft) > 20000 or "pragma solidity" not in draft or not re.search(r"\bfunction\s+test\w*\s*\(", draft):
+            item["poc_draft_status"] = "rejected_invalid_test_shape"
+            continue
+        if any(re.search(pattern, draft, flags=re.IGNORECASE) for pattern in forbidden_patterns):
+            item["poc_draft_status"] = "rejected_external_or_unsafe_operation"
+            continue
+        finding_id = re.sub(r"[^a-f0-9]", "", str(item.get("finding_id") or "").lower())[:32]
+        if len(finding_id) < 8:
+            item["poc_draft_status"] = "rejected_invalid_finding_id"
+            continue
+        path = artifacts_dir / "poc_drafts" / f"{finding_id}.t.sol"
+        _atomic_write_text(path, draft.rstrip() + "\n")
+        item["poc_draft_status"] = "saved_unexecuted"
+        item["poc_draft_path"] = path.relative_to(artifacts_dir).as_posix()
+        item["poc_draft_sha256"] = _sha256_file(path)
+        saved.append(path)
+    return saved
 
 
 async def _request_opencode_triage(prompt: str) -> dict[str, Any]:
