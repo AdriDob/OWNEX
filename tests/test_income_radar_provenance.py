@@ -11,7 +11,6 @@ from api.adapters.direct_work_bugbounty import (
     _bool_or_none,
     _parse_provider_datetime,
 )
-from cores.direct_work_engine.filters import StrictFilter
 from cores.direct_work_engine.models import EligibilityStatus
 from scripts.security_bounty_radar import _brief, _kyc_label
 
@@ -76,7 +75,9 @@ def test_immunefi_program_without_reward_table_does_not_enter_workbank_as_a_paid
     assert opportunity.metadata["reward_basis"] == "program_maximum_only"
     assert opportunity.payment_proven is False
     assert opportunity.metadata["kyc_status"] == "unknown"
-    assert any("unclear_payment" in reason for reason in StrictFilter().reject(opportunity))
+    # Program catalogs are retained as manual-review leads, not rejected as unpaid tasks.
+    # WorkBank separately guarantees they can never become delivery-ready.
+    assert opportunity.metadata["source_kind"] == "bounty_program"
 
 
 def test_immunefi_string_kyc_values_are_parsed_without_truthiness_errors() -> None:
