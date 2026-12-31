@@ -63,6 +63,22 @@ def _slither_result() -> SimpleNamespace:
     )
 
 
+class TestResearchQueueFairness:
+    def test_program_queue_rotates_after_last_processed_program(self) -> None:
+        programs = [{"slug": "alpha"}, {"slug": "beta"}, {"slug": "gamma"}]
+
+        rotated = autopilot._rotate_programs_after_cursor(programs, "beta")
+
+        assert [item["slug"] for item in rotated] == ["gamma", "alpha", "beta"]
+
+    def test_unknown_cursor_preserves_ranked_program_order(self) -> None:
+        programs = [{"slug": "alpha"}, {"slug": "beta"}]
+
+        rotated = autopilot._rotate_programs_after_cursor(programs, "missing")
+
+        assert rotated == programs
+
+
 class TestExplicitScopeSelection:
     def test_exact_github_repository_asset_is_accepted(self) -> None:
         result = autopilot._github_scope_asset(
