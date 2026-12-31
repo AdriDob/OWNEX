@@ -178,6 +178,26 @@ class TestExplicitScopeSelection:
     def test_ambiguous_or_untrusted_github_urls_are_rejected(self, url: str) -> None:
         assert autopilot._github_scope_asset({"type": "smart_contract", "url": url}) is None
 
+    def test_distinct_scoped_refs_are_not_deduplicated(self) -> None:
+        program = _program(
+            assets=[
+                {
+                    "type": "smart_contract",
+                    "url": "https://github.com/sample-org/sample-contracts/tree/main/contracts",
+                },
+                {
+                    "type": "smart_contract",
+                    "url": "https://github.com/sample-org/sample-contracts/tree/develop/contracts",
+                },
+            ]
+        )
+
+        repositories = autopilot.explicit_in_scope_repositories(program)
+
+        assert len(repositories) == 2
+        assert {item["source_ref"] for item in repositories} == {"main", "develop"}
+        assert {item["scope_subpath"] for item in repositories} == {"contracts"}
+
     def test_project_github_url_does_not_substitute_for_scope_asset(self) -> None:
         program = _program(
             githubUrl="https://github.com/sample-org/sample-contracts",
