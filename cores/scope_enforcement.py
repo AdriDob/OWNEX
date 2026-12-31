@@ -107,8 +107,7 @@ class ProgramScopePolicy:
         if rule.asset_type in (AssetType.DOMAIN, AssetType.SUBDOMAIN):
             return _normalise_host(rule.pattern) == _normalise_host(candidate)
         if rule.asset_type == AssetType.WILDCARD:
-            host = _normalise_host(candidate)
-            return bool(host and _wildcard_matches(rule.pattern, host))
+            return _wildcard_matches(rule.pattern, candidate)
         if rule.asset_type == AssetType.IP:
             try:
                 return ipaddress.ip_address(rule.pattern.strip()) == ipaddress.ip_address(candidate)
@@ -116,7 +115,9 @@ class ProgramScopePolicy:
                 return False
         if rule.asset_type == AssetType.CIDR:
             try:
-                return ipaddress.ip_address(candidate) in ipaddress.ip_network(rule.pattern.strip(), strict=False)
+                scope_network = ipaddress.ip_network(rule.pattern.strip(), strict=False)
+                candidate_network = ipaddress.ip_network(candidate, strict=False)
+                return candidate_network.subnet_of(scope_network)
             except ValueError:
                 return False
         if rule.asset_type in (AssetType.URL, AssetType.API_ENDPOINT):
@@ -195,12 +196,17 @@ def _parse_http_url(value: str) -> tuple[str, str, int, str, str] | None:
         return None
 
 
-def _wildcard_matches(pattern: str, host: str) -> bool:
+def _wildcard_matches(pattern: str, value: str) -> bool:
     """A *.example.com rule matches subdomains, never the apex or evil suffixes."""
     if not isinstance(pattern, str) or not pattern.startswith("*."):
         return False
     suffix = _normalise_host(pattern[2:])
-    return bool(suffix and host != suffix and host.endswith("." + suffix))
+    if suffix is None:
+        return False
+    if value.startswith("*."):
+        return _normalise_host(value[2:]) == suffix
+    host = _normalise_host(value)
+    return bool(host and host != suffix and host.endswith("." + suffix))
 
 
 def _url_rule_matches(pattern: str, candidate_url: str) -> bool:
@@ -305,6 +311,10 @@ class ScopeEnforcer:
         for item in structured_scope:
             asset_type = ScopeEnforcer._map_h1_asset_type(item.get("asset_type", ""))
             identifier = item.get("asset_identifier", "")
+            if asset_type == AssetType.URL and isinstance(identifier, str) and "://" not in identifier and "/" not in identifier:
+                # Older H1 scopes sometimes serialize a host under URL type.
+                # Treat that value as an exact domain rather than an invalid URL regex.
+                asset_type = AssetType.DOMAIN
             if asset_type and isinstance(identifier, str) and identifier.strip():
                 rules.append(
                     ScopeRule(
