@@ -1652,6 +1652,8 @@ def _save_job(
     state["finding_count"] = len(findings)
     if not findings:
         state["status"] = "analyzed_no_candidates" if not tool_errors else "analyzer_incomplete"
+    elif ai_triage.get("status") not in {"completed", "skipped_no_candidates"}:
+        state["status"] = "ai_triage_retry"
     elif poc_execution.get("status") == "poc_tests_passed_unverified":
         state["status"] = "poc_passed_needs_independent_review"
     elif poc_execution.get("status") == "sandbox_unavailable":
@@ -1697,12 +1699,32 @@ def _load_state(path: Path) -> dict[str, Any]:
                     "Legacy detached agent jobs are not resumed by the local-only runner."
                 )
         jobs = migrated
-    valid_jobs = {
-        str(job_id): dict(job)
-        for job_id, job in jobs.items()
-        if isinstance(jobs, dict) and isinstance(job, dict)
-    } if isinstance(jobs, dict) else {}
-    return {"jobs": valid_jobs, "updated_at": _now()}
+
+    valid_jobs: dict[str, dict[str, Any]] = {}
+    if isinstance(jobs, dict):
+        for job_id, job in jobs.items():
+            if isinstance(job, dict):
+                valid_jobs[str(job_id)] = dict(job)
+
+    cursor = raw.get("cursor") if isinstance(raw, dict) else None
+    return {
+        "jobs": valid_jobs,
+        "cursor": str(cursor) if isinstance(cursor, str) else "",
+        "updated_at": _now(),
+    }
+
+
+def _rotate_programs_after_cursor(
+    programs: list[dict[str, Any]],
+    cursor: str,
+) -> list[dict[str, Any]]:
+    """Round-robin program selection so retryable failures cannot starve new work."""
+    if not programs or not cursor:
+        return programs
+    index = next((i for i, item in enumerate(programs) if item.get("slug") == cursor), None)
+    if index is None:
+        return programs
+    return programs[index + 1 :] + programs[: index + 1]
 
 
 def tick(
@@ -1738,6 +1760,7 @@ def tick(
     programs = eligible_programs(catalog, radar)
     stats["catalog_programs"] = len(catalog)
     stats["eligible_programs"] = len(programs)
+    programs = _rotate_programs_after_cursor(programs, state.get("cursor", ""))
     processed_repositories = 0
 
     for program in programs:
@@ -1771,6 +1794,7 @@ def tick(
             result = _save_job(root, job_id, program, repo_asset, dry_run=dry_run)
             jobs[job_id] = result
             state["jobs"] = jobs
+            state["cursor"] = program["slug"]
             state["updated_at"] = _now()
             _save_json(state_path, state)
             stats["processed"] += 1
