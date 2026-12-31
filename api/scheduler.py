@@ -521,6 +521,13 @@ class ScanScheduler:
         self._last_run["recon"] = datetime.now(UTC).timestamp()
 
     async def _recon_target(self, target: models.Target, mode: str, session):
+        """Fail closed for direct callers as well as the disabled scheduler stage."""
+        logger.warning(
+            "[RECON] Direct target execution blocked: persistent per-request scope authorization is not integrated."
+        )
+        return
+
+        # Kept below the guard for the later, separately reviewed integration.
         from cores.orchestrator.scan_service import launch_scan
 
         domain = target.domain or target.name
