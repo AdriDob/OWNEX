@@ -1249,6 +1249,112 @@ def _save_job(
             "error": f"{type(exc).__name__}: {exc}",
             "tests": [],
         }
+
+    # Bounded self-repair: only model-generated local tests with useful failure
+    # output are retried. Each attempt and each generated test is preserved.
+    poc_execution["repair_attempts"] = []
+    static_by_id = {item["id"]: item for item in findings}
+    triage_by_id = {item["finding_id"]: item for item in ai_triage.get("triage", [])}
+    initial_tests = list(poc_execution.get("tests", []))
+    if poc_execution.get("status") == "execution_failed":
+        for initial_result in initial_tests:
+            finding_id = initial_result.get("finding_id")
+            triage_item = triage_by_id.get(finding_id)
+            static_item = static_by_id.get(finding_id)
+            if not isinstance(triage_item, dict) or not isinstance(static_item, dict):
+                continue
+            if initial_result.get("success") or triage_item.get("assessment") != "likely_true":
+                continue
+            repair_context = {**static_item, **triage_item, "id": finding_id}
+            previous_output = str(initial_result.get("output") or "")
+            for repair_attempt in range(1, MAX_POC_REPAIR_ATTEMPTS + 1):
+                if not previous_output.strip():
+                    break
+                state["status"] = "poc_repair"
+                state["poc_repair_attempt"] = repair_attempt
+                checkpoint()
+                repair = _repair_failed_poc(
+                    repo_dir,
+                    program,
+                    repo_asset,
+                    repair_context,
+                    previous_output,
+                    repair_attempt,
+                )
+                repair_path = artifacts_dir / f"poc_repair_attempt_{repair_attempt}_{finding_id}.json"
+                _save_json(repair_path, repair)
+                poc_execution["repair_attempts"].append({
+                    "finding_id": finding_id,
+                    "attempt": repair_attempt,
+                    "artifact": repair_path.name,
+                    "status": repair.get("status"),
+                    "assessment": repair.get("assessment"),
+                    "prompt_sha256": repair.get("prompt_sha256"),
+                    "response_sha256": repair.get("response_sha256"),
+                })
+                if repair.get("status") != "completed":
+                    triage_item["poc_repair_status"] = repair.get("status", "unknown")
+                    break
+                if repair.get("assessment") != "likely_true":
+                    triage_item["assessment"] = repair["assessment"]
+                    triage_item["poc_repair_status"] = f"candidate_{repair['assessment']}"
+                    triage_item["poc_test_draft"] = ""
+                    break
+
+                triage_item["poc_test_draft"] = repair.get("poc_test_draft", "")
+                triage_item["poc_repair_status"] = "draft_regenerated_unverified"
+                repair_context["poc_test_draft"] = triage_item["poc_test_draft"]
+                new_drafts = _persist_poc_drafts(
+                    artifacts_dir,
+                    {"triage": [triage_item]},
+                    foundry_available,
+                    attempt=repair_attempt + 1,
+                )
+                poc_draft_paths.extend(new_drafts)
+                if not new_drafts:
+                    triage_item["poc_repair_status"] = triage_item.get("poc_draft_status", "draft_rejected")
+                    break
+
+                try:
+                    retry_result = _run_foundry_poc_tests(
+                        repo_dir,
+                        repo_asset,
+                        artifacts_dir,
+                        {"triage": [triage_item]},
+                    )
+                except Exception as exc:
+                    retry_result = {
+                        "status": "runner_error",
+                        "error": f"{type(exc).__name__}: {exc}",
+                        "tests": [],
+                    }
+                poc_execution["tests"].extend(retry_result.get("tests", []))
+                attempt_output = "\n".join(
+                    str(result.get("output") or "") for result in retry_result.get("tests", [])
+                )
+                poc_execution["repair_attempts"][-1]["execution_status"] = retry_result.get("status")
+                poc_execution["repair_attempts"][-1]["test_count"] = len(retry_result.get("tests", []))
+                poc_execution["repair_attempts"][-1]["output_sha256"] = hashlib.sha256(
+                    attempt_output.encode("utf-8")
+                ).hexdigest()
+                previous_output = attempt_output
+                if retry_result.get("status") == "sandbox_unavailable":
+                    poc_execution["status"] = "sandbox_unavailable"
+                    break
+                if any(result.get("success") for result in retry_result.get("tests", [])):
+                    poc_execution["status"] = "poc_tests_passed_unverified"
+                    break
+                poc_execution["status"] = "execution_failed"
+                _save_json(artifacts_dir / "ai_triage.json", ai_triage)
+                _save_json(artifacts_dir / "poc_execution.json", poc_execution)
+                checkpoint()
+
+    if poc_execution.get("status") not in {"poc_tests_passed_unverified", "sandbox_unavailable"}:
+        if any(item.get("success") for item in poc_execution.get("tests", [])):
+            poc_execution["status"] = "poc_tests_passed_unverified"
+        elif poc_execution.get("tests"):
+            poc_execution["status"] = "execution_failed"
+    poc_execution["completed_at"] = _now()
     _save_json(artifacts_dir / "poc_execution.json", poc_execution)
     _save_json(artifacts_dir / "ai_triage.json", ai_triage)
     state["ai_triage_status"] = ai_triage.get("status", "unknown")
@@ -1275,6 +1381,7 @@ def _save_job(
         artifacts_dir / "source_manifest.json",
         artifacts_dir / "ai_triage.json",
         artifacts_dir / "poc_execution.json",
+        *artifacts_dir.glob("poc_repair_attempt_*.json"),
         *poc_draft_paths,
         *[
             repo_dir / item["poc_test_path"]
