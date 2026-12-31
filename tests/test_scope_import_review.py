@@ -565,3 +565,52 @@ def test_materialize_policy_rejects_policy_for_noncurrent_snapshot():
     finally:
         session.close()
         engine.dispose()
+
+
+def test_service_rejects_inactive_reviewer_even_without_http_endpoint():
+    factory, engine = _database()
+    values = _review_fixture(factory, second_asset=False)
+    session = factory()
+    try:
+        user = session.query(User).filter_by(id=values["user_id"]).one()
+        user.is_active = False
+        session.commit()
+
+        with pytest.raises(ScopeReviewError, match="active, email-verified"):
+            record_asset_review(
+                session,
+                program_id=values["program_id"],
+                scope_document_id=values["document_id"],
+                asset_id=values["first_asset_id"],
+                snapshot_hash=values["snapshot_hash"],
+                decision="include",
+                reason="Provider explicitly marked this domain in scope.",
+                reviewer=user,
+            )
+        assert session.query(ScopeReviewDecision).count() == 0
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_service_rejects_unverified_reviewer_at_finalization_boundary():
+    factory, engine = _database()
+    values = _review_fixture(factory)
+    session = factory()
+    try:
+        user = session.query(User).filter_by(id=values["user_id"]).one()
+        user.email_verified = False
+        session.commit()
+
+        with pytest.raises(ScopeReviewError, match="active, email-verified"):
+            finalize_scope_policy(
+                session,
+                program_id=values["program_id"],
+                scope_document_id=values["document_id"],
+                snapshot_hash=values["snapshot_hash"],
+                reviewer=user,
+            )
+        assert session.query(ScopePolicyVersion).count() == 0
+    finally:
+        session.close()
+        engine.dispose()
