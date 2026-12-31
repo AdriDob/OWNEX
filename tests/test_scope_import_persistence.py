@@ -1,0 +1,248 @@
+"""Persistence tests for authenticated scope snapshots (no real API/network calls)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from urllib.parse import urlparse
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from core.scope_import.service import sync_scope_provider
+from database.db import Base
+from database.models_assets import Asset
+from database.models_economic import Program, ScopeDocument
+
+
+class FakeResponse:
+    def __init__(self, payload, status_code=200):
+        self._payload = payload
+        self.status_code = status_code
+
+    def json(self):
+        return self._payload
+
+
+class FakeHackerOneClient:
+    def __init__(self):
+        self.asset_value = "https://api.example.test"
+        self.status = 200
+        self.calls = []
+
+    async def get(self, url, *, params=None, headers=None, auth=None):
+        path = urlparse(url).path
+        self.calls.append((path, params or {}, headers or {}, auth))
+        if self.status != 200:
+            return FakeResponse({"errors": []}, status_code=self.status)
+        if path == "/v1/hackers/programs":
+            return FakeResponse({
+                "data": [{
+                    "id": "program-44",
+                    "type": "program",
+                    "attributes": {
+                        "handle": "example-program",
+                        "name": "Example Program",
+                        "state": "public_mode",
+                        "submission_state": "open",
+                    },
+                }]
+            })
+        if path == "/v1/hackers/programs/example-program":
+            return FakeResponse({
+                "data": {
+                    "id": "program-44",
+                    "attributes": {
+                        "handle": "example-program",
+                        "name": "Example Program",
+                        "state": "public_mode",
+                        "submission_state": "open",
+                        "policy": "Only use assigned test accounts.",
+                        "updated_at": "2026-12-01T00:00:00Z",
+                    },
+                }
+            })
+        if path.endswith("/structured_scopes"):
+            return FakeResponse({
+                "data": [{
+                    "id": "asset-1",
+                    "type": "structured_scope",
+                    "attributes": {
+                        "asset_type": "URL",
+                        "asset_identifier": self.asset_value,
+                        "eligible_for_bounty": True,
+                        "eligible_for_submission": True,
+                        "instruction": "Use test accounts only.",
+                        "max_severity": "high",
+                    },
+                }]
+            })
+        if path.endswith("/scope_exclusions"):
+            return FakeResponse({"data": []})
+        raise AssertionError(f"Unexpected request path: {path}")
+
+
+def _session_factory(tmp_path):
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    return sessionmaker(bind=engine, autoflush=False, autocommit=False), engine
+
+
+def test_provider_scope_is_persisted_as_pending_unverified_and_inactive(tmp_path) -> None:
+    factory, engine = _session_factory(tmp_path)
+    client = FakeHackerOneClient()
+    try:
+        result = asyncio.run(sync_scope_provider(
+            "hackerone",
+            credentials={"api_username": "tester", "api_token": "do-not-store-me"},
+            client=client,
+            session_factory=factory,
+        ))
+
+        assert result["retrieved_programs"] == 1
+        assert result["imported"] == 1
+        assert result["unchanged"] == 0
+        assert result["authorization_enabled"] is False
+        assert result["assets_stored"] == 1
+
+        session = factory()
+        try:
+            program = session.query(Program).filter_by(platform_program_id="example-program").one()
+            snapshot = session.query(ScopeDocument).filter_by(program_id=program.id).one()
+            asset = session.query(Asset).filter_by(program_id=program.id).one()
+
+            assert program.scope_state == "imported_unverified"
+            assert program.scope_source == "hackerone_authenticated_api"
+            assert program.status == "active"
+            assert snapshot.source_type == "authenticated_api"
+            assert snapshot.source_version == "hacker-api-v1"
+            assert snapshot.scope_state == "imported_unverified"
+            assert snapshot.is_complete is True
+            assert len(snapshot.hash) == 64
+            raw = json.loads(snapshot.raw_text)
+            assert raw["provider"] == "hackerone"
+            assert "scope" in raw
+
+            assert asset.scope_document_id == snapshot.id
+            assert asset.value == "https://api.example.test"
+            assert asset.provider_in_scope is True
+            assert asset.eligible_for_bounty is True
+            assert asset.eligible_for_submission is True
+            assert asset.is_in_scope is False
+            assert asset.is_active is False
+            assert asset.authorization_state == "pending_review"
+            assert asset.last_verified_at is None
+
+            # API credentials must never be copied into snapshots or program data.
+            assert "do-not-store-me" not in snapshot.raw_text
+            assert "do-not-store-me" not in (program.platform_data or "")
+        finally:
+            session.close()
+    finally:
+        engine.dispose()
+
+
+def test_repeated_identical_import_is_idempotent_and_changed_scope_is_snapshotted(tmp_path) -> None:
+    factory, engine = _session_factory(tmp_path)
+    client = FakeHackerOneClient()
+    try:
+        first = asyncio.run(sync_scope_provider(
+            "hackerone",
+            credentials={"api_username": "tester", "api_token": "token"},
+            client=client,
+            session_factory=factory,
+        ))
+        second = asyncio.run(sync_scope_provider(
+            "hackerone",
+            credentials={"api_username": "tester", "api_token": "token"},
+            client=client,
+            session_factory=factory,
+        ))
+        assert first["imported"] == 1
+        assert second["unchanged"] == 1
+
+        client.asset_value = "https://new-api.example.test"
+        third = asyncio.run(sync_scope_provider(
+            "hackerone",
+            credentials={"api_username": "tester", "api_token": "token"},
+            client=client,
+            session_factory=factory,
+        ))
+        assert third["imported"] == 1
+
+        session = factory()
+        try:
+            assert session.query(Program).count() == 1
+            assert session.query(ScopeDocument).count() == 2
+            assert session.query(Asset).count() == 2
+            latest = session.query(ScopeDocument).order_by(ScopeDocument.id.desc()).first()
+            diff = json.loads(latest.changes_from_previous)
+            assert diff["has_changes"] is True
+            assert diff["has_asset_changes"] is True
+            assert any(item["value"] == "https://new-api.example.test" for item in diff["added"])
+            assert any(item["value"] == "https://api.example.test" for item in diff["removed"])
+        finally:
+            session.close()
+    finally:
+        engine.dispose()
+
+
+def test_incomplete_provider_snapshot_is_retained_but_not_usable(tmp_path) -> None:
+    factory, engine = _session_factory(tmp_path)
+    # The Intigriti researcher endpoint responded, but did not expose a
+    # recognized scope document. The raw response is still useful for review.
+    class FakeIntigritiClient:
+        async def get(self, url, *, params=None, headers=None, auth=None):
+            path = urlparse(url).path
+            if path.endswith("/programs"):
+                return FakeResponse({"data": [{"id": "it-program-1", "name": "Program"}]})
+            return FakeResponse({
+                "data": {
+                    "id": "it-program-1",
+                    "attributes": {"name": "Program", "scope": {"targets": []}},
+                }
+            })
+
+    try:
+        result = asyncio.run(sync_scope_provider(
+            "intigriti",
+            credentials={"api_token": "researcher-token"},
+            client=FakeIntigritiClient(),
+            session_factory=factory,
+        ))
+        assert result["incomplete"] == 1
+        assert result["authorization_enabled"] is False
+
+        session = factory()
+        try:
+            program = session.query(Program).filter_by(platform="intigriti").one()
+            snapshot = session.query(ScopeDocument).filter_by(program_id=program.id).one()
+            assert program.scope_state == "imported_incomplete"
+            assert snapshot.scope_state == "imported_incomplete"
+            assert snapshot.is_complete is False
+            assert session.query(Asset).filter_by(program_id=program.id).count() == 0
+        finally:
+            session.close()
+    finally:
+        engine.dispose()
+
+
+def test_missing_credentials_fail_before_opening_database() -> None:
+    def forbidden_session_factory():
+        raise AssertionError("database must not be opened when credentials are missing")
+
+    try:
+        asyncio.run(sync_scope_provider(
+            "hackerone",
+            credentials={},
+            session_factory=forbidden_session_factory,
+        ))
+    except Exception as exc:
+        assert "HACKERONE_API_USERNAME" in str(exc)
+    else:
+        raise AssertionError("expected missing credential error")
