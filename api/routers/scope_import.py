@@ -20,7 +20,7 @@ ScopePlatform = Literal["hackerone", "bugcrowd", "intigriti"]
 @router.post("/{platform}/sync")
 async def sync_program_scopes(
     platform: ScopePlatform,
-    limit: int = Query(default=100, ge=1, le=500),
+    limit: int = Query(default=10, ge=1, le=25),
 ) -> dict:
     """Fetch the signed-in researcher's accessible programs and persist snapshots.
 
