@@ -6,7 +6,6 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-
 logger = logging.getLogger("ownex.api.validation")
 
 router = APIRouter(prefix="/api/validation", tags=["validation"])
