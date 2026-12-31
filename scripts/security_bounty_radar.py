@@ -131,6 +131,7 @@ def _brief(opp, score) -> dict:
         "payment_method": str(opp.payment_method),
         "reward_token": metadata.get("reward_token"),
         "crypto_option": str(opp.platform) in _CRYPTO_CAPABLE_PLATFORMS and opp.payment_method not in CRYPTO_METHODS,
+        "kyc_required": metadata.get("kyc_required") if isinstance(metadata.get("kyc_required"), bool) else None,
         "kyc_status": _kyc_label(opp),
         "argentina_eligibility": metadata.get("argentina_eligibility", "not_verified"),
         "eligibility_status": str(getattr(opp, "eligibility_status", "UNKNOWN")),
@@ -157,25 +158,25 @@ def _to_markdown(rows: list[dict], generated: str, by_reward: list[dict] | None 
         "",
         f"{len(rows)} crypto-paying opportunities ({sec} security · {dev} dev), ranked by Zero-Barrier score.",
         "",
-        "| Published floor | Advertised cap | Circuit | Platform | Program | KYC | Argentina | Barrier | Score |",
-        "|---:|---:|---|---|---|---|---|---|---:|",
+        "| Reported amount | Advertised cap | Reward basis | Circuit | Platform | Program | KYC | Argentina | Barrier | Score |",
+        "|---:|---:|---|---|---|---|---|---|---|---:|",
     ]
     for r in rows:
         kyc = r.get("kyc_status", "unknown")
         argentina = r.get("argentina_eligibility", "not_verified")
-        floor = f"${r['reward_usd']:,.0f}" if r.get("reward_usd") else "Not published"
+        amount = f"${r['reward_usd']:,.0f}" if r.get("reward_usd") else "Not published"
         cap_value = r.get("maximum_reward_usd")
         cap = f"${cap_value:,.0f} cap" if cap_value else "—"
         fee = f" · fee ${r['submission_fee_usd']:,.0f}" if r.get("submission_fee_usd") else ""
         lines.append(
-            f"| {floor} | {cap} | {r.get('circuit') or '-'} | {r['platform']} | "
+            f"| {amount} | {cap} | {r.get('reward_basis', 'unknown')} | {r.get('circuit') or '-'} | {r['platform']} | "
             f"[{r['title'][:45]}]({r['url']}){fee} | {kyc} | {argentina} | "
             f"{r['barrier']} | {r['score']} |"
         )
     if by_reward:
         lines += [
             "",
-            "## Highest advertised caps (not expected payouts)",
+            "## Largest reported amounts (pool, floor or cap must be checked per program)",
             "",
             "| Cap | Published floor | Platform | Program | KYC | Argentina |",
             "|---:|---:|---|---|---|---|",
@@ -228,7 +229,10 @@ def main() -> int:
     # Priced programs first (ranked by barrier score), then unpriced research targets.
     scored.sort(key=lambda o: (0 if (o.payment or 0) > 0 else 1, -(o.zero_barrier_score.total if o.zero_barrier_score else 0)))
     rows = [_brief(o, o.zero_barrier_score) for o in scored[: args.top]]
-    by_reward = sorted((_brief(o, o.zero_barrier_score) for o in scored if (o.payment or 0) > 0), key=lambda r: -r["reward_usd"])[:15]
+    by_reward = sorted(
+        (_brief(o, o.zero_barrier_score) for o in scored if (o.payment or 0) > 0),
+        key=lambda r: -(r.get("maximum_reward_usd") or r.get("reward_usd") or 0),
+    )[:15]
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).isoformat()
