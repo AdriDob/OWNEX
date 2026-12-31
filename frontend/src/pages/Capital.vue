@@ -738,7 +738,7 @@ async function scanTarget(targetId: number) {
         <div v-if="enginesLoading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Skeleton v-for="i in 4" :key="i" class="h-20" />
         </div>
-        <template v-else-if="engines.runway">
+        <template v-else-if="engines.runway && engines.runway.status !== 'needs_user_budget'">
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
               <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Runway</span>
@@ -777,7 +777,7 @@ async function scanTarget(targetId: number) {
         </template>
         <Card v-else>
           <CardContent class="p-0">
-            <EmptyState icon="Gauge" title="Sin datos de runway" description="El motor de runway no devolvió datos. Revisa la configuración de capital." />
+            <EmptyState icon="Gauge" title="Sin datos de runway" description="Cargá tu capital disponible y tu presupuesto mensual en la pestaña Overview." />
           </CardContent>
         </Card>
       </div>
@@ -787,7 +787,7 @@ async function scanTarget(targetId: number) {
         <div v-if="enginesLoading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Skeleton v-for="i in 4" :key="i" class="h-20" />
         </div>
-        <template v-else-if="engines.risk">
+        <template v-else-if="engines.risk && engines.risk.status !== 'needs_user_budget'">
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
               <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Risk Score</span>
@@ -837,7 +837,7 @@ async function scanTarget(targetId: number) {
         </template>
         <Card v-else>
           <CardContent class="p-0">
-            <EmptyState icon="ShieldCheck" title="Sin datos de riesgo" description="El motor de riesgo no devolvió datos." />
+            <EmptyState icon="ShieldCheck" title="Sin datos de riesgo" description="Cargá cuánto capital destinás a invertir en la pestaña Overview." />
           </CardContent>
         </Card>
       </div>
@@ -847,7 +847,7 @@ async function scanTarget(targetId: number) {
         <div v-if="enginesLoading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Skeleton v-for="i in 4" :key="i" class="h-20" />
         </div>
-        <template v-else-if="engines.allocation">
+        <template v-else-if="engines.allocation && engines.allocation.status !== 'needs_user_budget'">
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
               <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Capital asignado</span>
@@ -896,7 +896,7 @@ async function scanTarget(targetId: number) {
         </template>
         <Card v-else>
           <CardContent class="p-0">
-            <EmptyState icon="PieChart" title="Sin datos de asignación" description="El motor de asignación no devolvió datos." />
+            <EmptyState icon="PieChart" title="Sin datos de asignación" description="Cargá tu presupuesto y el monto destinado a inversión en la pestaña Overview." />
           </CardContent>
         </Card>
       </div>
@@ -906,7 +906,7 @@ async function scanTarget(targetId: number) {
         <div v-if="enginesLoading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Skeleton v-for="i in 4" :key="i" class="h-20" />
         </div>
-        <template v-else-if="engines.forecasting">
+        <template v-else-if="engines.forecasting && engines.forecasting.status !== 'needs_user_budget'">
           <Card>
             <CardHeader class="flex flex-row items-center justify-between">
               <CardTitle class="flex items-center gap-2"><BarChart3 class="h-4 w-4 text-primary" /> Capital Forecasting <ProvenanceBadge token="projection" /></CardTitle>
@@ -931,7 +931,7 @@ async function scanTarget(targetId: number) {
         </template>
         <Card v-else>
           <CardContent class="p-0">
-            <EmptyState icon="BarChart3" title="Sin datos de forecasting" description="El motor de forecasting no devolvió datos." />
+            <EmptyState icon="BarChart3" title="Sin datos de forecasting" description="Cargá cuánto capital destinás a invertir en la pestaña Overview." />
           </CardContent>
         </Card>
       </div>
