@@ -123,6 +123,34 @@ def pipeline() -> RevenuePipeline:
     return RevenuePipeline()
 
 
+def _persist_historical_submission(
+    *,
+    platform: str = "hackerone",
+    status: str = "submitted",
+    external_id: str = "H1-123",
+) -> int:
+    """Seed a historical submission row without invoking the now-blocked submit path."""
+    from database.db import SessionLocal
+    from database.models import Report, SubmissionRecord
+
+    db = SessionLocal()
+    try:
+        report = Report(status="draft", program="test-program")
+        db.add(report)
+        db.flush()
+        submission = SubmissionRecord(
+            report_id=report.id,
+            platform=platform,
+            external_id=external_id,
+            status=status,
+        )
+        db.add(submission)
+        db.commit()
+        return submission.id
+    finally:
+        db.close()
+
+
 # ── Unit: cvss_to_severity ──────────────────────────────────────
 
 
@@ -318,9 +346,8 @@ class TestRevenueSummary:
         assert "hackerone" in summary["by_platform"]
         assert "bugcrowd" in summary["by_platform"]
 
-    def test_summary_with_submissions(self, pipeline: RevenuePipeline, sample_finding: int):
-        with patch.object(pipeline, "_get_platform", return_value=_make_mock_platform()):
-            pipeline.submit_report(finding_id=sample_finding, platform_id="hackerone")
+    def test_summary_with_submissions(self, pipeline: RevenuePipeline):
+        _persist_historical_submission(status="submitted")
 
         summary = pipeline.revenue_summary()
         assert summary["active_submissions"] == 1
@@ -344,9 +371,8 @@ class TestListSubmissions:
         subs = pipeline.list_submissions()
         assert subs == []
 
-    def test_list_with_filters(self, pipeline: RevenuePipeline, sample_finding: int):
-        with patch.object(pipeline, "_get_platform", return_value=_make_mock_platform()):
-            pipeline.submit_report(finding_id=sample_finding, platform_id="hackerone")
+    def test_list_with_filters(self, pipeline: RevenuePipeline):
+        _persist_historical_submission(status="submitted")
 
         subs = pipeline.list_submissions(platform="hackerone")
         assert len(subs) == 1
@@ -354,9 +380,8 @@ class TestListSubmissions:
         assert subs[0]["status"] == "submitted"
         assert subs[0]["external_id"] == "H1-123"
 
-    def test_list_filter_by_status(self, pipeline: RevenuePipeline, sample_finding: int):
-        with patch.object(pipeline, "_get_platform", return_value=_make_mock_platform()):
-            pipeline.submit_report(finding_id=sample_finding, platform_id="hackerone")
+    def test_list_filter_by_status(self, pipeline: RevenuePipeline):
+        _persist_historical_submission(status="submitted")
 
         subs = pipeline.list_submissions(status="submitted")
         assert len(subs) == 1
@@ -364,9 +389,8 @@ class TestListSubmissions:
         subs = pipeline.list_submissions(status="draft")
         assert len(subs) == 0
 
-    def test_list_filters_other_platform(self, pipeline: RevenuePipeline, sample_finding: int):
-        with patch.object(pipeline, "_get_platform", return_value=_make_mock_platform()):
-            pipeline.submit_report(finding_id=sample_finding, platform_id="hackerone")
+    def test_list_filters_other_platform(self, pipeline: RevenuePipeline):
+        _persist_historical_submission(platform="hackerone", status="submitted")
 
         subs = pipeline.list_submissions(platform="bugcrowd")
         assert len(subs) == 0
@@ -452,6 +476,9 @@ class TestRevenueAPI:
             "/api/revenue/submit",
             json={"finding_id": 99999, "platform": "hackerone"},
         )
+        # The endpoint must never return success while report-bound approval
+        # is unavailable. A direct handler test below verifies the expected 503.
+        assert resp.status_code >= 400
         if resp.status_code == 503:
             assert "approval" in resp.json()["detail"].lower()
 
