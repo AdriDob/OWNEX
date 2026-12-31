@@ -159,7 +159,9 @@ def test_hackerone_paginates_structured_scopes_until_last_page() -> None:
         raise AssertionError(path)
 
     client = FakeClient(handler)
-    result = asyncio.run(HackerOneScopeProvider("u", "t", client, structured_scope_delay=0.0).fetch_programs(1))
+    provider = HackerOneScopeProvider("u", "t", client, structured_scope_delay=0.0)
+    provider.page_size = 1
+    result = asyncio.run(provider.fetch_programs(1))
     scope_calls = [c for c in client.calls if c["path"].endswith("/structured_scopes")]
     assert len(scope_calls) == 2
     assert result[0].complete is True
@@ -204,6 +206,7 @@ def test_bugcrowd_v141_imports_latest_published_engagement_scope() -> None:
                             "target_groups": [{
                                 "id": "group-1",
                                 "name": "Web",
+                                "in_scope": True,
                                 "targets": [
                                     {
                                         "id": "target-1",
