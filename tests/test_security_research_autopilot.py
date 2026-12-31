@@ -142,6 +142,28 @@ class TestExplicitScopeSelection:
 
         assert autopilot.explicit_in_scope_repositories(program) == []
 
+    def test_fixed_reward_tiers_use_the_published_fixed_amount(self) -> None:
+        program = _program(
+            rewards=[
+                {
+                    "severity": "medium",
+                    "assetType": "smart_contract",
+                    "fixedReward": 2500,
+                    "rewardModel": "fixed",
+                    "pocRequired": True,
+                }
+            ]
+        )
+
+        eligible = autopilot.eligible_programs([program])
+
+        assert len(eligible) == 1
+        row = eligible[0]["reward_schedule"][0]
+        assert row["min_reward_usd"] == 2500
+        assert row["max_reward_usd"] == 2500
+        assert row["fixed"] is True
+        assert row["poc_required"] is True
+
     def test_program_requires_explicit_repository_and_reward_floor(self) -> None:
         without_repo = _program(assets=[{"type": "smart_contract", "url": "0x1234"}])
         without_reward_floor = _program(
