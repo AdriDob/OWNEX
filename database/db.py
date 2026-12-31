@@ -252,6 +252,7 @@ def init_db():
                 [
                     ("scope_state", "VARCHAR(32) NOT NULL DEFAULT 'unknown'"),
                     ("scope_source", "VARCHAR(32)"),
+                    ("provider_exclusions_text", "TEXT"),
                 ],
             )
 
