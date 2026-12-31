@@ -11,8 +11,9 @@ from api.adapters.direct_work_bugbounty import (
     _bool_or_none,
     _parse_provider_datetime,
 )
+from cores.direct_work_engine.filters import StrictFilter
 from cores.direct_work_engine.models import EligibilityStatus
-from scripts.security_bounty_radar import _kyc_label
+from scripts.security_bounty_radar import _brief, _kyc_label
 
 
 def test_immunefi_reward_table_uses_floor_not_program_ceiling_as_payment() -> None:
@@ -74,6 +75,7 @@ def test_immunefi_program_without_reward_table_does_not_enter_workbank_as_a_paid
     assert opportunity.metadata["reward_basis"] == "program_maximum_only"
     assert opportunity.payment_proven is False
     assert opportunity.metadata["kyc_status"] == "unknown"
+    assert any("unclear_payment" in reason for reason in StrictFilter().reject(opportunity))
 
 
 def test_immunefi_string_kyc_values_are_parsed_without_truthiness_errors() -> None:
@@ -120,3 +122,27 @@ def test_immunefi_fetch_excludes_expired_and_paused_programs() -> None:
         opportunities = asyncio.run(adapter._fetch_immunefi())
 
     assert [op.id for op in opportunities] == ["immunefi_open"]
+
+
+
+def test_income_radar_brief_keeps_country_and_kyc_unknown_separate_from_reward_cap() -> None:
+    opportunity = BugBountyDweAdapter()._immunefi_to_opportunity(
+        {
+            "project": "Unknown eligibility",
+            "slug": "unknown-eligibility",
+            "maxBounty": 250000,
+            "rewardsToken": "USDC",
+        }
+    )
+    assert opportunity is not None
+
+    brief = _brief(opportunity, None)
+
+    assert brief["reward_usd"] == 0
+    assert brief["maximum_reward_usd"] == 250000
+    assert brief["reward_basis"] == "program_maximum_only"
+    assert brief["payment_proven"] is False
+    assert brief["kyc_required"] is None
+    assert brief["kyc_status"] == "unknown"
+    assert brief["argentina_eligibility"] == "not_verified"
+    assert brief["scope_status"] == "not_reviewed"
