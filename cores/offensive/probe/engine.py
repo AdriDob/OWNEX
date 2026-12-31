@@ -18,9 +18,7 @@ Usage::
 
 from __future__ import annotations
 
-import json
 import logging
-import time
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlparse
@@ -29,7 +27,7 @@ import httpx
 
 from core.offensive.attack.models import AttackStep, TestPlan
 from core.offensive.models import Hypothesis
-from core.offensive.probe.models import ProbeEvidence, ProbeRequest, ProbeResponse, ProbeResult
+from core.offensive.probe.models import ProbeEvidence, ProbeResponse, ProbeResult
 
 logger = logging.getLogger("orion.core.offensive.probe")
 
