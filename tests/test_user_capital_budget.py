@@ -91,3 +91,42 @@ def test_forecasting_uses_only_explicit_start_capital(monkeypatch):
 
     assert captured["start_capital"] == 275
     assert result["horizons"]["month_1"].p50 == 275
+
+
+def test_capital_budget_api_round_trip(tmp_path, monkeypatch):
+    monkeypatch.setenv("OWNEX_CAPITAL_BUDGET_PATH", str(tmp_path / "budget.json"))
+    from api.routers.capital import (
+        CapitalBudgetRequest,
+        read_capital_budget,
+        update_capital_budget,
+    )
+
+    saved = update_capital_budget(
+        CapitalBudgetRequest(
+            available_capital_usd=900,
+            investable_capital_usd=250,
+            monthly_budget_usd=400,
+        )
+    )
+
+    assert saved["configured"] is True
+    assert read_capital_budget()["investable_capital_usd"] == 250
+
+
+def test_capital_snapshot_returns_only_user_declared_values(tmp_path, monkeypatch):
+    monkeypatch.setenv("OWNEX_CAPITAL_BUDGET_PATH", str(tmp_path / "budget.json"))
+    save_user_capital_budget(
+        available_capital_usd=1500,
+        investable_capital_usd=500,
+        monthly_budget_usd=750,
+    )
+    from api.routers.financial_truth import capital_snapshot
+
+    snapshot = capital_snapshot()
+
+    assert snapshot["capital_source"] == "user_declared"
+    assert snapshot["available_capital_usd"] == 1500
+    assert snapshot["investable_capital_usd"] == 500
+    assert snapshot["monthly_budget_usd"] == 750
+    assert "expected_cash" not in snapshot
+    assert "payment_compat" not in snapshot
