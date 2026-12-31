@@ -64,7 +64,10 @@
         "The repository is public but the observed repository update is old relative to the current bounty terms.",
         "Flux documents inherited Compound V2 code and explicitly excludes previously known Compound V2 issues.",
         "Do not prepare a report until every in-scope deployment is mapped to the exact implementation/source revision."
-      ]
+      ],
+      "researcher_country_eligibility": "unknown",
+      "registration_required_for_submission": null,
+      "argentina_payout_route_verified": null
     },
     {
       "program_id": "metric-omm",
@@ -146,7 +149,10 @@
         "Known issues and multiple audit reports are publicly available and must be checked for root-cause overlap.",
         "Critical requires at least $10,000 of funds directly at risk under the current program rules.",
         "Do not prepare a report until each affected deployed asset is matched to an exact source revision."
-      ]
+      ],
+      "researcher_country_eligibility": "unknown",
+      "registration_required_for_submission": null,
+      "argentina_payout_route_verified": null
     },
     {
       "program_id": "sushiswap",
@@ -201,7 +207,10 @@
       "coverage_notes": [
         "Broad multi-chain scope requires explicit per-chain deployment/source mapping.",
         "Source repository coverage has not yet been verified by this catalog; do not rank as autonomously researchable until a public, buildable source map is recorded."
-      ]
+      ],
+      "researcher_country_eligibility": "unknown",
+      "registration_required_for_submission": null,
+      "argentina_payout_route_verified": null
     },
     {
       "program_id": "ichi",
@@ -257,7 +266,10 @@
         "The reward schedule is fixed by severity, but higher rewards use xICHI rather than USDC.",
         "Critical payout timing is spread over six months.",
         "Public source and deployment mapping have not yet been verified by this catalog."
-      ]
+      ],
+      "researcher_country_eligibility": "unknown",
+      "registration_required_for_submission": null,
+      "argentina_payout_route_verified": null
     }
   ]
 }
