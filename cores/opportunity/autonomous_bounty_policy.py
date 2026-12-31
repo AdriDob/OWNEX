@@ -319,7 +319,6 @@ def program_report_preflight_blockers(program: BountyProgramProfile) -> tuple[st
     return tuple(blockers)
 
 
-
 def post_report_manual_checks(program: BountyProgramProfile) -> tuple[str, ...]:
     """Return only the human steps that may remain after autonomous research."""
     checks: list[str] = []
