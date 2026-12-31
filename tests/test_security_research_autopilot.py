@@ -174,6 +174,47 @@ class TestAiTriage:
         assert parsed["triage"][0]["missing_context"] == []
 
 
+class TestPocDraftPersistence:
+    def test_only_bounded_local_foundry_tests_are_saved(self, tmp_path: Path) -> None:
+        artifacts = tmp_path / "artifacts"
+        artifacts.mkdir()
+        findings = [
+            {
+                "finding_id": "a1b2c3d4e5f6a7b8",
+                "poc_test_draft": (
+                    "pragma solidity ^0.8.20; "
+                    "contract VaultPoCTest { function testLocalInvariant() public pure { assert(true); } }"
+                ),
+            },
+            {
+                "finding_id": "b1b2c3d4e5f6a7b8",
+                "poc_test_draft": (
+                    "pragma solidity ^0.8.20; "
+                    "contract UnsafePoCTest { function testBad() public { vm.createSelectFork(\\"https://rpc.invalid\\"); } }"
+                ),
+            },
+        ]
+        triage = {"triage": findings}
+
+        saved = autopilot._persist_poc_drafts(artifacts, triage, foundry_available=True)
+
+        assert len(saved) == 1
+        assert saved[0].is_file()
+        assert findings[0]["poc_draft_status"] == "saved_unexecuted"
+        assert findings[0]["poc_draft_sha256"]
+        assert findings[1]["poc_draft_status"] == "rejected_external_or_unsafe_operation"
+
+    def test_non_foundry_projects_never_get_solidity_test_drafts(self, tmp_path: Path) -> None:
+        artifacts = tmp_path / "artifacts"
+        artifacts.mkdir()
+        triage = {"triage": [{"finding_id": "a1b2c3d4", "poc_test_draft": "pragma solidity ^0.8.20;"}]}
+
+        saved = autopilot._persist_poc_drafts(artifacts, triage, foundry_available=False)
+
+        assert saved == []
+        assert triage["triage"][0]["poc_draft_status"] == "skipped_non_foundry_project"
+
+
 class TestSourceBoundary:
     def test_source_discovery_skips_vendor_build_output_and_symlinks(self, tmp_path: Path) -> None:
         (tmp_path / "contracts").mkdir()
@@ -343,6 +384,7 @@ def test_research_job_persists_snapshot_analysis_and_handoff_without_promoting_h
     ai_triage = json.loads((job_dir / "artifacts" / "ai_triage.json").read_text(encoding="utf-8"))
     assert ai_triage["status"] == "completed"
     assert ai_triage["triage"][0]["verification_status"] == "model_assessment_unverified"
+    assert ai_triage["triage"][0]["poc_draft_status"] == "skipped_non_foundry_project"
     assert (job_dir / "FINDINGS.md").is_file()
     assert (job_dir / "SUBMISSION_NOTES.md").is_file()
     source_manifest = json.loads((job_dir / "artifacts" / "source_manifest.json").read_text(encoding="utf-8"))
