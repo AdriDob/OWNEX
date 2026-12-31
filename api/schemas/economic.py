@@ -58,6 +58,8 @@ class ProgramOut(BaseModel):
     total_earned: float = 0.0
     total_hours_spent: float = 0.0
     last_scope_fetch: str | None = None
+    scope_state: str = "unknown"
+    scope_source: str | None = None
     created_at: str | None = None
     updated_at: str | None = None
     tier_count: int = 0
@@ -103,6 +105,11 @@ class ScopeDocumentOut(BaseModel):
     hash: str | None = None
     assets_extracted: str | None = None
     changes_from_previous: str | None = None
+    source_type: str = "manual"
+    source_version: str | None = None
+    scope_state: str = "unknown"
+    is_complete: bool = False
+    source_updated_at: str | None = None
     fetched_at: str | None = None
     created_at: str | None = None
 
