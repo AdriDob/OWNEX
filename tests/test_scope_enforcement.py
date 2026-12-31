@@ -443,3 +443,15 @@ class TestPersistedProviderSnapshotParsers:
         assert policy.rules[0].asset_type == AssetType.DOMAIN
         assert policy.rules[0].is_in_scope is True
         assert policy.raw_policy_text == "Use researcher accounts only."
+
+
+
+def test_invalid_domain_values_never_match_each_other_as_none() -> None:
+    policy = ProgramScopePolicy(
+        program_id="invalid-domain",
+        program_name="Invalid domain",
+        platform="hackerone",
+        rules=[ScopeRule(AssetType.DOMAIN, "https://bad host", True)],
+    )
+    assert policy.is_asset_in_scope(AssetType.DOMAIN, "https://also bad") == ScopeDecision.UNKNOWN
+    assert policy.is_asset_in_scope(AssetType.DOMAIN, "example.com") == ScopeDecision.UNKNOWN
