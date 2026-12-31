@@ -20,12 +20,11 @@ from __future__ import annotations
 
 import logging
 import math
-from dataclasses import asdict
 from typing import Any
 
-logger = logging.getLogger("ownex.economy.orchestrator")
-
 from cores.economy.manual_finances import get_manual_finances
+
+logger = logging.getLogger("ownex.economy.orchestrator")
 
 
 def _income_side() -> dict[str, Any]:
