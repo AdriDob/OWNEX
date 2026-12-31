@@ -1161,6 +1161,7 @@ def _program_to_out(p: Program, tier_count: int = 0) -> ProgramOut:
         scope_summary=p.scope_summary,
         rewards_text=p.rewards_text,
         exclusions_text=p.exclusions_text,
+        provider_exclusions_text=p.provider_exclusions_text,
         policy_text=p.policy_text,
         technologies=p.technologies,
         assets=p.assets,
