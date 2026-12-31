@@ -49,9 +49,9 @@ SOURCE_REVIEW_CHUNK_CHARS = 7000
 SOURCE_REVIEW_OVERLAP_LINES = 10
 SOURCE_REVIEW_BATCH_SIZE = 2
 SOURCE_REVIEW_RISK_PATTERN = re.compile(
-    r"\\b(?:withdraw|redeem|claim|transfer|safeTransfer|borrow|repay|liquidat|swap|deposit|"
+    r"\b(?:withdraw|redeem|claim|transfer|safeTransfer|borrow|repay|liquidat|swap|deposit|"
     r"flashLoan|initialize|upgrade|delegatecall|call|transferFrom|permit|signature|nonce|"
-    r"oracle|price|mint|burn|role|onlyOwner|admin|selfdestruct|assembly|execute|bridge)\\w*\\b",
+    r"oracle|price|mint|burn|role|onlyOwner|admin|selfdestruct|assembly|execute|bridge)\w*\b",
     flags=re.IGNORECASE,
 )
 EXCLUDED_DIRS = {
@@ -2171,7 +2171,9 @@ def _save_job(
         state["status"] = "ai_source_review_retry"
     elif tool_errors:
         state["status"] = "analyzer_incomplete"
-    elif not findings and source_review.get("chunks_omitted", 0):
+    elif not findings and (
+        source_review.get("chunks_omitted", 0) or source_review.get("files_truncated", 0)
+    ):
         state["status"] = "source_review_partial_coverage"
     elif not findings:
         state["status"] = "analyzed_no_candidates"
