@@ -259,6 +259,8 @@ def _persist_program_snapshot(session: Any, data: ProgramScopeData) -> dict[str,
         program.scope_summary = data.description[:4000]
     if data.policy_text:
         program.policy_text = data.policy_text[:20000]
+    if data.exclusions_text:
+        program.exclusions_text = data.exclusions_text[:20000]
     program.platform_data = _canonical_json(
         {
             "platform_status": data.platform_status,
