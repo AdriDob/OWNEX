@@ -31,6 +31,7 @@ class SandboxConfig:
     # Resource limits
     CPU_LIMIT: float = 2.0  # CPU cores
     MEMORY_LIMIT_MB: int = 512  # Maximum memory in MB
+    PIDS_LIMIT: int = 128  # Maximum number of processes/threads in the container
     TIME_LIMIT_S: int = 120  # Maximum execution time in seconds
     TMPFS_SIZE_MB: int = 64  # Writable ephemeral scratch space inside the container
 
@@ -235,6 +236,7 @@ class Sandbox:
         # The Docker socket is deliberately never mounted (PROHIBIT_DOCKER_SOCKET).
 
         args.extend(["--memory", f"{self.config.MEMORY_LIMIT_MB}m"])
+        args.extend(["--pids-limit", str(self.config.PIDS_LIMIT)])
         args.extend(["--cpus", str(self.config.CPU_LIMIT)])
 
         for path in self.config.READ_ONLY_HOST_PATHS:
