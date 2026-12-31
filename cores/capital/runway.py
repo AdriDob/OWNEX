@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 logger = logging.getLogger("ownex.capital.runway")
@@ -29,10 +30,6 @@ class RunwaySnapshot:
 
 class RunwayEngine:
     """Calculates financial runway based on capital, income, and expenses."""
-
-    def __init__(self) -> None:
-        self._essential_categories = {"housing", "food", "transport", "healthcare", "utilities", "insurance"}
-        self._discretionary_categories = {"entertainment", "dining", "shopping", "travel", "subscriptions", "hobbies"}
 
     def calculate_runway(
         self,
