@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any
 
 from core.ai_bounty.monitor import AIBountyChallenge, AIBountyMonitor
