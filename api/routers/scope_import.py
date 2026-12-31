@@ -13,6 +13,7 @@ from core.scope_import.review import (
     ScopeReviewError,
     finalize_scope_policy,
     get_scope_review_state,
+    materialize_reviewed_policy,
     record_asset_review,
 )
 from core.scope_import.service import sync_scope_provider
@@ -182,6 +183,50 @@ def finalize_snapshot_review(
         }
     except ScopeReviewError as exc:
         session.rollback()
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    finally:
+        session.close()
+
+
+
+@router.get("/programs/{program_id}/policies/{policy_version_id}")
+def read_reviewed_policy(program_id: int, policy_version_id: int, request: Request) -> dict:
+    """Inspect a current approved policy without registering it in ScopeEnforcer."""
+    session = SessionLocal()
+    try:
+        _reviewer_from_request(request, session)
+        policy = (
+            session.query(__import__("database.models_economic", fromlist=["ScopePolicyVersion"]).ScopePolicyVersion)
+            .filter_by(id=policy_version_id, program_id=program_id)
+            .first()
+        )
+        if policy is None:
+            raise HTTPException(status_code=404, detail="Scope policy version not found.")
+        materialized = materialize_reviewed_policy(session, policy_version_id)
+        return {
+            "policy_id": policy.id,
+            "program_id": policy.program_id,
+            "scope_document_id": policy.scope_document_id,
+            "snapshot_hash": policy.snapshot_hash,
+            "version": policy.version,
+            "status": policy.status,
+            "policy_hash": policy.policy_hash,
+            "created_by_user_id": policy.created_by_user_id,
+            "created_by_username": policy.created_by_username,
+            "created_at": policy.created_at.isoformat() if policy.created_at else None,
+            "rules": [
+                {
+                    "asset_type": rule.asset_type.value,
+                    "pattern": rule.pattern,
+                    "is_in_scope": rule.is_in_scope,
+                    "description": rule.description,
+                }
+                for rule in materialized.rules
+            ],
+            "enforcement_loaded": False,
+            "authorization_enabled": False,
+        }
+    except ScopeReviewError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     finally:
         session.close()
