@@ -19,50 +19,22 @@ Hard rules (V3 §10/§12):
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import asdict
 from typing import Any
 
 logger = logging.getLogger("ownex.economy.orchestrator")
 
+from cores.economy.manual_finances import get_manual_finances
+
 
 def _income_side() -> dict[str, Any]:
-    """Verified income + pipeline states from ledger and trails."""
-    income: dict[str, Any] = {"verified_income": {}, "trails_by_state": {}}
-    try:
-        from cores.opportunity.revenue_ledger import get_financial_summary
-
-        income["financial"] = get_financial_summary()
-        income["verified_income"] = get_financial_summary().get("verified_income", {})
-    except Exception as exc:
-        logger.warning("revenue ledger unavailable: %s", exc)
-        income["financial"] = {"error": str(exc)}
-
-    try:
-        from core.opportunity.payment_trail import PaymentState, get_all_trails
-
-        by_state: dict[str, int] = {}
-        paid_by_currency: dict[str, float] = {}
-        paid_trails: list[dict[str, Any]] = []
-        withdrawn_usd = 0.0
-        for trail in get_all_trails():
-            state = trail.status.value if trail.status else "pending"
-            by_state[state] = by_state.get(state, 0) + 1
-            if trail.status == PaymentState.PAID and trail.payment_verified:
-                amount = float(trail.reward_confirmed or trail.reward_announced or 0.0)
-                cur = (trail.currency or "USD").upper()
-                paid_by_currency[cur] = paid_by_currency.get(cur, 0.0) + amount
-                paid_trails.append({"id": trail.opportunity_id, "amount": amount, "currency": cur})
-            elif trail.status == PaymentState.WITHDRAWN and trail.withdrawal_confirmed:
-                withdrawn_usd += float(trail.reward_confirmed or trail.reward_announced or 0.0)
-        income["trails_by_state"] = by_state
-        income["paid_verified"] = paid_by_currency
-        income["paid_verified_usd"] = paid_by_currency.get("USD", 0.0)
-        income["paid_trails"] = paid_trails
-        income["withdrawn_confirmed_usd"] = withdrawn_usd
-    except Exception as exc:
-        logger.warning("payment trails unavailable: %s", exc)
-        income["trails_by_state"] = {"error": str(exc)}
-    return income
+    """Personal receipt tracking is intentionally not part of financial planning."""
+    return {
+        "tracking_enabled": False,
+        "capital_linked": False,
+        "note": "OWNEX does not check whether money reached a bank or wallet. Manage receipts separately.",
+    }
 
 
 def _investment_side() -> dict[str, Any]:
@@ -94,131 +66,91 @@ def _norm_payout_id(item_id: str) -> str:
     return item_id[5:] if item_id.startswith("live:") else item_id
 
 
-def capital_available(income: dict[str, Any] | None = None) -> dict[str, float]:
-    """Deployable capital per currency — evidence-backed only.
+def capital_available(manual_finances: dict[str, Any] | None = None) -> dict[str, float]:
+    """Capital explicitly declared by the user; never inferred from income or receipts."""
+    declared = manual_finances if manual_finances is not None else get_manual_finances()
+    amounts = declared.get("available_to_invest") or {}
+    if not isinstance(amounts, dict):
+        return {}
 
-    Conservative rule: ``paid`` ledger bucket (evidence required, enforced
-    again at summary time) + PAID-verified trails. Withdrawn-but-not-
-    reconciled funds are reported separately, never summed into deployable
-    capital.
-
-    Double-count guard: when the same payout is recorded in BOTH the
-    Revenue Ledger (``paid_refs`` item_id) and a PaymentTrail
-    (``paid_trails`` id == opportunity_id) under the same currency, the
-    trail contribution is skipped — the ledger entry already counted it.
-    Matching is by identity, not amount: one opportunity_id maps to one
-    payout, so divergent amounts under the same id still count once
-    (undercounting capital is the safe direction).
-    """
-    income = income if income is not None else _income_side()
     available: dict[str, float] = {}
-    fin = income.get("financial") or {}
-    for cur, amount in (fin.get("verified_income") or {}).items():
-        available[cur] = available.get(cur, 0.0) + float(amount)
-
-    paid_trails = income.get("paid_trails")
-    if paid_trails is not None:
-        # Per-trail verified payments with currency + dedupe refs. Ids are
-        # normalized: the ledger convention prefixes live-pipeline items with
-        # "live:" while PaymentTrail ids come from register_trail callers —
-        # the SAME real-world payout must dedupe across both conventions.
-        ledger_refs = {(_norm_payout_id(str(r.get("item_id"))), str(r.get("currency") or "USD").upper()) for r in (fin.get("paid_refs") or [])}
-        for trail in paid_trails:
-            cur = str(trail.get("currency") or "USD").upper()
-            if (_norm_payout_id(str(trail.get("id"))), cur) in ledger_refs:
-                continue
-            amount = float(trail.get("amount") or 0.0)
-            if amount > 0:
-                available[cur] = available.get(cur, 0.0) + amount
-    else:
-        # Legacy/synthetic income dicts without per-trail detail.
-        usd = float(income.get("paid_verified_usd") or 0.0)
-        if usd > 0:
-            available["USD"] = available.get("USD", 0.0) + usd
-    return {k: round(v, 2) for k, v in available.items() if v > 0}
+    for raw_currency, raw_amount in amounts.items():
+        currency = str(raw_currency).strip().upper()
+        try:
+            amount = float(raw_amount)
+        except (TypeError, ValueError):
+            continue
+        if currency and math.isfinite(amount) and amount > 0:
+            available[currency] = round(amount, 2)
+    return available
 
 
 def propose_allocation(
-    income: dict[str, Any] | None = None,
+    manual_finances: dict[str, Any] | None = None,
     reserve_pct: float = 0.20,
     targets: dict[str, float] | None = None,
 ) -> dict[str, Any]:
-    """Rule-based capital allocation PROPOSAL. Never executes.
+    """Build an allocation proposal from the user's declared investable capital.
 
-    ``targets`` maps strategy/asset labels to target weights (must sum
-    <= 1.0); defaults to a single "hold" bucket. The remainder after
-    ``reserve_pct`` is the investable pool. Output is a proposal for
-    human approval — V3 §12 forbids automatic capital movement.
+    This function is advisory only. It never submits orders or moves money.
     """
-    income = income if income is not None else _income_side()
-    available = capital_available(income)
-    investable = {cur: round(amt * (1.0 - reserve_pct), 2) for cur, amt in available.items()}
+    declared = manual_finances if manual_finances is not None else get_manual_finances()
+    if not math.isfinite(reserve_pct) or not 0 <= reserve_pct <= 1:
+        return {"error": "reserve_pct must be between 0 and 1", "proposal": None}
 
+    available = capital_available(declared)
+    investable = {cur: round(amount * (1.0 - reserve_pct), 2) for cur, amount in available.items()}
     weights = targets or {"hold_cash": 1.0}
-    total_weight = sum(weights.values())
+    if not weights or any(not math.isfinite(float(weight)) or float(weight) < 0 for weight in weights.values()):
+        return {"error": "target weights must be finite and non-negative", "proposal": None}
+    total_weight = sum(float(weight) for weight in weights.values())
     if total_weight <= 0:
         return {"error": "targets weights must sum > 0", "proposal": None}
 
-    proposal: dict[str, Any] = {}
-    for cur, amount in investable.items():
-        proposal[cur] = {label: round(amount * (w / total_weight), 2) for label, w in weights.items()}
+    allocation = {
+        currency: {
+            label: round(amount * (float(weight) / total_weight), 2)
+            for label, weight in weights.items()
+        }
+        for currency, amount in investable.items()
+    }
 
     return {
         "status": "proposal_only_requires_human_approval",
+        "source": "user_declared",
+        "budget": declared.get("budget", {}),
+        "budget_period": declared.get("budget_period", "monthly"),
         "capital_available": available,
         "reserve_pct": reserve_pct,
         "investable": investable,
-        "allocation": proposal,
-        "note": ("Only evidence-backed paid income is deployable; advertised rewards and pending payments are excluded by construction."),
+        "allocation": allocation,
+        "note": "Uses only amounts you explicitly declared. OWNEX does not verify receipts or read bank/wallet balances.",
     }
 
 
 def publish_capital_event(income: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Emit ``CAPITAL_AVAILABLE`` for each currency with verified paid
-    income. Explicit call only — snapshots never auto-emit events
-    (V4 §6: events are contracts, not side effects of reads)."""
-    from cores.economy import events as ev
-
-    income = income if income is not None else _income_side()
-    available = capital_available(income)
-    # Dedupe against the LATEST CAPITAL_AVAILABLE per currency, not against
-    # every historical idempotency key: capital moving A→B→A must re-emit for
-    # the return to A (the stale key for A would otherwise suppress it),
-    # while an unchanged amount must not emit duplicates.
-    latest_by_currency: dict[str, float] = {}
-    for e in ev.get_events(event_type="CAPITAL_AVAILABLE"):
-        cur = str(e.payload.get("currency") or "").upper()
-        if cur and cur not in latest_by_currency:
-            latest_by_currency[cur] = float(e.payload.get("amount") or 0.0)
-    emitted = []
-    deduplicated = 0
-    for cur, amount in available.items():
-        if latest_by_currency.get(cur.upper()) == amount:
-            deduplicated += 1
-            continue
-        emitted.append(
-            asdict(
-                ev.emit_capital_available(
-                    amount,
-                    cur,
-                    evidence={"source": "economic_orchestrator", "verified_only": True},
-                    idempotency_key=f"capital_available:{cur}:{amount}",
-                )
-            )
-        )
-    return {"emitted": len(emitted), "deduplicated": deduplicated, "events": emitted}
+    """Legacy compatibility shim: payout records no longer publish user capital."""
+    return {
+        "emitted": 0,
+        "deduplicated": 0,
+        "events": [],
+        "disabled": True,
+        "reason": "Personal capital is entered by the user; payout and receipt records are not capital inputs.",
+    }
 
 
 def economic_snapshot() -> dict[str, Any]:
-    """Unified Command Center feed: income + investment + capital."""
-    income = _income_side()
+    """Unified finance snapshot, driven by user-declared budget and investable capital."""
+    manual = get_manual_finances()
     investment = _investment_side()
+    available = capital_available(manual)
     return {
-        "income": income,
+        "income": _income_side(),
+        "financial_input": manual,
         "investment": investment,
         "capital": {
-            "available": capital_available(income),
-            "withdrawn_confirmed_usd": income.get("withdrawn_confirmed_usd", 0.0),
+            "available": available,
+            "source": "user_declared",
         },
-        "allocation_proposal": propose_allocation(income),
+        "allocation_proposal": propose_allocation(manual),
     }
