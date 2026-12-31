@@ -610,6 +610,25 @@ class TestFindingEvidenceAndReadiness:
             {**valid, "validation_status": "not_reproduced"}, evidence_dir
         ) is False
 
+    def test_malformed_persisted_jobs_are_ignored(self, tmp_path: Path) -> None:
+        state_path = tmp_path / "STATE.json"
+        state_path.write_text(
+            json.dumps({
+                "jobs": {
+                    "valid": {"id": "valid", "status": "queued"},
+                    "invalid_null": None,
+                    "invalid_string": "not a job object",
+                }
+            }),
+            encoding="utf-8",
+        )
+
+        state = autopilot._load_state(state_path)
+
+        assert list(state["jobs"]) == ["valid"]
+        assert state["jobs"]["valid"]["status"] == "queued"
+
+
     def test_legacy_detached_agent_jobs_are_quarantined(self, tmp_path: Path) -> None:
         state_path = tmp_path / "STATE.json"
         state_path.write_text(
