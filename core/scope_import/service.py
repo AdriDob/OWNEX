@@ -58,7 +58,7 @@ def _signature(item: dict[str, Any]) -> tuple[Any, ...]:
     )
 
 
-def _snapshot_diff(previous_json: str | None, current_assets: list[dict[str, Any]]) -> dict[str, Any]:
+def _snapshot_diff(previous_json: str | None, current_assets: list[dict[str, Any]], previous_raw_text: str | None = None, current_raw_text: str = "") -> dict[str, Any]:
     previous: list[dict[str, Any]] = []
     if previous_json:
         try:
@@ -72,12 +72,17 @@ def _snapshot_diff(previous_json: str | None, current_assets: list[dict[str, Any
     new_by_sig = {_signature(item): item for item in current_assets}
     added = [new_by_sig[key] for key in new_by_sig.keys() - old_by_sig.keys()]
     removed = [old_by_sig[key] for key in old_by_sig.keys() - new_by_sig.keys()]
+    previous_hash = hashlib.sha256(previous_raw_text.encode("utf-8")).hexdigest() if previous_raw_text else None
+    current_hash = hashlib.sha256(current_raw_text.encode("utf-8")).hexdigest() if current_raw_text else None
     return {
         "added": added,
         "removed": removed,
         "previous_count": len(previous),
         "current_count": len(current_assets),
-        "has_changes": bool(added or removed),
+        "has_asset_changes": bool(added or removed),
+        "previous_snapshot_hash": previous_hash,
+        "current_snapshot_hash": current_hash,
+        "has_changes": bool(added or removed or (previous_hash and current_hash and previous_hash != current_hash)),
     }
 
 
@@ -156,7 +161,12 @@ def _persist_program_snapshot(session: Any, data: ProgramScopeData) -> dict[str,
         .order_by(ScopeDocument.fetched_at.desc(), ScopeDocument.id.desc())
         .first()
     )
-    diff = _snapshot_diff(previous_doc.assets_extracted if previous_doc else None, assets_json)
+    diff = _snapshot_diff(
+        previous_doc.assets_extracted if previous_doc else None,
+        assets_json,
+        previous_doc.raw_text if previous_doc else None,
+        raw_text,
+    )
     scope_state = "imported_unverified" if data.complete else "imported_incomplete"
     now = datetime.now(UTC)
 
