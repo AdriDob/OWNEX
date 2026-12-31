@@ -228,7 +228,11 @@ class HackerOneScopeProvider:
         # HackerOne scope_exclusions are reward/report-category exclusions,
         # not an out-of-scope asset list. Preserve them separately in the raw
         # snapshot; never turn them into asset inclusion/exclusion rules.
-        exclusions = await self._fetch_paginated(client, f"{path}/scope_exclusions")
+        exclusions = await self._fetch_paginated(
+            client,
+            f"{path}/scope_exclusions",
+            delay_seconds=self.structured_scope_delay,
+        )
 
         assets: list[ScopeAssetData] = []
         scope_complete = bool(scope_rows)
