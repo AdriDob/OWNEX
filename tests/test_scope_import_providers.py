@@ -285,3 +285,70 @@ def test_all_adapters_are_read_only_get_clients() -> None:
     # post/patch/put/delete methods.
     for provider in providers:
         assert hasattr(provider, "fetch_programs")
+
+
+
+def test_hackerone_scope_missing_asset_identifier_is_incomplete() -> None:
+    def handler(call):
+        if call["path"] == "/v1/hackers/programs":
+            return FakeResponse({"data": [{
+                "id": "program-2",
+                "attributes": {"handle": "incomplete", "name": "Incomplete"},
+            }]})
+        if call["path"] == "/v1/hackers/programs/incomplete":
+            return FakeResponse({"data": {
+                "id": "program-2",
+                "attributes": {"handle": "incomplete", "name": "Incomplete"},
+            }})
+        if call["path"].endswith("/structured_scopes"):
+            return FakeResponse({"data": [{
+                "id": "bad-row",
+                "attributes": {"asset_type": "URL"},
+            }]})
+        if call["path"].endswith("/scope_exclusions"):
+            return FakeResponse({"data": []})
+        raise AssertionError(call["path"])
+
+    program = asyncio.run(
+        HackerOneScopeProvider("u", "t", FakeClient(handler), structured_scope_delay=0.0).fetch_programs(1)
+    )[0]
+    assert program.complete is False
+    assert program.assets == []
+    assert program.completeness_notes
+
+
+def test_bugcrowd_partial_target_relationship_is_marked_incomplete() -> None:
+    def handler(call):
+        return FakeResponse({
+            "data": [{
+                "type": "program",
+                "id": "p2",
+                "attributes": {"code": "acme", "name": "Acme"},
+                "relationships": {"current_brief": {"data": {"id": "b2"}}},
+            }],
+            "included": [
+                {
+                    "type": "program_brief", "id": "b2",
+                    "relationships": {"target_groups": {"data": [{"id": "g2"}]}},
+                },
+                {
+                    "type": "target_group", "id": "g2",
+                    "attributes": {"name": "Web", "in_scope": True},
+                    "relationships": {
+                        "targets": {
+                            "data": [{"id": "t2"}],
+                            "meta": {"total_hits": 3, "count": 1},
+                        }
+                    },
+                },
+                {
+                    "type": "target", "id": "t2",
+                    "attributes": {"name": "api.acme.example", "category": "Website"},
+                },
+            ],
+        })
+
+    program = asyncio.run(BugcrowdScopeProvider("u", "t", FakeClient(handler)).fetch_programs(1))[0]
+    assert program.complete is False
+    assert len(program.assets) == 1
+    assert program.assets[0].provider_in_scope is True
