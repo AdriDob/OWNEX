@@ -303,6 +303,147 @@ class TestAiTriage:
         assert parsed["triage"][0]["missing_context"] == []
 
 
+class TestAiSourceReview:
+    def test_source_review_chunks_stay_inside_the_declared_scope(self, tmp_path: Path) -> None:
+        repo = tmp_path / "repo"
+        scope = repo / "contracts" / "vault"
+        scope.mkdir(parents=True)
+        in_scope = scope / "Vault.sol"
+        in_scope.write_text(
+            "contract Vault {\n"
+            "    function withdraw(uint256 amount) external {\n"
+            "        balances[msg.sender] -= amount;\n"
+            "        payable(msg.sender).transfer(amount);\n"
+            "    }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        out_of_scope = repo / "Other.sol"
+        out_of_scope.write_text("contract Other {}", encoding="utf-8")
+
+        batches, coverage = autopilot._build_source_review_batches(
+            repo,
+            {"scope_subpath": "contracts/vault"},
+            [in_scope, out_of_scope],
+        )
+
+        chunks = [chunk for batch in batches for chunk in batch]
+        assert len(chunks) == 1
+        assert chunks[0]["file"] == "contracts/vault/Vault.sol"
+        assert chunks[0]["line_start"] == 1
+        assert chunks[0]["line_end"] == 6
+        assert coverage["source_files_seen"] == 1
+        assert coverage["chunks_selected"] == 1
+
+    def test_source_review_parser_requires_known_chunk_and_valid_line_range(self) -> None:
+        chunk = {
+            "chunk_id": "known-chunk",
+            "file": "contracts/Vault.sol",
+            "line_start": 10,
+            "line_end": 30,
+            "source_sha256": "a" * 64,
+        }
+        content = json.dumps({
+            "findings": [
+                {
+                    "chunk_id": "known-chunk",
+                    "line_start": 14,
+                    "line_end": 18,
+                    "title": "Withdraw can bypass balance accounting",
+                    "vulnerability_type": "accounting",
+                    "severity": "high",
+                    "confidence": 0.85,
+                    "root_cause": "The transfer amount is not bounded by the caller's available balance.",
+                    "attacker_preconditions": ["The caller can reach the public withdraw function."],
+                    "potential_impact": "Unauthorized asset loss.",
+                },
+                {
+                    "chunk_id": "unknown-chunk",
+                    "line_start": 14,
+                    "line_end": 18,
+                    "title": "Invented location",
+                    "root_cause": "This location was not supplied.",
+                },
+                {
+                    "chunk_id": "known-chunk",
+                    "line_start": 29,
+                    "line_end": 31,
+                    "title": "Out-of-range location",
+                    "root_cause": "The range exceeds the provided source excerpt.",
+                },
+            ]
+        })
+
+        parsed = autopilot._parse_ai_source_review_output(
+            content,
+            [chunk],
+            "sample-protocol",
+            "commit-sha",
+        )
+
+        assert parsed["status"] == "completed"
+        assert len(parsed["findings"]) == 1
+        finding = parsed["findings"][0]
+        assert finding["source"] == "ai_source_review"
+        assert finding["classification"] == "hypothesis"
+        assert finding["validation_status"] == "not_reproduced"
+        assert finding["locations"][0]["file"] == "contracts/Vault.sol"
+        assert finding["locations"][0]["lines"] == [14, 18]
+        assert finding["poc_verified"] is False
+
+    def test_independent_source_review_runs_without_static_candidates(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        source = repo / "Vault.sol"
+        source.write_text(
+            "contract Vault {\n"
+            "    mapping(address => uint256) public balances;\n"
+            "    function withdraw(uint256 amount) external {\n"
+            "        balances[msg.sender] -= amount;\n"
+            "    }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+
+        async def fake_request(prompt: str) -> dict[str, Any]:
+            parsed_prompt = json.loads(prompt)
+            assert parsed_prompt["task"].startswith("Perform an independent security audit")
+            assert parsed_prompt["source_chunks"]
+            return {
+                "status": "response_received",
+                "provider": "opencode",
+                "model": "test-model",
+                "cost_usd": 0.0,
+                "content": json.dumps({"findings": []}),
+            }
+
+        monkeypatch.setattr(autopilot, "_request_opencode_triage", fake_request)
+        result = autopilot._run_ai_source_review(
+            repo,
+            {
+                "slug": "sample-protocol",
+                "title": "Sample Protocol",
+                "program_url": "https://immunefi.com/bug-bounty/sample-protocol/information/",
+            },
+            {
+                "repo_url": "https://github.com/sample-org/sample-contracts.git",
+                "scope_asset_url": "https://github.com/sample-org/sample-contracts",
+                "scope_subpath": "",
+            },
+            [source],
+            "commit-sha",
+        )
+
+        assert result["status"] == "completed"
+        assert result["chunks_selected"] == 1
+        assert result["completed_batches"] == 1
+        assert result["findings"] == []
+
+
 class TestPocDraftPersistence:
     def test_only_bounded_local_foundry_tests_are_saved(self, tmp_path: Path) -> None:
         artifacts = tmp_path / "artifacts"
