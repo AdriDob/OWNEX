@@ -1697,7 +1697,12 @@ def _load_state(path: Path) -> dict[str, Any]:
                     "Legacy detached agent jobs are not resumed by the local-only runner."
                 )
         jobs = migrated
-    return {"jobs": jobs if isinstance(jobs, dict) else {}, "updated_at": _now()}
+    valid_jobs = {
+        str(job_id): dict(job)
+        for job_id, job in jobs.items()
+        if isinstance(jobs, dict) and isinstance(job, dict)
+    } if isinstance(jobs, dict) else {}
+    return {"jobs": valid_jobs, "updated_at": _now()}
 
 
 def tick(
