@@ -373,3 +373,59 @@ def test_provider_upsert_matches_existing_program_by_exact_url_when_names_duplic
             session.close()
     finally:
         engine.dispose()
+
+
+
+def test_import_revokes_legacy_assets_without_provider_snapshot_provenance(tmp_path) -> None:
+    factory, engine = _session_factory(tmp_path)
+    client = FakeHackerOneClient()
+    session = factory()
+    try:
+        program = Program(
+            name="Example Program",
+            platform="hackerone",
+            platform_program_id="example-program",
+            program_url="https://hackerone.com/example-program",
+            status="active",
+            scope_state="discovery_only",
+        )
+        session.add(program)
+        session.flush()
+        legacy_asset = Asset(
+            program_id=program.id,
+            asset_type="domain",
+            value="legacy.example.test",
+            is_active=True,
+            is_in_scope=True,
+            provider_in_scope=True,
+            authorization_state="authorized",
+            source="public_catalog",
+            confidence=0.9,
+        )
+        session.add(legacy_asset)
+        session.commit()
+        legacy_asset_id = legacy_asset.id
+    finally:
+        session.close()
+
+    try:
+        result = asyncio.run(sync_scope_provider(
+            "hackerone",
+            credentials={"api_username": "tester", "api_token": "token"},
+            client=client,
+            session_factory=factory,
+        ))
+        assert result["imported"] == 1
+
+        session = factory()
+        try:
+            legacy = session.query(Asset).filter_by(id=legacy_asset_id).one()
+            assert legacy.scope_document_id is None
+            assert legacy.is_active is False
+            assert legacy.is_in_scope is False
+            assert legacy.provider_in_scope is None
+            assert legacy.authorization_state == "legacy_unverified"
+        finally:
+            session.close()
+    finally:
+        engine.dispose()
