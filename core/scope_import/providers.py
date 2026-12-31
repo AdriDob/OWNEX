@@ -301,21 +301,152 @@ class HackerOneScopeProvider:
 
 
 class BugcrowdScopeProvider:
+    """Read-only adapter for the current Bugcrowd Researcher API.
+
+    The current API exposes Programs -> Engagements -> published
+    Engagement Briefs. The latest published brief contains a nested scope
+    document with target groups and targets. Imported flags are preserved as
+    provider facts only; the persistence layer still requires OWNEX review.
+    """
+
     platform = "bugcrowd"
     api_base = "https://api.bugcrowd.com"
     page_size = 100
     max_pages = 100
 
-    def __init__(self, username: str, token: str, client: Any | None = None):
+    def __init__(
+        self,
+        username: str,
+        token: str,
+        client: Any | None = None,
+        request_delay: float = 1.05,
+    ):
         self.username = username
         self.token = token
         self.client = client
+        self.request_delay = max(0.0, request_delay)
 
     def _headers(self) -> dict[str, str]:
         return {
             "Authorization": f"Token {self.username}:{self.token}",
             "Accept": "application/vnd.bugcrowd+json",
         }
+
+    async def _fetch_engagement_brief(
+        self,
+        client: Any,
+        engagement_id: str,
+    ) -> dict[str, Any] | None:
+        if self.request_delay > 0:
+            await asyncio.sleep(self.request_delay)
+        payload = await _get_json(
+            client,
+            f"{self.api_base}/engagements/{engagement_id}/engagement_briefs",
+            params={"page[limit]": 1, "page[offset]": 0},
+            headers=self._headers(),
+        )
+        rows = _as_list(payload.get("data"))
+        if not rows:
+            return None
+        return _as_dict(rows[0])
+
+    def _normalise_scope(
+        self,
+        brief: dict[str, Any],
+        engagement: dict[str, Any],
+    ) -> tuple[list[ScopeAssetData], bool, list[str], str]:
+        brief_attrs = _resource_attributes(brief)
+        scope = _as_dict(brief_attrs.get("scope"))
+        groups = _as_list(scope.get("target_groups"))
+        complete = bool(groups) and not bool(brief_attrs.get("redacted", False))
+        notes: list[str] = []
+        assets: list[ScopeAssetData] = []
+
+        if bool(brief_attrs.get("redacted", False)):
+            notes.append("Latest published engagement brief is redacted.")
+        if not groups:
+            notes.append("Published engagement brief did not expose scope.target_groups.")
+
+        for group in groups:
+            group = _as_dict(group)
+            group_attrs = _resource_attributes(group)
+            group_in_scope = _bool_or_none(group_attrs.get("in_scope"))
+            group_name = str(group_attrs.get("name") or "")
+            target_rows = _as_list(group_attrs.get("targets")) or _as_list(group.get("targets"))
+            if not target_rows:
+                complete = False
+                notes.append(f"Target group '{group_name or 'unnamed'}' has no targets.")
+                continue
+
+            for target in target_rows:
+                target = _as_dict(target)
+                target_attrs = _resource_attributes(target)
+                value = str(
+                    target_attrs.get("url_location")
+                    or target_attrs.get("uri")
+                    or target_attrs.get("ip_address")
+                    or target_attrs.get("url")
+                    or target_attrs.get("target")
+                    or target_attrs.get("name")
+                    or ""
+                ).strip()
+                if not value:
+                    complete = False
+                    notes.append("A published target row did not contain a recognized identifier.")
+                    continue
+
+                target_in_scope = _bool_or_none(target_attrs.get("in_scope"))
+                if target_in_scope is None:
+                    target_in_scope = _bool_or_none(target_attrs.get("is_in_scope"))
+                provider_in_scope = target_in_scope if target_in_scope is not None else group_in_scope
+                if provider_in_scope is None:
+                    complete = False
+                    notes.append(f"Target '{value}' has no explicit in-scope flag at target or group level.")
+
+                bounty_eligible = _bool_or_none(target_attrs.get("eligible_for_bounty"))
+                if bounty_eligible is None:
+                    bounty_eligible = _bool_or_none(target_attrs.get("bounty_eligible"))
+                submission_eligible = _bool_or_none(target_attrs.get("eligible_for_submission"))
+                if submission_eligible is None:
+                    submission_eligible = _bool_or_none(target_attrs.get("submission_eligible"))
+
+                engagement_id = str(engagement.get("id") or "")
+                target_id = str(target.get("id") or target_attrs.get("id") or "")
+                group_id = str(group.get("id") or group_attrs.get("id") or "")
+                source_id = ":".join(part for part in (engagement_id, group_id, target_id) if part)
+                assets.append(
+                    ScopeAssetData(
+                        source_id=source_id,
+                        asset_type=_asset_type(target_attrs.get("category") or target_attrs.get("type")),
+                        value=value,
+                        provider_in_scope=provider_in_scope,
+                        eligible_for_bounty=bounty_eligible,
+                        eligible_for_submission=submission_eligible,
+                        max_severity=str(target_attrs.get("max_severity") or group_attrs.get("max_severity") or "") or None,
+                        instruction=str(
+                            target_attrs.get("description")
+                            or group_attrs.get("description")
+                            or ""
+                        ),
+                        group_name=group_name,
+                        source_updated_at=_parse_datetime(
+                            brief_attrs.get("published_at") or brief_attrs.get("updated_at")
+                        ),
+                        raw={
+                            "engagement": engagement,
+                            "brief_id": brief.get("id"),
+                            "group": group,
+                            "target": target,
+                        },
+                    )
+                )
+
+        policy_parts = [
+            str(brief_attrs.get(key) or "").strip()
+            for key in ("description", "additional_information", "targets_overview")
+        ]
+        policy_parts = [part for part in policy_parts if part]
+        return assets, complete, notes, "\n\n".join(policy_parts)
 
     async def _fetch(self, client: Any, limit: int) -> list[ProgramScopeData]:
         programs: list[ProgramScopeData] = []
@@ -325,11 +456,7 @@ class BugcrowdScopeProvider:
                 client,
                 f"{self.api_base}/programs",
                 params={
-                    "include": "current_brief.target_groups.targets",
-                    "fields[program]": "code,name,current_brief",
-                    "fields[program_brief]": "target_groups",
-                    "fields[target_group]": "name,targets",
-                    "fields[target]": "name,category,description,uri,ip_address",
+                    "include": "engagements",
                     "page[limit]": self.page_size,
                     "page[offset]": offset,
                 },
@@ -342,140 +469,135 @@ class BugcrowdScopeProvider:
                 for item in included
                 if isinstance(item, dict)
             }
+
             for row in rows:
                 if len(programs) >= limit:
                     break
-                parsed = self._normalise_program(_as_dict(row), resource_index, included)
-                if parsed is not None:
-                    programs.append(parsed)
+                raw_program = _as_dict(row)
+                program_id = str(raw_program.get("id") or "").strip()
+                if not program_id:
+                    continue
+
+                attrs = _resource_attributes(raw_program)
+                relationships = _as_dict(raw_program.get("relationships"))
+                engagement_refs = _as_list(
+                    _as_dict(relationships.get("engagements")).get("data")
+                )
+                if not engagement_refs:
+                    programs.append(
+                        ProgramScopeData(
+                            platform=self.platform,
+                            platform_program_id=program_id,
+                            name=str(attrs.get("name") or attrs.get("code") or program_id),
+                            handle=str(attrs.get("code") or ""),
+                            program_url=f"https://bugcrowd.com/{attrs.get('code')}" if attrs.get("code") else "",
+                            description=str(attrs.get("tagline") or attrs.get("description") or ""),
+                            platform_status="unknown",
+                            private=False,
+                            source_version="bugcrowd-api-v1.4.1",
+                            source_updated_at=_parse_datetime(attrs.get("updated_at")),
+                            policy_text="",
+                            assets=[],
+                            raw_program=raw_program,
+                            raw_scope={"engagements": [], "published_briefs": []},
+                            complete=False,
+                            completeness_notes=("Program response did not expose accessible engagements.",),
+                        )
+                    )
+                    continue
+
+                assets: list[ScopeAssetData] = []
+                raw_engagements: list[dict[str, Any]] = []
+                raw_briefs: list[dict[str, Any]] = []
+                notes: list[str] = []
+                complete = True
+                engagement_states: list[str] = []
+                policy_parts: list[str] = []
+                latest_updated = _parse_datetime(attrs.get("updated_at"))
+
+                for engagement_ref in engagement_refs:
+                    engagement_ref = _as_dict(engagement_ref)
+                    engagement_id = str(engagement_ref.get("id") or "").strip()
+                    if not engagement_id:
+                        complete = False
+                        notes.append("Program contained an engagement relationship without an ID.")
+                        continue
+                    engagement = resource_index.get(("engagement", engagement_id))
+                    if engagement is None:
+                        # Do not follow untrusted relationship hrefs. Fetch the
+                        # canonical provider endpoint using the validated ID.
+                        if self.request_delay > 0:
+                            await asyncio.sleep(self.request_delay)
+                        engagement_payload = await _get_json(
+                            client,
+                            f"{self.api_base}/engagements/{engagement_id}",
+                            headers=self._headers(),
+                        )
+                        engagement = _as_dict(engagement_payload.get("data"))
+                    if not engagement:
+                        complete = False
+                        notes.append(f"Engagement '{engagement_id}' could not be resolved.")
+                        continue
+
+                    raw_engagements.append(engagement)
+                    engagement_attrs = _resource_attributes(engagement)
+                    engagement_state = str(engagement_attrs.get("state") or "unknown")
+                    engagement_states.append(engagement_state)
+                    brief = await self._fetch_engagement_brief(client, engagement_id)
+                    if brief is None:
+                        complete = False
+                        notes.append(f"Engagement '{engagement_id}' has no published brief.")
+                        continue
+
+                    raw_briefs.append(brief)
+                    brief_assets, brief_complete, brief_notes, brief_policy = self._normalise_scope(
+                        brief,
+                        engagement,
+                    )
+                    assets.extend(brief_assets)
+                    complete = complete and brief_complete
+                    notes.extend(brief_notes)
+                    if brief_policy:
+                        policy_parts.append(brief_policy)
+                    published_at = _parse_datetime(_resource_attributes(brief).get("published_at"))
+                    if published_at and (latest_updated is None or published_at > latest_updated):
+                        latest_updated = published_at
+
+                code = str(attrs.get("code") or "")
+                name = str(attrs.get("name") or code or program_id)
+                status = "active" if any(state.lower() in {"active", "open", "running"} for state in engagement_states) else (
+                    "paused" if engagement_states and all(state.lower() in {"cancelled", "canceled", "completed", "ended"} for state in engagement_states) else "unknown"
+                )
+                programs.append(
+                    ProgramScopeData(
+                        platform=self.platform,
+                        platform_program_id=program_id,
+                        name=name,
+                        handle=code,
+                        program_url=f"https://bugcrowd.com/{code}" if code else "",
+                        description=str(attrs.get("tagline") or attrs.get("description") or ""),
+                        platform_status=status,
+                        private=bool(attrs.get("private", False)),
+                        source_version="bugcrowd-api-v1.4.1",
+                        source_updated_at=latest_updated,
+                        policy_text="\n\n".join(policy_parts),
+                        assets=assets,
+                        raw_program=raw_program,
+                        raw_scope={
+                            "engagements": raw_engagements,
+                            "published_briefs": raw_briefs,
+                        },
+                        complete=complete and bool(raw_engagements) and bool(raw_briefs),
+                        completeness_notes=tuple(dict.fromkeys(notes)),
+                    )
+                )
+
             if len(rows) < self.page_size or len(programs) >= limit:
                 break
             offset += len(rows)
         else:
             raise ScopeProviderError("Bugcrowd program pagination exceeded safety limit")
         return programs
-
-    def _normalise_program(
-        self,
-        row: dict[str, Any],
-        resource_index: dict[tuple[str, str], dict[str, Any]],
-        included: list[Any],
-    ) -> ProgramScopeData | None:
-        attrs = _resource_attributes(row)
-        program_id = str(row.get("id") or "").strip()
-        if not program_id:
-            return None
-        relationships = _as_dict(row.get("relationships"))
-        brief_ref = _as_dict(_as_dict(relationships.get("current_brief")).get("data"))
-        brief = resource_index.get(("program_brief", str(brief_ref.get("id") or "")), {})
-        brief_attrs = _resource_attributes(brief)
-        brief_relationships = _as_dict(brief.get("relationships"))
-        group_refs = _as_list(_as_dict(brief_relationships.get("target_groups")).get("data"))
-
-        assets: list[ScopeAssetData] = []
-        complete = bool(brief and group_refs)
-        raw_groups: list[dict[str, Any]] = []
-        raw_targets: list[dict[str, Any]] = []
-        for group_ref in group_refs:
-            group_ref = _as_dict(group_ref)
-            group_id = str(group_ref.get("id") or "")
-            group = resource_index.get(("target_group", group_id), {})
-            if not group:
-                complete = False
-                continue
-            raw_groups.append(group)
-            group_attrs = _resource_attributes(group)
-            group_in_scope = _bool_or_none(group_attrs.get("in_scope"))
-            if group_in_scope is None:
-                group_in_scope = _bool_or_none(group_attrs.get("is_in_scope"))
-            group_name = str(group_attrs.get("name") or "")
-            group_relationships = _as_dict(group.get("relationships"))
-            target_relationship = _as_dict(group_relationships.get("targets"))
-            target_refs = _as_list(target_relationship.get("data"))
-            target_meta = _as_dict(target_relationship.get("meta"))
-            expected_target_count = target_meta.get("total_hits") or target_meta.get("count")
-            if expected_target_count is not None:
-                try:
-                    if int(expected_target_count) > len(target_refs):
-                        complete = False
-                except (TypeError, ValueError):
-                    complete = False
-            related_target_url = str(
-                _as_dict(_as_dict(target_relationship.get("links")).get("related")).get("href") or ""
-            )
-            if related_target_url and not _same_provider_url(related_target_url, "api.bugcrowd.com"):
-                complete = False
-            elif related_target_url and expected_target_count is None:
-                # The API advertises another page but has not given enough
-                # metadata to prove that all targets were included.
-                complete = False
-            embedded_targets = _as_list(group_attrs.get("targets"))
-            if not target_refs and not embedded_targets:
-                complete = False
-            if not target_refs and embedded_targets:
-                target_rows = [(_as_dict(item), _as_dict(item)) for item in embedded_targets]
-            else:
-                target_rows = []
-                for target_ref in target_refs:
-                    target_id = str(_as_dict(target_ref).get("id") or "")
-                    target = resource_index.get(("target", target_id), {})
-                    if not target:
-                        complete = False
-                        continue
-                    target_rows.append((target, _as_dict(target_ref)))
-            for target, target_ref in target_rows:
-                target_id = str(target.get("id") or target_ref.get("id") or "")
-                raw_targets.append(target)
-                target_attrs = _resource_attributes(target)
-                value = str(
-                    target_attrs.get("uri")
-                    or target_attrs.get("ip_address")
-                    or target_attrs.get("name")
-                    or ""
-                ).strip()
-                if not value:
-                    complete = False
-                    continue
-                own_in_scope = _bool_or_none(target_attrs.get("in_scope"))
-                if own_in_scope is None:
-                    own_in_scope = _bool_or_none(target_attrs.get("is_in_scope"))
-                provider_in_scope = own_in_scope if own_in_scope is not None else group_in_scope
-                if provider_in_scope is None:
-                    complete = False
-                assets.append(
-                    ScopeAssetData(
-                        source_id=target_id,
-                        asset_type=_asset_type(target_attrs.get("category")),
-                        value=value,
-                        provider_in_scope=provider_in_scope,
-                        instruction=str(target_attrs.get("description") or ""),
-                        group_name=group_name,
-                        raw=target,
-                    )
-                )
-
-        url = str(attrs.get("url") or "")
-        code = str(attrs.get("code") or "")
-        name = str(attrs.get("name") or code or program_id)
-        policy_text = str(brief_attrs.get("description") or brief_attrs.get("content") or "")
-        return ProgramScopeData(
-            platform=self.platform,
-            platform_program_id=program_id,
-            name=name,
-            handle=code,
-            program_url=url or (f"https://bugcrowd.com/{code}" if code else ""),
-            description=str(attrs.get("tagline") or attrs.get("description") or ""),
-            platform_status=str(attrs.get("state") or attrs.get("status") or "unknown"),
-            private=bool(attrs.get("private", False)),
-            source_version="bugcrowd-api-v1-jsonapi",
-            source_updated_at=_parse_datetime(attrs.get("updated_at")),
-            policy_text=policy_text,
-            assets=assets,
-            raw_program=row,
-            raw_scope={"brief": brief, "groups": raw_groups, "targets": raw_targets},
-            complete=complete,
-            completeness_notes=() if complete else ("Some target groups or explicit in-scope flags were unavailable.",),
-        )
 
     async def fetch_programs(self, limit: int = 100) -> list[ProgramScopeData]:
         if not self.username or not self.token:
