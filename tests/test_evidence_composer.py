@@ -22,6 +22,7 @@ from core.evidence.composer import (
     publish_evidence_event,
 )
 from core.offensive.models import Hypothesis
+from cores.evidence.composer import EvidenceComposer as RuntimeEvidenceComposer
 
 # ── Fixtures ─────────────────────────────────────────────────────
 
@@ -373,6 +374,15 @@ class TestEvidenceComposer:
         )
         bundle = composer.compose(hyp)
         assert bundle.confidence_level == "low"
+
+    def test_runtime_composer_does_not_invent_observed_results(self, sample_hypothesis):
+        bundle = RuntimeEvidenceComposer().compose(sample_hypothesis)
+        assert bundle.evidence_source == "hypothesis_only"
+        assert bundle.is_report_ready is False
+        assert bundle.actual_result.startswith("Not tested:")
+        assert bundle.scope_verified is False
+        assert bundle.authorization_verified is False
+        assert bundle.independent_reproduction_count == 0
 
 
 # ── Event publishing (mocked) ────────────────────────────────────
