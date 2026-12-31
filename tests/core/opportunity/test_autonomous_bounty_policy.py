@@ -5,6 +5,7 @@ from cores.opportunity.autonomous_bounty_policy import (
     assess_research_readiness,
     check_report_package,
     load_program_catalog,
+    post_report_manual_checks,
     program_report_preflight_blockers,
     rank_programs,
 )
@@ -145,3 +146,16 @@ def test_report_package_rejects_poc_without_successful_run_provenance():
     assert result.structurally_complete is False
     assert "deployment_source_match" in result.missing_artifacts
     assert "poc-run" in result.invalid_artifacts
+
+
+
+def test_argentina_payment_and_submission_checks_are_deferred_until_after_research():
+    flux = _catalog()["flux-finance"]
+
+    assert assess_research_readiness(flux).can_start_autonomous_research is True
+    checks = post_report_manual_checks(flux)
+
+    assert "verify_researcher_country_eligibility_for_argentina" in checks
+    assert "verify_payout_route_usable_from_argentina" in checks
+    assert "verify_submission_registration_requirement" in checks
+    assert not any("kyc" in check for check in checks)
