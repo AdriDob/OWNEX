@@ -230,6 +230,7 @@ class TestAdapters:
             assert adapter.provider_id
             assert adapter.name
             assert isinstance(adapter.supported_models, list)
+            assert adapter.supported_models
 
     def test_opencode_free_adapter_allows_anonymous_requests(self):
         adapter = create_opencode_adapter()
