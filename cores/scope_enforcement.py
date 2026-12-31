@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from cores.events.event_bus import EventBus, get_event_bus
 
@@ -54,7 +54,7 @@ class ScopeRule:
     """Una regla de alcance individual (in-scope o out-of-scope)."""
 
     asset_type: AssetType
-    pattern: str  # regex o string exacta según asset_type
+    pattern: str  # canonical exact value; URL rules use origin + path-prefix semantics
     is_in_scope: bool  # True = in-scope, False = out-of-scope
     description: str = ""
     severity: str = "medium"  # critical/high/medium/low/info
@@ -174,22 +174,36 @@ def _normalise_host(value: str | None) -> str | None:
 
 
 def _parse_http_url(value: str) -> tuple[str, str, int, str, str] | None:
-    if not isinstance(value, str) or not value or value != value.strip():
+    if (
+        not isinstance(value, str)
+        or not value
+        or value != value.strip()
+        or "\\" in value
+        or any(ord(character) < 32 for character in value)
+    ):
         return None
     try:
         parsed = urlsplit(value)
         scheme = parsed.scheme.lower()
-        if scheme not in {"http", "https"} or parsed.username or parsed.password:
+        if scheme not in {"http", "https"} or not parsed.netloc or parsed.username or parsed.password:
             return None
-        host = _normalise_host(parsed.hostname)
+        raw_hostname = parsed.hostname or ""
+        if "%" in raw_hostname:
+            return None
+        host = _normalise_host(raw_hostname)
         if host is None:
             return None
         explicit_port = parsed.port
         port = explicit_port if explicit_port is not None else (443 if scheme == "https" else 80)
         if not 1 <= port <= 65535:
             return None
-        path = parsed.path or "/"
-        if not path.startswith("/"):
+        raw_path = parsed.path or "/"
+        if not raw_path.startswith("/"):
+            return None
+        path = unquote(raw_path, errors="strict")
+        if "\\" in path or "//" in path:
+            return None
+        if any(segment in {".", ".."} for segment in path.split("/")):
             return None
         return scheme, host, port, path, parsed.query
     except (ValueError, UnicodeError):
