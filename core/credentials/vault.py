@@ -85,6 +85,8 @@ class OpportunityCredentials(BaseSettings):
     # Researcher program-scope import is not enabled: the documented API
     # currently requires Company Admin credentials and is a separate contract.
     intigriti_api_key: str = Field(default="", alias="INTIGRITI_API_KEY")
+    # Personal Access Token for the read-only Intigriti Researcher API v1 beta.
+    intigriti_researcher_token: str = Field(default="", alias="INTIGRITI_RESEARCHER_TOKEN")
     intigriti_api_url: str = Field(default="https://api.intigriti.com", alias="INTIGRITI_API_URL")
 
     synack_api_key: str = Field(default="", alias="SYNACK_API_KEY")
@@ -796,11 +798,10 @@ def validate_scope_import_credentials(
     integrations and report submission adapters.
     """
     normalized = platform.strip().lower()
-    if normalized == "intigriti":
-        return False, ["official_researcher_scope_api_not_supported"]
     required = {
         "hackerone": ["api_username", "api_token"],
         "bugcrowd": ["api_username", "api_token"],
+        "intigriti": ["researcher_token"],
     }
     if normalized not in required:
         return False, ["unsupported_scope_provider"]
