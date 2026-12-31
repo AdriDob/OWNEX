@@ -261,60 +261,11 @@ def test_bugcrowd_without_explicit_scope_flag_is_imported_as_incomplete() -> Non
     assert program.assets[0].provider_in_scope is None
 
 
-def test_intigriti_researcher_api_preserves_in_scope_and_out_of_scope_rows() -> None:
-    def handler(call):
-        if call["path"].endswith("/programs"):
-            assert call["headers"]["Authorization"] == "Bearer it-token"
-            return FakeResponse({
-                "data": [{"id": "it-1", "handle": "acme", "name": "Acme"}]
-            })
-        if call["path"].endswith("/programs/it-1"):
-            return FakeResponse({
-                "data": {
-                    "id": "it-1",
-                    "attributes": {
-                        "name": "Acme",
-                        "handle": "acme",
-                        "scope": {
-                            "in_scope": [{
-                                "id": "asset-1",
-                                "type": "URL",
-                                "target": "https://app.acme.example",
-                                "bounty_eligible": True,
-                            }],
-                            "out_of_scope": [{
-                                "id": "asset-2",
-                                "type": "DOMAIN",
-                                "target": "legacy.acme.example",
-                            }],
-                        },
-                    },
-                }
-            })
-        raise AssertionError(call["path"])
+def test_intigriti_scope_import_is_disabled_until_researcher_contract_is_verified() -> None:
+    from core.scope_import.providers import make_scope_provider
 
-    client = FakeClient(handler)
-    programs = asyncio.run(IntigritiResearcherScopeProvider("it-token", client).fetch_programs(10))
-    assert len(programs) == 1
-    program = programs[0]
-    assert program.complete is True
-    assert len(program.assets) == 2
-    assert program.assets[0].provider_in_scope is True
-    assert program.assets[0].eligible_for_bounty is True
-    assert program.assets[1].provider_in_scope is False
-    assert all(call["method"] == "GET" for call in client.calls)
-
-
-def test_intigriti_unknown_scope_schema_fails_closed_as_incomplete() -> None:
-    def handler(call):
-        if call["path"].endswith("/programs"):
-            return FakeResponse({"data": [{"id": "it-2", "name": "Unknown"}]})
-        return FakeResponse({"data": {"id": "it-2", "attributes": {"name": "Unknown", "scope": {"targets": []}}}})
-
-    program = asyncio.run(IntigritiResearcherScopeProvider("token", FakeClient(handler)).fetch_programs(1))[0]
-    assert program.complete is False
-    assert program.assets == []
-    assert program.completeness_notes
+    with pytest.raises(ScopeProviderError, match="Company Admin credentials"):
+        make_scope_provider("intigriti", {"api_token": "not-a-company-token"})
 
 
 def test_provider_http_errors_do_not_return_empty_success() -> None:
@@ -330,7 +281,6 @@ def test_all_adapters_are_read_only_get_clients() -> None:
     providers = [
         HackerOneScopeProvider("u", "t", client),
         BugcrowdScopeProvider("u", "t", client),
-        IntigritiResearcherScopeProvider("t", client),
     ]
     # Each public adapter uses only .get; the fake client deliberately has no
     # post/patch/put/delete methods.
