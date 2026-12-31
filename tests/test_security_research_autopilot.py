@@ -153,6 +153,26 @@ class TestAiTriage:
         assert parsed["status"] == "invalid_output"
         assert parsed["triage"] == []
 
+    def test_null_optional_arrays_do_not_crash_parser(self) -> None:
+        output = json.dumps({
+            "triage": [{
+                "finding_id": "known-id",
+                "assessment": "needs_context",
+                "attacker_preconditions": None,
+                "false_positive_checks": None,
+                "local_poc_plan": None,
+                "required_local_fixtures": None,
+                "missing_context": None,
+                "known_issue_search_terms": None,
+            }]
+        })
+
+        parsed = autopilot._parse_ai_triage_output(output, ["known-id"])
+
+        assert parsed["status"] == "completed"
+        assert parsed["triage"][0]["local_poc_plan"] == []
+        assert parsed["triage"][0]["missing_context"] == []
+
 
 class TestSourceBoundary:
     def test_source_discovery_skips_vendor_build_output_and_symlinks(self, tmp_path: Path) -> None:
