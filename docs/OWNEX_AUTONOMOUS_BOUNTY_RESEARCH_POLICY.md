@@ -96,7 +96,7 @@ Each artifact must have an ID, SHA-256, origin, and capture timestamp. A local P
 - Never submit a report, contact a project, claim a bounty, or make an external transaction automatically.
 - Do not describe a draft or structurally complete package as accepted, report-ready, or payable until the evidence is reviewed against the full program terms.
 - Preserve rejected hypotheses and reasons, but do not promote them into findings.
-- Registration/KYC requirements for eventual payment are recorded separately from pre-research access requirements.
+- Registration/KYC requirements for eventual payment are recorded separately from pre-research access requirements. The catalog currently marks researcher-country eligibility and payout usability from Argentina as **unverified** for all four candidates. That uncertainty does not stop public-source research; it must be resolved after the report package is prepared and before submission/payment is relied upon. The module's `post_report_manual_checks()` exposes these residual human checks without placing them in the autonomous research gate.
 
 ## Runtime use
 
@@ -106,6 +106,7 @@ Load the catalog with:
 from cores.opportunity.autonomous_bounty_policy import (
     assess_research_readiness,
     load_program_catalog,
+    post_report_manual_checks,
     program_report_preflight_blockers,
     rank_programs,
 )
@@ -114,6 +115,7 @@ programs = load_program_catalog()
 for program in rank_programs(programs):
     print(program.program_id, assess_research_readiness(program))
     print(program_report_preflight_blockers(program))
+    print(post_report_manual_checks(program))
 ```
 
 The policy module performs no network requests and no scanning. A discovery worker must refresh the source evidence before acting on the catalog. The current catalog intentionally leaves Flux buildability and all source-to-deployment matches unverified; Metric remains component-limited; SushiSwap and ICHI remain blocked from autonomous intake until their public source maps are verified.
