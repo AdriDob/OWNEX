@@ -459,6 +459,7 @@ class TestRevenueAPI:
 
 def test_revenue_submit_route_returns_503_until_report_approval_exists() -> None:
     from fastapi import HTTPException
+
     from api.routers.revenue import submit_report
 
     with pytest.raises(HTTPException) as exc:
