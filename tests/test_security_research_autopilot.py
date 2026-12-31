@@ -415,6 +415,85 @@ class TestFoundryPocExecution:
         assert "FFI" in (error or "")
 
 
+class TestManualReportDraft:
+    def test_report_contains_reproducible_evidence_and_keeps_deployment_claim_unverified(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        repo = tmp_path / "repository"
+        test_file = repo / "test" / "ownex_generated" / "OwnexCandidate_a1b2c3d4e5f6a7b8.t.sol"
+        test_file.parent.mkdir(parents=True)
+        test_file.write_text(
+            "// OWNEX_GENERATED_TEST\npragma solidity ^0.8.20; "
+            "contract PoCTest { function testExploit() public { assert(uint256(2) > 1); } }",
+            encoding="utf-8",
+        )
+        report = autopilot._render_report_draft(
+            {
+                "title": "Sample Protocol",
+                "program_url": "https://immunefi.com/bug-bounty/sample-protocol/information/",
+                "reward_schedule": [{"severity": "high", "min_reward_usd": 5000, "max_reward_usd": 25000}],
+            },
+            {
+                "scope_asset_url": "https://github.com/sample-org/sample-contracts",
+                "repo_url": "https://github.com/sample-org/sample-contracts.git",
+                "scope_subpath": "",
+            },
+            "a" * 40,
+            {
+                "id": "a1b2c3d4e5f6a7b8",
+                "title": "Potential unauthorized withdrawal",
+                "source": "slither",
+                "detector": "reentrancy-eth",
+                "vulnerability_type": "reentrancy",
+                "severity": "high",
+                "confidence": 0.9,
+                "locations": [{"file": "src/Vault.sol", "lines": [20, 21]}],
+            },
+            {
+                "assessment": "likely_true",
+                "root_cause": "External interaction precedes state update.",
+                "attacker_preconditions": ["Attacker can call withdraw."],
+                "potential_impact": "Potential repeated withdrawal.",
+                "false_positive_checks": ["Check reentrancy guards."],
+                "known_issue_search_terms": ["reentrancy"],
+            },
+            {
+                "success": True,
+                "test_path": "test/ownex_generated/OwnexCandidate_a1b2c3d4e5f6a7b8.t.sol",
+                "test_sha256": "b" * 64,
+                "output": "[PASS] testExploit()\nSuite result: ok. 1 passed; 0 failed",
+            },
+            repo,
+        )
+
+        assert "LOCAL_POC_PASSED_UNVERIFIED" in report
+        assert "Explicit in-scope asset:" in report
+        assert "Analyzed commit:" in report
+        assert "forge test --offline --match-path" in report
+        assert "LOCAL POC" in report or "local test" in report.lower()
+        assert "does not prove that the same behavior exists in deployed program state" in report
+        assert "[PASS] testExploit()" in report
+        assert "pragma solidity" in report
+        assert "OWNEX did not submit this report." in report
+
+    def test_report_without_passing_poc_is_not_submission_ready(self, tmp_path: Path) -> None:
+        repo = tmp_path / "repository"
+        repo.mkdir()
+        report = autopilot._render_report_draft(
+            {"title": "Sample", "program_url": "https://example.invalid", "reward_schedule": []},
+            {"scope_asset_url": "scope", "repo_url": "repo", "scope_subpath": ""},
+            "c" * 40,
+            {"id": "x", "title": "Candidate", "locations": []},
+            None,
+            {"success": False, "output": "Assertion failed"},
+            repo,
+        )
+
+        assert "NOT_READY_FOR_SUBMISSION" in report
+        assert "This report is not ready for submission." in report
+
+
 class TestFindingEvidenceAndReadiness:
     def test_static_analyzer_result_is_only_a_hypothesis(self, tmp_path: Path) -> None:
         finding = autopilot._result_to_finding(
