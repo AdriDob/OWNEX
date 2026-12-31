@@ -9,9 +9,9 @@ from fastapi import HTTPException
 
 from api.routers.auto_submit import approve_submission, trigger_elite_submission
 from api.routers.reports import submit_report_to_platform_endpoint
+from cores.auto_submit.pipeline import AutoSubmitPipeline
 from cores.revenue.pipeline import RevenuePipeline as DuplicateRevenuePipeline
 from cores.tracking.service import submit_report_to_platform
-from cores.auto_submit.pipeline import AutoSubmitPipeline
 
 
 @pytest.mark.parametrize(
