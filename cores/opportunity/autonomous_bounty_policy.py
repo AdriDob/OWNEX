@@ -101,6 +101,10 @@ class ResearchReadiness:
 
     @property
     def can_start_autonomous_research(self) -> bool:
+        return self.status == "research_ready"
+
+    @property
+    def can_start_component_limited_research(self) -> bool:
         return self.status in {"research_ready", "research_partial"}
 
 
@@ -313,7 +317,6 @@ def program_report_preflight_blockers(program: BountyProgramProfile) -> tuple[st
     if program.poc_required is not True:
         blockers.append("runnable_poc_requirement_not_verified")
     return tuple(blockers)
-
 
 
 def post_report_manual_checks(program: BountyProgramProfile) -> tuple[str, ...]:
