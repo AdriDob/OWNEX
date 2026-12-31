@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import uuid
 from typing import Any
 
 from core.revenue_multiplier.config import RevenueMultiplierConfig
@@ -23,24 +22,20 @@ class BugBountyHunter:
         return list(self._findings)
 
     def run_full_pipeline(self, domain: str) -> list[Finding]:
-        logger.info("Bug bounty pipeline starting for %s", domain)
-        session_id = uuid.uuid4().hex[:12]
+        """Refuse active scans until the domain has authoritative program scope."""
+        logger.warning(
+            "Bug bounty pipeline blocked for %s: verified program scope and request authorization are not integrated",
+            domain,
+        )
+        self._pipeline = {
+            "status": "blocked",
+            "reason": "verified_program_scope_required_before_active_scanning",
+            "target": domain,
+        }
         self._findings.clear()
-
-        try:
-            self._stage_subdomains(domain)
-            self._stage_urls(domain)
-            self._stage_crawl(domain)
-            self._stage_scan(domain)
-            self._stage_fuzz(domain)
-            self._stage_exploit(domain)
-            self._stage_secrets(domain)
-            self._deduplicate()
-        except Exception as e:
-            logger.exception("Pipeline failed for %s: %s", domain, e)
-
-        self._log_summary(domain, session_id)
-        return self._findings
+        raise RuntimeError(
+            "Bug bounty scanning is disabled until verified program scope and per-request authorization are enforced."
+        )
 
     def _stage_subdomains(self, domain: str) -> None:
         logger.info("Stage 1/7: Subdomain discovery — %s", domain)
@@ -151,42 +146,11 @@ class BugBountyHunter:
         self._findings = unique
 
     def _get_adapter(self, name: str) -> Any:
-        if name == "nuclei":
-            from core.revenue_multiplier.adapters.base import NucleiAdapter
-
-            return NucleiAdapter(binary=self._config.nuclei_binary)
-        if name == "katana":
-            from core.revenue_multiplier.adapters.base import KatanaAdapter
-
-            return KatanaAdapter(binary=self._config.katana_binary)
-        if name == "ffuf":
-            from core.revenue_multiplier.adapters.base import FfufAdapter
-
-            return FfufAdapter(binary=self._config.ffuf_binary)
-        if name == "subfinder":
-            from core.revenue_multiplier.adapters.base import SubfinderAdapter
-
-            return SubfinderAdapter(binary=self._config.subfinder_binary)
-        if name == "assetfinder":
-            from core.revenue_multiplier.adapters.base import SubfinderAdapter
-
-            return SubfinderAdapter(binary="assetfinder")
-        if name == "gau":
-            from core.revenue_multiplier.adapters.base import GauAdapter
-
-            return GauAdapter()
-        if name == "sqlmap":
-            from core.revenue_multiplier.adapters.base import SqlmapAdapter
-
-            return SqlmapAdapter()
-        if name == "xsstrike":
-            from core.revenue_multiplier.adapters.base import XSStrikeAdapter
-
-            return XSStrikeAdapter()
-        if name == "gitleaks":
-            from core.revenue_multiplier.adapters.base import GitleaksAdapter
-
-            return GitleaksAdapter()
+        """Withhold every bounty adapter until verified program scope exists."""
+        logger.warning(
+            "Blocked bounty adapter %s: verified program scope and per-request authorization are unavailable",
+            name,
+        )
         return None
 
     def _log_summary(self, domain: str, session_id: str) -> None:

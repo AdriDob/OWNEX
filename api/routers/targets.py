@@ -104,6 +104,11 @@ def get_target_detail(target_id: int):
 
 @router.post("/{target_id}/scan")
 async def trigger_target_scan(target_id: int, body: ScanTriggerRequest):
+    raise HTTPException(
+        status_code=503,
+        detail="Target scanning is disabled until verified program scope and authorization are enforced.",
+    )
+
     from cores.orchestrator.scan_service import launch_scan
     from database import db
 

@@ -316,42 +316,11 @@ def get_pending_submissions() -> dict[str, Any]:
 
 @router.post("/approve/{finding_id}")
 def approve_submission(finding_id: int) -> dict[str, Any]:
-    """Manually approve a finding for submission."""
-    session = db.SessionLocal()
-    try:
-        finding = session.query(models.Finding).filter(models.Finding.id == finding_id).first()
-        if not finding:
-            raise HTTPException(status_code=404, detail=f"Finding {finding_id} not found")
-
-        thresholds = _get_elite_thresholds()
-
-        # Check rate limit
-        within_limit, rate_msg = _check_rate_limit(thresholds.max_submissions_per_hour)
-        if not within_limit:
-            raise HTTPException(status_code=429, detail=rate_msg)
-
-        # Trigger auto-submit pipeline
-        from cores.auto_submit.pipeline import get_auto_submit_pipeline
-
-        pipeline = get_auto_submit_pipeline()
-        result = pipeline.on_finding_confirmed(finding_id, {"manual_approval": True})
-
-        logger.info("[AUTO-SUBMIT API] Manually approved finding %s: %s", finding_id, result)
-
-        return {
-            "success": True,
-            "action": "manually_approved",
-            "finding_id": finding_id,
-            "message": "Finding approved for submission",
-            "pipeline_result": result,
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("Failed to approve submission for finding %s: %s", finding_id, e)
-        raise HTTPException(status_code=500, detail=f"Failed to approve: {str(e)}") from e
-    finally:
-        session.close()
+    """Temporarily disable approval until it is persisted against report content."""
+    raise HTTPException(
+        status_code=503,
+        detail="Submission approval is disabled until the reviewer, timestamp and exact report digest are recorded.",
+    )
 
 
 @router.post("/reject/{finding_id}")
@@ -467,47 +436,8 @@ def get_submission_history(limit: int = 50, offset: int = 0) -> dict[str, Any]:
 
 @router.post("/trigger/{finding_id}")
 def trigger_elite_submission(finding_id: int) -> dict[str, Any]:
-    """Trigger elite submission for a finding (bypasses approval check)."""
-    session = db.SessionLocal()
-    try:
-        finding = session.query(models.Finding).filter(models.Finding.id == finding_id).first()
-        if not finding:
-            raise HTTPException(status_code=404, detail=f"Finding {finding_id} not found")
-
-        thresholds = _get_elite_thresholds()
-
-        # Check elite gate
-        passes_elite, rejection_reason = _check_elite_gate(finding_id, thresholds)
-        if not passes_elite:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Finding does not pass elite gate: {rejection_reason}",
-            )
-
-        # Check rate limit
-        within_limit, rate_msg = _check_rate_limit(thresholds.max_submissions_per_hour)
-        if not within_limit:
-            raise HTTPException(status_code=429, detail=rate_msg)
-
-        # Trigger auto-submit pipeline with elite bypass
-        from cores.auto_submit.pipeline import get_auto_submit_pipeline
-
-        pipeline = get_auto_submit_pipeline()
-        result = pipeline.on_finding_confirmed(finding_id, {"elite_bypass": True})
-
-        logger.info("[AUTO-SUBMIT API] Triggered elite submission for finding %s: %s", finding_id, result)
-
-        return {
-            "success": True,
-            "action": "elite_submission",
-            "finding_id": finding_id,
-            "message": "Elite finding submitted",
-            "pipeline_result": result,
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("Failed to trigger elite submission for finding %s: %s", finding_id, e)
-        raise HTTPException(status_code=500, detail=f"Failed to trigger submission: {str(e)}") from e
-    finally:
-        session.close()
+    """Disable the legacy elite bypass; report-bound human approval is required."""
+    raise HTTPException(
+        status_code=503,
+        detail="Elite submission bypass is disabled; report-bound human approval is required.",
+    )

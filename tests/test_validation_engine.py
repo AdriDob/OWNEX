@@ -8,17 +8,19 @@ Cubre:
   - HTTP Adapter (fire, build_url, compare_responses)
   - Validation Engine (dry run + ciclo completo con mock)
 """
+# ruff: noqa: I001
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
-
+# isort: off
 import pytest
+from unittest.mock import MagicMock, patch
+# isort: on
 
 from core.validation.adapters import HTTPAdapter, ProbeResponse
 from core.validation.economic_scorer import EconomicScorer
-from core.validation.engine import ValidationEngine
 from core.validation.evidence_confidence import ConfidenceEngine
+from core.validation.engine import ValidationEngine
 from core.validation.models import (
     AttackCandidate,
     ConfidenceScore,
@@ -31,6 +33,7 @@ from core.validation.models import (
 )
 from core.validation.planner import ValidationPlanner
 from core.validation.promoter import ValidationPromoter
+from cores.validation.engine import ValidationEngine as DuplicateValidationEngine
 
 # ═══════════════════════════════════════════════════════════════
 # Fixtures
@@ -508,100 +511,25 @@ class TestValidationEngine:
         assert isinstance(plan, ValidationPlan)
         assert len(plan.probes) > 0
 
-    def test_real_http_validation_against_httpbin(self):
-        """Test end-to-end real contra httpbin.org. Skip si httpbin no responde rápido."""
-        import socket
-
-        # Primero verificar conectividad TCP rápida
-        try:
-            socket.setdefaulttimeout(2)
-            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            s.settimeout(2)
-            s.connect(("httpbin.org", 443))
-            s.close()
-        except (TimeoutError, OSError):
-            pytest.skip("httpbin.org no accesible (TCP timeout)")
-            return
-
-        # Luego probar con un HEAD request rápido
-        import httpx
-
-        try:
-            r = httpx.head("https://httpbin.org/get", timeout=5)
-            if r.status_code != 200:
-                pytest.skip(f"httpbin devolvió {r.status_code}")
-                return
-        except (httpx.TimeoutException, httpx.ConnectError, httpx.RemoteProtocolError):
-            pytest.skip("httpbin.org no responde HTTP rápido")
-            return
-
+    def test_live_validation_is_blocked_without_scope_attestation(self):
         engine = ValidationEngine()
         candidate = AttackCandidate(
             vulnerability_type=VulnType.IDOR,
             method="GET",
-            endpoint_path="/get",
-            host="httpbin.org",
-            base_url="https://httpbin.org",
-            parameters_of_interest=["id"],
-            param_values={"id": "1"},
-            requires_auth=False,
-            reasoner_confidence=0.5,
-            signals=["Test candidate for httpbin validation"],
-        )
-
-        engine._adapter = engine._get_adapter()
-        engine._adapter._timeout = 10
-
-        plan = engine.plan_only(candidate)
-        assert plan.estimated_cost >= 2
-
-        result = engine.run(candidate, dry_run=False)
-        assert result.result is not None
-        assert result.result.baseline is not None
-        assert result.result.baseline.status_code == 200
-        assert result.result.baseline.success
-        assert result.result.baseline.response_time_ms > 0
-
-    def test_real_validation_cycle(self):
-        """Ciclo completo real contra httpbin. Requiere httpbin 200."""
-        import socket
-
-        try:
-            socket.setdefaulttimeout(3)
-            socket.socket(socket.AF_INET, socket.SOCK_STREAM).connect(("httpbin.org", 443))
-        except (TimeoutError, OSError):
-            pytest.skip("httpbin.org no accesible")
-            return
-        engine = ValidationEngine()
-        candidate = AttackCandidate(
-            vulnerability_type=VulnType.IDOR,
-            method="GET",
-            endpoint_path="/get",
-            host="httpbin.org",
-            base_url="https://httpbin.org",
-            parameters_of_interest=["id"],
-            param_values={"id": "1"},
-            requires_auth=False,
-            reasoner_confidence=0.6,
+            endpoint_path="/api/users/123",
+            host="api.example.invalid",
+            base_url="https://api.example.invalid",
+            target_id=1,
         )
 
         result = engine.run(candidate, dry_run=False)
 
-        assert result.result is not None
-        assert result.confidence is not None
-        assert result.duration_ms > 0
+        assert result.execution_blocked is True
+        assert result.result is None
+        assert result.confidence is None
+        assert not result.promoted
+        assert "verified program scope" in result.decision.rejected_reason.lower()
 
-        baseline = result.result.baseline
-        assert baseline is not None
-        if baseline.status_code != 200:
-            pytest.skip(f"httpbin devolvió {baseline.status_code}")
-            return
-        assert baseline.success
-        assert baseline.response_time_ms > 0
-
-        for probe in result.result.probes:
-            assert probe.status_code == 200
-            assert probe.response_size > 0
 
     def test_promoter_rejects_low_confidence(self):
         promoter = ValidationPromoter()
@@ -622,8 +550,8 @@ class TestValidationEngine:
         assert not decision.promoted
         assert len(decision.rejected_reason) > 0
 
-    def test_promoter_creates_finding_with_db_session(self, sample_validation_result):
-        """Verifica que promoter crea Finding en DB mockeada."""
+    def test_promoter_blocks_finding_without_scope_attestation(self, sample_validation_result):
+        """Confidence alone must not create a Finding without verified scope."""
         promoter = ValidationPromoter()
         candidate = AttackCandidate(
             vulnerability_type=VulnType.IDOR,
@@ -634,35 +562,16 @@ class TestValidationEngine:
             signals=["IDOR detected"],
             target_id=1,
         )
-
-        # Mock de sesión de DB con id real en el finding
-        from database import models
-
         mock_session = MagicMock()
-
-        # Interceptar session.add para asignar id al finding
-        real_finding = None
-
-        def _add_side_effect(obj):
-            nonlocal real_finding
-            if isinstance(obj, models.Finding):
-                real_finding = obj
-
-        mock_session.add.side_effect = _add_side_effect
-
-        def _flush_side_effect():
-            if real_finding is not None:
-                real_finding.id = 42
-
-        mock_session.flush.side_effect = _flush_side_effect
 
         decision = promoter.promote(candidate, sample_validation_result, session=mock_session)
 
-        assert decision.promoted
-        assert decision.finding_id == 42
+        assert not decision.promoted
+        assert decision.finding_id is None
         assert decision.target_id == 1
-        assert VulnType.IDOR.value in decision.title.lower()
-        assert decision.confidence.score >= 0.7
+        assert "verified program scope" in decision.rejected_reason
+        mock_session.add.assert_not_called()
+        mock_session.flush.assert_not_called()
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -671,51 +580,27 @@ class TestValidationEngine:
 
 
 @patch("core.validation.adapters.HTTPAdapter.fire")
-def test_engine_end_to_end_with_mock_http(mock_fire):
-    """Ciclo completo: engine ejecuta probes mock → confidence → promote."""
-    # Mock responses: baseline 200, probe 200 con data leak
-    mock_fire.side_effect = [
-        ProbeResponse(status_code=200, body='{"id":1,"name":"user1"}', body_bytes=30, elapsed_ms=100.0, success=True),
-        ProbeResponse(status_code=200, body='{"id":2,"name":"user2"}', body_bytes=30, elapsed_ms=105.0, success=True),
-        ProbeResponse(status_code=200, body='{"id":1,"name":"user1"}', body_bytes=30, elapsed_ms=95.0, success=True),
-    ]
-
+def test_engine_end_to_end_with_mock_http_is_blocked(mock_fire):
+    """A mocked HTTP response cannot bypass the program-scope gate."""
     engine = ValidationEngine()
     candidate = AttackCandidate(
         vulnerability_type=VulnType.IDOR,
         method="GET",
         endpoint_path="/api/users/1",
-        host="api.test.com",
-        base_url="https://api.test.com",
-        parameters_of_interest=["id"],
-        param_values={"id": "1"},
-        requires_auth=True,
-        auth_type="bearer",
-        reasoner_confidence=0.8,
-        signals=["Numeric ID in path", "Object reference"],
+        base_url="https://api.example.invalid",
         target_id=1,
     )
 
-    mock_session = MagicMock()
-    mock_finding = MagicMock()
-    mock_finding.id = 99
-    mock_session.add.return_value = None
-    mock_session.flush.return_value = None
+    result = engine.run(candidate)
 
-    result = engine.run(candidate, session=mock_session)
-
-    assert result.result is not None
-    assert result.confidence is not None
-    assert result.candidate.economic_score.priority >= 1
+    assert result.execution_blocked is True
+    assert result.result is None
+    assert not result.promoted
+    mock_fire.assert_not_called()
 
 
 @patch("core.validation.adapters.HTTPAdapter.fire")
-def test_engine_rejects_when_no_data_leak(mock_fire):
-    """Si no hay data leak, no debe promover."""
-    # Mismas respuestas en baseline y probe (sin señal)
-    same_response = ProbeResponse(status_code=200, body='{"status":"ok"}', body_bytes=15, elapsed_ms=50.0, success=True)
-    mock_fire.return_value = same_response
-
+def test_engine_rejects_when_no_data_leak_is_blocked(mock_fire):
     engine = ValidationEngine()
     candidate = AttackCandidate(
         vulnerability_type=VulnType.IDOR,
@@ -727,6 +612,46 @@ def test_engine_rejects_when_no_data_leak(mock_fire):
     )
 
     result = engine.run(candidate)
+
+    assert result.execution_blocked is True
+    assert result.result is None
+    assert result.confidence is None
     assert not result.promoted
-    if result.confidence:
-        assert result.confidence.score < 0.4
+    mock_fire.assert_not_called()
+
+
+def test_private_execute_plan_is_also_blocked(sample_candidate: AttackCandidate):
+    engine = ValidationEngine()
+    plan = engine.plan_only(sample_candidate)
+
+    with pytest.raises(RuntimeError, match="verified program scope"):
+        engine._execute_plan(sample_candidate, plan)
+
+
+
+def test_duplicate_cores_validation_engine_is_also_blocked(sample_candidate: AttackCandidate):
+    engine = DuplicateValidationEngine()
+
+    result = engine.run(sample_candidate, dry_run=False)
+
+    assert result.execution_blocked is True
+    assert result.result is None
+    assert result.confidence is None
+    assert not result.promoted
+
+
+
+def test_private_validation_adapter_path_is_blocked(sample_candidate: AttackCandidate):
+    engine = ValidationEngine()
+    plan = engine.plan_only(sample_candidate)
+
+    with pytest.raises(RuntimeError, match="verified program scope"):
+        engine._execute_with_adapter(sample_candidate, plan)
+
+
+def test_private_injected_probe_path_is_blocked(sample_candidate: AttackCandidate):
+    engine = ValidationEngine(probe_engine=MagicMock())
+    plan = engine.plan_only(sample_candidate)
+
+    with pytest.raises(RuntimeError, match="verified program scope"):
+        engine._execute_with_probe_engine(sample_candidate, plan)

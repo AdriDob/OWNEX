@@ -44,6 +44,17 @@ curl -X POST http://localhost:20128/v1/chat/completions \
 |----------|-------|
 | `OPENCODE_API_KEY` | `omniroute` |
 | `OPENCODE_BASE_URL` | `http://localhost:20128/v1` |
+| `OPENCODE_MODEL` | `oc/nemotron-3.5-lightning-free` (or another model published by the configured gateway) |
+| `OWNEX_SECURITY_RESEARCH_MODEL` | Optional override used only by the autonomous security triage runner |
+
+For autonomous security research, model selection order is:
+1. `OWNEX_SECURITY_RESEARCH_MODEL`
+2. `OPENCODE_MODEL`
+3. `deepseek-v4-flash-free` as the generic fallback
+
+The runner sends no tools to the model and rejects any returned candidate ID
+that was not part of the static-analysis batch. Model output is always
+unverified and never promotes a finding to confirmed status.
 
 ## Notas
 

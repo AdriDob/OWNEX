@@ -31,7 +31,9 @@ class SandboxConfig:
     # Resource limits
     CPU_LIMIT: float = 2.0  # CPU cores
     MEMORY_LIMIT_MB: int = 512  # Maximum memory in MB
+    PIDS_LIMIT: int = 128  # Maximum number of processes/threads in the container
     TIME_LIMIT_S: int = 120  # Maximum execution time in seconds
+    TMPFS_SIZE_MB: int = 64  # Writable ephemeral scratch space inside the container
 
     # Container image used for isolation
     DOCKER_IMAGE: str = "python:3.12-slim"
@@ -229,11 +231,12 @@ class Sandbox:
         if self.config.READ_ONLY_ROOTFILESYSTEM:
             args.append("--read-only")
             # Writable scratch space for commands that need it, isolated per run.
-            args.extend(["--tmpfs", "/tmp:rw,noexec,nosuid,size=64m"])
+            args.extend(["--tmpfs", f"/tmp:rw,noexec,nosuid,size={self.config.TMPFS_SIZE_MB}m"])
 
         # The Docker socket is deliberately never mounted (PROHIBIT_DOCKER_SOCKET).
 
         args.extend(["--memory", f"{self.config.MEMORY_LIMIT_MB}m"])
+        args.extend(["--pids-limit", str(self.config.PIDS_LIMIT)])
         args.extend(["--cpus", str(self.config.CPU_LIMIT)])
 
         for path in self.config.READ_ONLY_HOST_PATHS:

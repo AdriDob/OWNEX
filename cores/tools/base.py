@@ -91,6 +91,7 @@ class BaseTool:
         args: list[str],
         timeout: int = 120,
         input_data: str | None = None,
+        cwd: str | None = None,
     ) -> ToolResult:
         """Execute the tool and return structured results."""
         cmd = [self._binary] + args
@@ -102,6 +103,7 @@ class BaseTool:
                 capture_output=True,
                 text=True,
                 timeout=timeout,
+                cwd=cwd,
             )
             elapsed = int((datetime.now(UTC) - start).total_seconds() * 1000)
             if proc.returncode != 0:

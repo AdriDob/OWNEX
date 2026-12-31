@@ -4,7 +4,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from core.revenue.pipeline import PipelineResult
 from cores.auto_submit.pipeline import AutoSubmitPipeline, get_auto_submit_pipeline
 
 
@@ -118,12 +117,17 @@ def test_review_between_thresholds(mock_db, mock_scorer_cls, mock_classifier_cls
 @patch("cores.auto_submit.pipeline.get_bus")
 @patch("cores.auto_submit.pipeline.get_vault")
 @patch("cores.auto_submit.pipeline.get_revenue_pipeline")
-def test_elite_auto_submits(mock_get_revenue, mock_get_vault, mock_get_bus, mock_db, mock_scorer_cls, mock_classifier_cls, pipeline):
-    mock_db.SessionLocal.side_effect = None
+def test_elite_auto_submit_is_queued_for_review(
+    mock_get_revenue,
+    mock_get_vault,
+    mock_get_bus,
+    mock_db,
+    mock_scorer_cls,
+    mock_classifier_cls,
+    pipeline,
+):
     mock_session = MagicMock()
     mock_session.query.return_value.filter.return_value.first.return_value = _make_finding(id_=1)
-    mock_session2 = MagicMock()
-    mock_session2.query.return_value.filter.return_value.first.return_value = None  # no target
     mock_db.SessionLocal.return_value = mock_session
 
     scorer = MagicMock()
@@ -133,55 +137,17 @@ def test_elite_auto_submits(mock_get_revenue, mock_get_vault, mock_get_bus, mock
     classifier.classify.return_value = _make_classification(passed=True)
     mock_classifier_cls.return_value = classifier
 
-    mock_vault = MagicMock()
-    mock_vault.get.return_value = "test-key-123"
-    mock_get_vault.return_value = mock_vault
-
-    pipeline_result = PipelineResult(success=True, submission_id=42)
-    mock_revenue = MagicMock()
-    mock_revenue.submit_report.return_value = pipeline_result
-    mock_get_revenue.return_value = mock_revenue
-
     mock_bus = MagicMock()
     mock_get_bus.return_value = mock_bus
 
-    result = pipeline.on_finding_confirmed(1)
-    assert result["action"] == "auto_submitted"
+    with patch("cores.auto_submit.pipeline.get_setting", return_value=False):
+        result = pipeline.on_finding_confirmed(1)
 
-    scorer = MagicMock()
-    scorer.score.return_value = _make_quality_score(90.0)
-    mock_scorer_cls.return_value = scorer
-    classifier = MagicMock()
-    classifier.classify.return_value = _make_classification(passed=True)
-    mock_classifier_cls.return_value = classifier
-
-    mock_vault = MagicMock()
-    mock_vault.get.return_value = "test-key-123"
-    mock_get_vault.return_value = mock_vault
-
-    pipeline_result = PipelineResult(success=True, submission_id=42)
-    mock_revenue = MagicMock()
-    mock_revenue.submit_report.return_value = pipeline_result
-    mock_get_revenue.return_value = mock_revenue
-
-    mock_bus = MagicMock()
-    mock_get_bus.return_value = mock_bus
-
-    result = pipeline.on_finding_confirmed(1)
-    assert result["action"] == "auto_submitted"
-    assert result["score"] == 90.0
-    assert result["submission_id"] == 42
-    mock_revenue.submit_report.assert_called_once()
-    mock_bus.publish.assert_called_once_with(
-        "auto_submit:executed",
-        finding_id=1,
-        platform="hackerone",
-        score=90.0,
-        success=True,
-        submission_id=42,
-        error=None,
-        submit_reason="elite_auto_approve",
-    )
+    assert result["action"] == "queued_for_review"
+    assert result["queue_reason"] == "automatic_submission_disabled_until_report_bound_approval"
+    mock_get_revenue.assert_not_called()
+    mock_get_vault.assert_not_called()
+    mock_bus.publish.assert_called_once()
 
 
 @patch("cores.auto_submit.pipeline.QualityClassifier")

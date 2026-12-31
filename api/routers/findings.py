@@ -34,6 +34,21 @@ class FindingUpdate(BaseModel):
     status: str | None = None
 
 
+_ALLOWED_FINDING_STATUSES = {"open", "in_progress", "rejected"}
+
+
+def _validate_finding_status(status: str) -> str:
+    normalized = status.strip().lower()
+    if normalized == "confirmed":
+        raise HTTPException(
+            status_code=409,
+            detail="Finding confirmation requires verified scope, evidence provenance, and an auditable review action.",
+        )
+    if not normalized:
+        raise HTTPException(status_code=422, detail="Finding status cannot be empty")
+    return normalized
+
+
 def _finding_to_dict(f) -> dict[str, Any]:
     return {
         "id": f.id,
@@ -132,17 +147,18 @@ def get_finding(finding_id: int):
 
 @router.put("/{finding_id}/status")
 def update_finding_status(finding_id: int, body: StatusUpdate):
-    """Update finding status (open/confirmed/rejected/in_progress)."""
+    """Update non-confirmation lifecycle states; confirmation is gated separately."""
+    requested_status = _validate_finding_status(body.status)
     session = db.SessionLocal()
     try:
         f = session.query(models.Finding).filter(models.Finding.id == finding_id).first()
         if not f:
             raise HTTPException(status_code=404, detail="Finding not found")
         old_status = f.status
-        f.status = body.status
+        f.status = requested_status
         session.commit()
         result = _finding_to_dict(f)
-        if old_status != body.status:
+        if old_status != requested_status:
             try:
                 from cores.events.event_bus import get_event_bus
 
@@ -153,7 +169,7 @@ def update_finding_status(finding_id: int, body: StatusUpdate):
                     title=f.title,
                     severity=f.severity,
                     old_status=old_status,
-                    new_status=body.status,
+                    new_status=requested_status,
                     target_id=f.target_id,
                 )
             except Exception:
@@ -165,7 +181,8 @@ def update_finding_status(finding_id: int, body: StatusUpdate):
 
 @router.patch("/{finding_id}")
 def update_finding(finding_id: int, body: FindingUpdate):
-    """Update finding notes and/or status."""
+    """Update finding notes and/or non-confirmation status."""
+    requested_status = _validate_finding_status(body.status) if body.status is not None else None
     session = db.SessionLocal()
     try:
         f = session.query(models.Finding).filter(models.Finding.id == finding_id).first()
@@ -175,8 +192,8 @@ def update_finding(finding_id: int, body: FindingUpdate):
             f.notes = body.notes
         if body.status is not None:
             old_status = getattr(f, "status", "")
-            f.status = body.status
-            if old_status != body.status:
+            f.status = requested_status
+            if old_status != requested_status:
                 try:
                     from cores.events.event_bus import get_event_bus
 
@@ -187,7 +204,7 @@ def update_finding(finding_id: int, body: FindingUpdate):
                         title=f.title,
                         severity=f.severity,
                         old_status=old_status,
-                        new_status=body.status,
+                        new_status=requested_status,
                         target_id=f.target_id,
                     )
                 except Exception:

@@ -379,6 +379,22 @@ def get_security_jobs() -> list[JobDefinition]:
         )
     )
 
+    # Autonomous, local-only source research — one scoped repository every 6 hours.
+    jobs.append(
+        _cron_job(
+            job_id="security_autonomous_source_research",
+            app_id="security",
+            handler="scripts.security_research_autopilot:run_scheduled_research_cycle",
+            cron="0 */6 * * *",
+            args=[],
+            metadata={
+                "cycle": "security",
+                "type": "autonomous_source_research",
+                "desc": "analiza repositorios declarados en scope y guarda evidencia local sin pruebas live ni auto-envio",
+            },
+        )
+    )
+
     # Security bounty platform discovery — every 2 hours
     jobs.append(
         _discovery_job(

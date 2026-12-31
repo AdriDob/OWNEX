@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from sqlalchemy import text
 
 from apps.aegis.engines.recon import ReconEngine
@@ -134,6 +134,11 @@ async def scans_today():
 
 @router.post("/scans/recon")
 async def run_recon(target_id: int):
+    raise HTTPException(
+        status_code=503,
+        detail="Aegis reconnaissance is disabled until verified program scope and authorization are enforced.",
+    )
+
     engine = ReconEngine()
     result = await engine.run(target_id)
     return result
@@ -141,6 +146,11 @@ async def run_recon(target_id: int):
 
 @router.post("/scans/full")
 async def run_full_scan(target_id: int):
+    raise HTTPException(
+        status_code=503,
+        detail="Aegis scanning is disabled until verified program scope and authorization are enforced.",
+    )
+
     engine = ScannerEngine()
     result = await engine.run_full(target_id)
     return result
@@ -249,7 +259,12 @@ async def list_knowledge(category: str | None = None):
 
 @router.post("/deep-study/{target_id}")
 async def deep_study_target(target_id: int):
-    """Run AEGIS Deep Study Mode on a target — tech fingerprinting, hypotheses, playbooks, and COPILOT plan."""
+    """Temporarily disable active Deep Study until program scope is enforced."""
+    raise HTTPException(
+        status_code=503,
+        detail="Aegis Deep Study is disabled until verified program scope and authorization are enforced.",
+    )
+
     try:
         from apps.aegis.engines.deep_study import DeepStudyEngine
         from cores.tools.httpx import HttpxTool

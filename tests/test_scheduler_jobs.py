@@ -176,6 +176,16 @@ class TestSecurityJobs:
         ids = [j.job_id for j in get_security_jobs()]
         assert "security_cycle_sync" in ids
 
+    def test_autonomous_source_research_job_is_registered(self):
+        import inspect
+
+        from scripts.security_research_autopilot import run_scheduled_research_cycle
+
+        job = next(j for j in get_security_jobs() if j.job_id == "security_autonomous_source_research")
+        assert job.handler == "scripts.security_research_autopilot:run_scheduled_research_cycle"
+        assert job.kwargs.get("cron") == "0 */6 * * *"
+        assert inspect.iscoroutinefunction(run_scheduled_research_cycle)
+
 
 class TestTradingJobs:
     def test_returns_list(self):
@@ -240,8 +250,8 @@ class TestGetAllJobs:
     def test_total_jobs_count(self):
         total = sum(len(jobs) for jobs in get_all_jobs().values())
         assert (
-            total == 65
-        )  # 14 cycles: security(17) + forge(13) + pulse(10) + vault(2) + atlas(2) + direct_work(7) + investment(3) + qa(1) + evolution(1) + knowledge(1) + trading(3) + integrations(1) + execution(3) + live_pipeline(1)
+            total == 66
+        )  # 14 cycles: security(18) + forge(13) + pulse(10) + vault(2) + atlas(2) + direct_work(7) + investment(3) + qa(1) + evolution(1) + knowledge(1) + trading(3) + integrations(1) + execution(3) + live_pipeline(1)
 
     def test_all_jobs_have_unique_ids(self):
         all_ids = []

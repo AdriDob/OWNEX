@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.sql import func
 
 from .db import Base
@@ -25,6 +25,7 @@ class Program(Base):
     scope_summary = Column(Text, nullable=True)
     rewards_text = Column(Text, nullable=True)
     exclusions_text = Column(Text, nullable=True)
+    provider_exclusions_text = Column(Text, nullable=True)
     policy_text = Column(Text, nullable=True)
     technologies = Column(Text, nullable=True)  # JSON array
     assets = Column(Text, nullable=True)  # JSON array of in-scope asset descriptors
@@ -37,6 +38,10 @@ class Program(Base):
     # Scope tracking
     last_scope_fetch = Column(DateTime(timezone=True), nullable=True)
     last_scope_hash = Column(String, nullable=True)
+    # Imported platform data is never an authorization decision. Only a separate
+    # review workflow may move this state out of imported_unverified.
+    scope_state = Column(String(32), nullable=False, default="unknown", server_default="unknown")
+    scope_source = Column(String(32), nullable=True)
 
     # Stats
     total_reports = Column(Integer, default=0)
@@ -80,9 +85,62 @@ class ScopeDocument(Base):
     hash = Column(String, nullable=True, index=True)  # For change detection
     assets_extracted = Column(Text, nullable=True)  # JSON array of extracted assets
     changes_from_previous = Column(Text, nullable=True)  # JSON describing what changed
+    source_type = Column(String(32), nullable=False, default="manual", server_default="manual")
+    source_version = Column(String(128), nullable=True)
+    scope_state = Column(String(32), nullable=False, default="unknown", server_default="unknown")
+    is_complete = Column(Boolean, nullable=False, default=False, server_default="false")
+    source_updated_at = Column(DateTime(timezone=True), nullable=True)
 
     fetched_at = Column(DateTime(timezone=True), server_default=func.now())
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class ScopeReviewDecision(Base):
+    """Append-only human decision tied to one exact provider snapshot and asset."""
+
+    __tablename__ = "scope_review_decisions"
+    __table_args__ = (
+        CheckConstraint("decision IN ('include', 'exclude')", name="ck_scope_review_decision"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    program_id = Column(Integer, ForeignKey("programs.id", ondelete="RESTRICT"), nullable=False, index=True)
+    scope_document_id = Column(Integer, ForeignKey("scope_documents.id", ondelete="RESTRICT"), nullable=False, index=True)
+    asset_id = Column(Integer, ForeignKey("assets.id", ondelete="RESTRICT"), nullable=False, index=True)
+    snapshot_hash = Column(String(64), nullable=False, index=True)
+    decision = Column(String(16), nullable=False)
+    reason = Column(Text, nullable=False)
+    reviewer_user_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
+    reviewer_username = Column(String(128), nullable=False)
+    reviewed_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), index=True)
+
+
+class ScopePolicyVersion(Base):
+    """Immutable policy compiled from human review of one exact scope snapshot.
+
+    approved_not_enforced means review is complete and the policy is compiled,
+    but no runtime enforcement engine has loaded it.
+    """
+
+    __tablename__ = "scope_policy_versions"
+    __table_args__ = (
+        UniqueConstraint("program_id", "version", name="uq_scope_policy_program_version"),
+        CheckConstraint("status IN ('approved_not_enforced', 'superseded', 'invalidated')", name="ck_scope_policy_status"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    program_id = Column(Integer, ForeignKey("programs.id", ondelete="RESTRICT"), nullable=False, index=True)
+    scope_document_id = Column(Integer, ForeignKey("scope_documents.id", ondelete="RESTRICT"), nullable=False, index=True)
+    snapshot_hash = Column(String(64), nullable=False, index=True)
+    version = Column(Integer, nullable=False)
+    status = Column(String(32), nullable=False, default="approved_not_enforced", server_default="approved_not_enforced", index=True)
+    policy_json = Column(Text, nullable=False)
+    policy_hash = Column(String(64), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
+    created_by_username = Column(String(128), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    invalidated_at = Column(DateTime(timezone=True), nullable=True)
+    invalidation_reason = Column(Text, nullable=True)
 
 
 class ProgramIntel(Base):
@@ -285,3 +343,55 @@ class AdapterPerformanceMetrics(Base):
             )
         # Recalculate priority score
         # (will be accessed via priority_score_calculated property)
+
+
+
+class ScopeRequestAudit(Base):
+    """Append-only provenance for each per-request scope preflight."""
+
+    __tablename__ = "scope_request_audits"
+    __table_args__ = (
+        CheckConstraint(
+            "decision IN ('preflight_allowed', 'denied')",
+            name="ck_scope_request_audit_decision",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    requested_program_id = Column(Integer, nullable=False, index=True)
+    requested_policy_version_id = Column(Integer, nullable=False, index=True)
+    program_id = Column(Integer, ForeignKey("programs.id", ondelete="RESTRICT"), nullable=True, index=True)
+    scope_document_id = Column(
+        Integer,
+        ForeignKey("scope_documents.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+    policy_version_id = Column(
+        Integer,
+        ForeignKey("scope_policy_versions.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+    snapshot_hash = Column(String(64), nullable=True, index=True)
+    policy_hash = Column(String(64), nullable=True)
+    target_url = Column(String(2048), nullable=False)
+    method = Column(String(16), nullable=False)
+    decision = Column(String(32), nullable=False, index=True)
+    reason = Column(Text, nullable=False)
+    redirect_from_audit_id = Column(
+        Integer,
+        ForeignKey("scope_request_audits.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    request_fingerprint = Column(String(64), nullable=False, index=True)
+
+    # Reserved for a future transport integration. The current preflight gate
+    # never records a response because no network request is permitted here.
+    response_status_code = Column(Integer, nullable=True)
+    response_sha256 = Column(String(64), nullable=True)
+    response_recorded_at = Column(DateTime(timezone=True), nullable=True)
+    evidence_ref = Column(String(255), nullable=True)
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)

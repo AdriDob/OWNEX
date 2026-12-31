@@ -235,18 +235,20 @@ class SecurityCycle:
         }
 
     def run_pipeline(self, context: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Run the full 7-stage Security pipeline end-to-end.
+        """Fail closed until the pipeline receives an authoritative scope attestation."""
+        logger.warning(
+            "Security Cycle pipeline skipped: verified program scope and authorization are not integrated."
+        )
+        return {
+            "cycle_id": None,
+            "overall": "skipped",
+            "stages_completed": 0,
+            "stages_total": len(self.STAGE_ORDER),
+            "results": [],
+            "promotion_blocked": True,
+            "reason": "verified_program_scope_required_before_recon",
+        }
 
-        Executes each registered stage executor in order (recon →
-        attack_surface → hypothesis → validation → evidence → report →
-        learning), propagating stage results into the shared context so
-        later stages consume earlier output. DB tasks are advanced as
-        each stage completes.
-
-        Returns:
-            dict with ``cycle_id``, ``stages_completed``, ``results``
-            (per-stage envelopes) and ``overall`` status.
-        """
         from cores.cycles.stages import get_executor
 
         ctx: dict[str, Any] = {

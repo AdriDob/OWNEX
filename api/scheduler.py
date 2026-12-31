@@ -26,9 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
-from core.target_intelligence import TargetPrioritizer
 from cores.agents.types import EventType  # AÑADIR PipelineState
-from cores.env.config import get_config
 from cores.events.event_bus import get_event_bus  # AÑADIR
 from cores.intelligence.reward_learning import RewardLearner
 from cores.targets.models import TargetIntel
@@ -516,97 +514,11 @@ class ScanScheduler:
             session.close()
 
     async def _stage_recon(self):
-        session = db.SessionLocal()
-        try:
-            targets = session.query(models.Target).all()
-            if not targets:
-                logger.debug("[RECON] No targets to scan")
-                return
-
-            mode = get_config().scan_mode
-
-            # Use TargetPrioritizer for EV-based ranking + attack plans
-            try:
-                learner = RewardLearner()
-                learner.analyze()
-                adjustments = learner.get_adjustments()
-            except Exception:
-                adjustments = {}
-
-            target_intel_map: dict[int, TargetIntel] = {}
-            for t in targets:
-                domain = (getattr(t, "domain", None) or "").strip()
-                intel: TargetIntel | None = None
-                if domain:
-                    intel = session.query(TargetIntel).filter(TargetIntel.domain == domain).first()
-                if intel is None:
-                    intel = session.query(TargetIntel).filter(TargetIntel.name == t.name).first()
-                if intel is not None:
-                    target_intel_map[t.id] = intel
-
-            prioritizer = TargetPrioritizer()
-            priority, results = prioritizer.prioritize(targets, target_intel_map, adjustments)
-
-            targets_with_priority = [(t, priority.get(t.id, 0.0)) for t in targets]
-            targets_with_priority.sort(key=lambda x: -x[1])
-
-            now = time.time()
-            inspected_for_log = False
-            scanned = 0
-            for target, priority_score in targets_with_priority:
-                if not self._running:
-                    break
-                last_scan = self._target_cooldowns.get(target.id, 0)
-                if (now - last_scan) < TARGET_COOLDOWN:
-                    continue
-
-                if not inspected_for_log:
-                    pr = next((r for r in results if r.target_id == target.id), None)
-                    if pr:
-                        logger.info(
-                            "[ORION] Auto-prioritized %s (EV=$%.2f, priority=%.2f, reward=$%.0f×%.0f%%×%.1fx, $%.2f/h, tech=%s, plan=%s, phases=%d)",
-                            target.name,
-                            pr.expected_value,
-                            priority_score,
-                            pr.estimated_reward,
-                            pr.acceptance_probability * 100,
-                            pr.speed_multiplier,
-                            pr.usd_per_hour,
-                            pr.attack_plan.strategies or "none",
-                            pr.attack_plan.estimated_hours,
-                            len(pr.attack_plan.phases_to_run),
-                        )
-                    inspected_for_log = True
-
-                plan = next((r.attack_plan for r in results if r.target_id == target.id), None)
-                if plan and priority_score < 0.5:
-                    logger.debug(
-                        "[RECON] Skipping %s (EV too low: priority=%.2f, budget=%.1fh)",
-                        target.name,
-                        priority_score,
-                        plan.estimated_hours,
-                    )
-                    continue
-
-                try:
-                    self._target_cooldowns[target.id] = now
-                    await self._recon_target(target, mode, session)
-                    scanned += 1
-                except Exception as e:
-                    logger.warning("[RECON] Failed on %s: %s", target.name, e)
-                    self._copilot_hook("recon", "failed", pipeline_id=target._pipeline_id, error_message=str(e))
-
-            if scanned:
-                logger.info(
-                    "[RECON] Scanned %d/%d targets (cooldown filtered %d)",
-                    scanned,
-                    len(targets),
-                    sum(1 for t in targets if (now - self._target_cooldowns.get(t.id, 0)) < TARGET_COOLDOWN),
-                )
-
-            self._last_run["recon"] = datetime.now(UTC).timestamp()
-        finally:
-            session.close()
+        """Fail closed until recon targets are linked to verified program scope."""
+        logger.warning(
+            "[RECON] Stage skipped: verified program scope and authorization are not integrated."
+        )
+        self._last_run["recon"] = datetime.now(UTC).timestamp()
 
     async def _recon_target(self, target: models.Target, mode: str, session):
         from cores.orchestrator.scan_service import launch_scan
@@ -778,149 +690,18 @@ class ScanScheduler:
             session.close()
 
     async def _stage_auto_validate(self):
-        """Ejecuta el Validation Engine sobre hypotheses generadas.
-
-        Corre después de _stage_hypothesis. Toma las hypotheses de la DB
-        las convierte a AttackCandidates y ejecuta el Validation Engine.
-        Las que pasan el filtro económico y confianza se promueven a Finding.
-        """
-        logger.info("[AUTO_VALIDATE] Running Validation Engine on hypotheses...")
-        session = db.SessionLocal()
-        try:
-            from core.validation.bridge import ValidationBridge
-
-            bridge = ValidationBridge()
-
-            # Endpoints con hypothesis pero sin validation ejecutada
-            endpoints = session.query(models.Endpoint).filter(models.Endpoint.hypothesis_id.isnot(None)).limit(50).all()
-            if not endpoints:
-                logger.info("[AUTO_VALIDATE] No endpoints with hypotheses to validate")
-                return
-
-            eps_by_target: dict[int, list[dict]] = {}
-            for ep in endpoints:
-                eps_by_target.setdefault(ep.target_id or 0, []).append(
-                    {
-                        "path": ep.path,
-                        "method": ep.method or "GET",
-                        "host": "",
-                        "target_id": ep.target_id or 0,
-                    }
-                )
-
-            for target_id, eps in eps_by_target.items():
-                target = session.query(models.Target).filter(models.Target.id == target_id).first()
-                host = target.domain if target else ""
-
-                for ep in eps:
-                    ep["host"] = host
-
-                logger.info("[AUTO_VALIDATE] Target %d: %d endpoints → validating...", target_id, len(eps))
-                results = bridge.validate_batch(eps, target_id=target_id, session=session, dry_run=False)
-
-                promoted = sum(1 for r in results if r.promoted)
-                for r in results:
-                    if r.promoted and r.confidence:
-                        logger.info(
-                            "[AUTO_VALIDATE] ✅ %s %s → Finding creado (confianza=%.0f%%)",
-                            r.candidate.method if r.candidate else "?",
-                            r.candidate.endpoint_path if r.candidate else "?",
-                            r.confidence.score * 100,
-                        )
-
-                logger.info(
-                    "[AUTO_VALIDATE] Target %d: %d validated, %d promoted to Finding",
-                    target_id,
-                    len(results),
-                    promoted,
-                )
-
-            self._last_run["auto_validate"] = datetime.now(UTC).timestamp()
-        except Exception as exc:
-            logger.exception("[AUTO_VALIDATE] Failed: %s", exc)
-            raise
-        finally:
-            session.close()
+        """Fail closed until live validation is scope-authorized."""
+        logger.warning(
+            "[AUTO_VALIDATE] Stage skipped: verified program scope and evidence provenance are not integrated."
+        )
+        self._last_run["auto_validate"] = datetime.now(UTC).timestamp()
 
     async def _stage_validate(self):
-        logger.info("[VALIDATE] Running scope-aware validation...")
-        session = db.SessionLocal()
-        try:
-            from cores.validation.loop_engine import ValidationLoopEngine
-            from cores.validation.replayer import AuthContext
-            from cores.validation.verdict_handler import VerdictHandler
-
-            findings = (
-                session.query(models.Finding).filter(models.Finding.status == "open").filter(models.Finding.severity.in_(["high", "critical"])).limit(20).all()
-            )
-            engine = ValidationLoopEngine()
-            handler = VerdictHandler(session)
-            for f in findings:
-                pipeline_id = None  # Inicializar pipeline_id
-                if f.target_id:
-                    pipeline_id = self._target_pipelines.get(f.target_id)  # OBTENER pipeline_id
-
-                if not pipeline_id:
-                    logger.warning(
-                        "[VALIDATE] No pipeline_id found for finding %d (target %d), skipping validation.",
-                        f.id,
-                        f.target_id,
-                    )
-                    continue
-
-                try:
-                    ep = session.query(models.Endpoint).filter(models.Endpoint.id == f.endpoint_id).first() if f.endpoint_id else None
-                    if not ep:
-                        self._copilot_hook(
-                            "validate",
-                            "failed",
-                            pipeline_id=pipeline_id,
-                            error_message=f"Endpoint not found for finding {f.id}",
-                        )
-                        continue
-                    vt = getattr(f, "vulnerability_type", None) or "unknown"
-                    endpoint_details = {
-                        "url": getattr(ep, "url", ""),
-                        "method": getattr(ep, "method", "GET"),
-                        "headers": {},
-                        "params": {},
-                    }
-                    baseline_ctx, probe_ctx = await self._resolve_auth_pair(session, f.target_id)
-                    auth_baseline = AuthContext(
-                        token=(baseline_ctx or {}).get("token"),
-                        cookies=(baseline_ctx or {}).get("cookies", {}),
-                        headers=(baseline_ctx or {}).get("headers", {}),
-                        label="baseline",
-                    )
-                    auth_probe = AuthContext(
-                        token=(probe_ctx or {}).get("token"),
-                        cookies=(probe_ctx or {}).get("cookies", {}),
-                        headers=(probe_ctx or {}).get("headers", {}),
-                        label="probe",
-                    )
-                    verdict = engine.evaluate(
-                        hot_path_id=f"finding_{f.id}",
-                        endpoint_details=endpoint_details,
-                        endpoint_signals={},
-                        auth_baseline=auth_baseline,
-                        auth_probe=auth_probe,
-                        vulnerability_type=vt,
-                    )
-                    handler.process_verdict(
-                        verdict=verdict,
-                        endpoint_id=ep.id,
-                        target_id=f.target_id,
-                        evidence_records=[],
-                        comparison_summary={"vulnerability_type": vt},
-                    )
-                    # Si la validación fue exitosa (el handler procesó el veredicto sin error)
-                    self._copilot_hook("validate", "completed", pipeline_id=pipeline_id)
-                except Exception as e:
-                    logger.debug("Validation failed for finding %d: %s", f.id, e)
-                    self._copilot_hook("validate", "failed", pipeline_id=pipeline_id, error_message=str(e))
-            self._last_run["validate"] = datetime.now(UTC).timestamp()
-        finally:
-            session.close()
+        """Fail closed until this scheduler has verified per-program scope."""
+        logger.warning(
+            "[VALIDATE] Stage skipped: verified program scope and evidence provenance are not integrated."
+        )
+        self._last_run["validate"] = datetime.now(UTC).timestamp()
 
     async def _stage_report(self):
         logger.info("[REPORT] Generating reports...")
@@ -1012,73 +793,12 @@ class ScanScheduler:
             session.close()
 
     async def _stage_ai_bounty(self):
-        logger.info("[AI_BOUNTY] Checking AI bounty programs...")
-        try:
-            from core.ai_bounty.engine import AIBountyEngine
+        """Fail closed until AI bounty targets have verified program scope."""
+        logger.warning(
+            "[AI_BOUNTY] Stage skipped: verified program scope and authorization are not integrated."
+        )
+        self._last_run["ai_bounty"] = datetime.now(UTC).timestamp()
 
-            engine = AIBountyEngine()
-            challenges = engine.discover_all()
-            logger.info("[AI_BOUNTY] %d AI bounty programs tracked", len(challenges))
-
-            total_findings = 0
-            for c in challenges:
-                if not c.targets:
-                    logger.info("[AI_BOUNTY] %s/%s: no targets to scan", c.platform, c.challenge_id)
-                    continue
-
-                logger.info(
-                    "[AI_BOUNTY] Scanning %s/%s: %d targets — %s",
-                    c.platform,
-                    c.challenge_id,
-                    len(c.targets),
-                    ", ".join(c.targets),
-                )
-
-                scan_result = engine.scan_challenge(
-                    platform=c.platform,
-                    challenge_id=c.challenge_id,
-                )
-                findings = scan_result.get("findings", [])
-                errors = scan_result.get("errors", [])
-                total_findings += len(findings)
-
-                if findings:
-                    logger.info(
-                        "[AI_BOUNTY] %s/%s: %d findings (%.0fms)",
-                        c.platform,
-                        c.challenge_id,
-                        len(findings),
-                        scan_result.get("scan_duration_ms", 0),
-                    )
-                if errors:
-                    for err in errors:
-                        logger.warning("[AI_BOUNTY] %s/%s scan error: %s", c.platform, c.challenge_id, err)
-
-                result = engine.assess_opportunity(c.platform, c.challenge_id)
-                if result.get("recommended_action") in ("high_priority", "worth_pursuing"):
-                    logger.info(
-                        "[AI_BOUNTY] %s/%s: EV=$%s/h — %s",
-                        c.platform,
-                        c.challenge_id,
-                        result.get("expected_value_per_hour", 0),
-                        result.get("recommended_action"),
-                    )
-
-            stats = engine.get_stats()
-            logger.info(
-                "[AI_BOUNTY] Stats: %d scans, %d findings (%d new), %d reports queued",
-                stats.get("total_scans", 0),
-                stats.get("total_findings", 0),
-                total_findings,
-                stats.get("total_reports_queued", 0),
-            )
-
-            self._last_run["ai_bounty"] = datetime.now(UTC).timestamp()
-        except ImportError as exc:
-            logger.warning("[AI_BOUNTY] Module not available: %s", exc)
-        except Exception as exc:
-            logger.warning("[AI_BOUNTY] Stage failed: %s", exc)
-            logger.debug("[AI_BOUNTY] Stage failure detail:", exc_info=True)
 
 
 # Tech tag → vuln type mapping bridges technology fingerprinting with
