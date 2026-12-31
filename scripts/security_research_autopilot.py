@@ -623,9 +623,7 @@ def _is_safe_poc_draft(draft: str) -> bool:
         r"\bnew\s+[A-Z_]\w*|\b[A-Za-z_]\w*\.[A-Za-z_]\w*\s*\(",
         draft,
     )
-    if has_target_interaction is None:
-        return False
-    return True
+    return has_target_interaction is not None
 
 
 async def _execute_foundry_test(
@@ -647,6 +645,8 @@ async def _execute_foundry_test(
     result = await sandbox.execute(
         project_root,
         [
+            'exec "$@"',
+            "ownex-poc",
             "env",
             "HOME=/tmp",
             "XDG_CACHE_HOME=/tmp/.cache",
