@@ -41,6 +41,7 @@ def _asset_export(asset: ScopeAssetData) -> dict[str, Any]:
         "instruction": asset.instruction,
         "group_name": asset.group_name,
         "source_updated_at": asset.source_updated_at.isoformat() if asset.source_updated_at else None,
+        "raw": asset.raw,
     }
 
 
@@ -107,6 +108,18 @@ def _upsert_program(session: Any, data: ProgramScopeData) -> Program:
         )
         .first()
     )
+    if program is None:
+        # Older public-discovery imports may not have stored the provider's
+        # stable ID. Reuse that catalogue row instead of duplicating the program.
+        program = (
+            session.query(Program)
+            .filter(
+                Program.platform == data.platform,
+                Program.name.ilike(data.name),
+                Program.platform_program_id.is_(None),
+            )
+            .first()
+        )
     now = datetime.now(UTC)
     if program is None:
         program = Program(
@@ -124,6 +137,7 @@ def _upsert_program(session: Any, data: ProgramScopeData) -> Program:
         session.add(program)
         session.flush()
     else:
+        program.platform_program_id = data.platform_program_id
         program.name = data.name or program.name
         program.program_url = data.program_url or program.program_url
         program.private = data.private
