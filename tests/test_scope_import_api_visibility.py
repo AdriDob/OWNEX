@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
-from api.routers.economic import _program_to_out, _scope_to_out
 
 def test_program_output_exposes_scope_state_separately_from_platform_status() -> None:
+    from types import SimpleNamespace
+
+    from api.routers.economic import _program_to_out
     program = SimpleNamespace(
         id=1,
         name="Example",
@@ -47,6 +47,7 @@ def test_scope_document_output_exposes_source_and_completeness() -> None:
     from types import SimpleNamespace
 
     from api.routers.economic import _scope_to_out
+
     doc = SimpleNamespace(
         id=22,
         program_id=1,
