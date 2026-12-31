@@ -1110,6 +1110,30 @@ def test_research_job_persists_snapshot_analysis_and_handoff_without_promoting_h
 
     monkeypatch.setattr(autopilot, "_clone_scoped_repository", fake_clone)
     monkeypatch.setattr(autopilot, "_run_slither", lambda _root, _files: ([_slither_result()], []))
+    # Keep this persistence/handoff test fully offline. Provider availability and
+    # source-review retries have dedicated tests; this test verifies artifact flow.
+    monkeypatch.setattr(
+        autopilot,
+        "_run_ai_source_review",
+        lambda *_args, **_kwargs: {
+            "status": "completed",
+            "provider": "opencode",
+            "model": "oc/nemotron-3.5-lightning-free",
+            "candidate_chunks": 1,
+            "chunks_selected": 1,
+            "chunks_omitted": 0,
+            "chunks_remaining": 0,
+            "start_offset": 0,
+            "next_chunk_offset": 0,
+            "coverage_complete": True,
+            "selected_chunk_ids": ["offline-test-chunk"],
+            "files_truncated": 0,
+            "source_files_seen": 1,
+            "findings": [],
+            "calls": [{"status": "mocked_offline"}],
+            "completed_at": "2026-12-31T00:00:00+00:00",
+        },
+    )
     monkeypatch.setattr(
         autopilot,
         "_run_ai_triage",
@@ -1162,6 +1186,9 @@ def test_research_job_persists_snapshot_analysis_and_handoff_without_promoting_h
     assert persisted_state["commit"] == "b" * 40
     assert findings[0]["classification"] == "hypothesis"
     assert findings[0]["poc_verified"] is False
+    source_review = json.loads((job_dir / "artifacts" / "source_review.json").read_text(encoding="utf-8"))
+    assert source_review["calls"][0]["status"] == "mocked_offline"
+    assert source_review["coverage_complete"] is True
     ai_triage = json.loads((job_dir / "artifacts" / "ai_triage.json").read_text(encoding="utf-8"))
     assert ai_triage["status"] == "completed"
     assert ai_triage["triage"][0]["verification_status"] == "model_assessment_unverified"

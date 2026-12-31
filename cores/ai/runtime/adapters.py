@@ -702,8 +702,10 @@ def create_opencode_adapter(model: str | None = None) -> OpenAICompatibleAdapter
         provider_id="opencode",
         name="OpenCode Free",
         api_key=os.getenv("OPENCODE_API_KEY", ""),
-        base_url=os.getenv("OPENCODE_BASE_URL", "https://api.opencode.ai/v1"),
-        model=model or os.getenv("OPENCODE_MODEL", "deepseek-v4-flash-free"),
+        # OWNEX uses the explicitly configured local OmniRoute gateway by default.
+        # Do not point external clients at the deprecated/nonexistent api.opencode.ai host.
+        base_url=os.getenv("OPENCODE_BASE_URL", "http://localhost:20128/v1"),
+        model=model or os.getenv("OPENCODE_MODEL", "oc/nemotron-3.5-lightning-free"),
         pricing=(0.0, 0.0),
         capabilities={Capability.CHAT, Capability.CODE, Capability.REASONING},
         max_context=128000,

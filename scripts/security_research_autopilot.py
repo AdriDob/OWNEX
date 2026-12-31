@@ -992,7 +992,7 @@ def _repair_failed_poc(
         "model": response.get("model")
         or os.getenv("OWNEX_SECURITY_RESEARCH_MODEL")
         or os.getenv("OPENCODE_MODEL")
-        or "deepseek-v4-flash-free",
+        or "oc/nemotron-3.5-lightning-free",
         "cost_usd": response.get("cost_usd", 0.0),
         "prompt_sha256": prompt_hash,
         "response_sha256": hashlib.sha256(raw.encode("utf-8")).hexdigest() if raw else "",
@@ -1025,7 +1025,7 @@ async def _request_opencode_triage(prompt: str) -> dict[str, Any]:
     from cores.ai.runtime.adapters import create_opencode_adapter
     from cores.ai.runtime.interfaces import AIRequest, TaskType
 
-    model = os.getenv("OWNEX_SECURITY_RESEARCH_MODEL") or os.getenv("OPENCODE_MODEL") or "deepseek-v4-flash-free"
+    model = os.getenv("OWNEX_SECURITY_RESEARCH_MODEL") or os.getenv("OPENCODE_MODEL") or "oc/nemotron-3.5-lightning-free"
     adapter = create_opencode_adapter(model=model)
     try:
         health = await adapter.check_health()
@@ -1433,7 +1433,7 @@ def _run_ai_source_review(
         "provider": "opencode",
         "model": os.getenv("OWNEX_SECURITY_RESEARCH_MODEL")
         or os.getenv("OPENCODE_MODEL")
-        or "deepseek-v4-flash-free",
+        or "oc/nemotron-3.5-lightning-free",
         **coverage,
         "commit": commit,
         "findings": [],
@@ -1521,7 +1521,7 @@ def _run_ai_triage(
     result = {
         "status": response.get("status", "provider_error"),
         "provider": response.get("provider", "opencode"),
-        "model": response.get("model", "deepseek-v4-flash-free"),
+        "model": response.get("model", "oc/nemotron-3.5-lightning-free"),
         "cost_usd": response.get("cost_usd", 0.0),
         "latency_ms": response.get("latency_ms", 0.0),
         "usage": response.get("usage", {}),

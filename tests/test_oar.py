@@ -232,11 +232,17 @@ class TestAdapters:
             assert isinstance(adapter.supported_models, list)
             assert adapter.supported_models
 
-    def test_opencode_free_adapter_allows_anonymous_requests(self):
+    def test_opencode_free_adapter_uses_local_omniroute_defaults(self, monkeypatch):
+        monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
+        monkeypatch.delenv("OPENCODE_BASE_URL", raising=False)
+        monkeypatch.delenv("OPENCODE_MODEL", raising=False)
+
         adapter = create_opencode_adapter()
 
         assert adapter._allow_anonymous is True
         assert adapter._api_key == ""
+        assert adapter._base_url == "http://localhost:20128/v1"
+        assert adapter.supported_models == ["oc/nemotron-3.5-lightning-free"]
         assert adapter._auth_headers() == {"Content-Type": "application/json"}
 
     def test_opencode_adapter_honors_gateway_key_base_url_and_model(self, monkeypatch):
