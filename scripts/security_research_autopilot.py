@@ -544,6 +544,9 @@ def _persist_poc_drafts(
         if item.get("assessment") != "likely_true":
             item["poc_draft_status"] = "skipped_not_likely_true"
             continue
+        if item.get("missing_context"):
+            item["poc_draft_status"] = "skipped_requires_missing_context"
+            continue
         if not foundry_available:
             item["poc_draft_status"] = "skipped_non_foundry_project"
             continue
