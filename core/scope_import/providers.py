@@ -231,6 +231,9 @@ class HackerOneScopeProvider:
             f"{path}/structured_scopes",
             delay_seconds=self.structured_scope_delay,
         )
+        # HackerOne scope_exclusions are reward/report-category exclusions,
+        # not an out-of-scope asset list. Preserve them separately in the raw
+        # snapshot; never turn them into asset inclusion/exclusion rules.
         exclusions = await self._fetch_paginated(client, f"{path}/scope_exclusions")
 
         assets: list[ScopeAssetData] = []
@@ -490,6 +493,9 @@ def make_scope_provider(platform: str, credentials: dict[str, str], client: Any 
             username=credentials.get("api_username", ""),
             token=credentials.get("api_token", ""),
             client=client,
+            # An injected client is used for deterministic offline tests/tools.
+            # The production-owned client uses the provider's conservative rate pacing.
+            structured_scope_delay=0.0 if client is not None else 1.25,
         )
     if name == "bugcrowd":
         return BugcrowdScopeProvider(
