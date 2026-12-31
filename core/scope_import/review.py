@@ -14,10 +14,10 @@ from typing import Any
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from cores.scope_enforcement import AssetType, ProgramScopePolicy, ScopeRule
 from database.models import User
 from database.models_assets import Asset
 from database.models_economic import Program, ScopeDocument, ScopePolicyVersion, ScopeReviewDecision
-from cores.scope_enforcement import AssetType, ProgramScopePolicy, ScopeRule
 
 
 class ScopeReviewError(Exception):
