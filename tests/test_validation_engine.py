@@ -17,9 +17,9 @@ import pytest
 
 from core.validation.adapters import HTTPAdapter, ProbeResponse
 from core.validation.economic_scorer import EconomicScorer
+from core.validation.evidence_confidence import ConfidenceEngine
 from core.validation.engine import ValidationEngine
 from cores.validation.engine import ValidationEngine as DuplicateValidationEngine
-from core.validation.evidence_confidence import ConfidenceEngine
 from core.validation.models import (
     AttackCandidate,
     ConfidenceScore,
