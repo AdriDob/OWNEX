@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from datetime import UTC, datetime
 from urllib.parse import urlparse
@@ -488,6 +489,107 @@ def test_intigriti_researcher_scope_persists_as_pending_review(tmp_path, monkeyp
             assert asset.value == "api.acme.example"
             assert asset.provider_in_scope is True
             assert asset.eligible_for_bounty is None
+            assert asset.is_in_scope is False
+            assert asset.is_active is False
+            assert asset.authorization_state == "pending_review"
+        finally:
+            session.close()
+    finally:
+        engine.dispose()
+
+
+
+def test_legacy_program_hash_without_authenticated_snapshot_is_not_idempotent(tmp_path, monkeypatch) -> None:
+    data = ProgramScopeData(
+        platform="hackerone",
+        platform_program_id="legacy-handle",
+        name="Legacy Program",
+        handle="legacy-handle",
+        program_url="https://hackerone.com/legacy-handle",
+        description="",
+        platform_status="open",
+        private=False,
+        source_version="hacker-api-v1",
+        source_updated_at=None,
+        policy_text="Use designated test accounts.",
+        assets=[
+            ScopeAssetData(
+                source_id="scope-legacy-1",
+                asset_type="domain",
+                value="api.legacy.example",
+                provider_in_scope=True,
+            )
+        ],
+        raw_program={
+            "id": "legacy-handle",
+            "attributes": {"handle": "legacy-handle", "name": "Legacy Program"},
+        },
+        raw_scope={
+            "structured_scopes": [{
+                "id": "scope-legacy-1",
+                "attributes": {
+                    "asset_type": "DOMAIN",
+                    "asset_identifier": "api.legacy.example",
+                },
+            }]
+        },
+        complete=True,
+    )
+    raw_snapshot = {
+        "provider": data.platform,
+        "source_version": data.source_version,
+        "program": data.raw_program,
+        "scope": data.raw_scope,
+    }
+    raw_text = json.dumps(raw_snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
+    legacy_hash = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
+
+    factory, engine = _session_factory(tmp_path)
+    session = factory()
+    try:
+        program = Program(
+            name=data.name,
+            platform=data.platform,
+            platform_program_id=None,
+            program_url=data.program_url,
+            status="active",
+            scope_state="discovery_only",
+            last_scope_hash=legacy_hash,
+        )
+        session.add(program)
+        session.commit()
+        legacy_program_id = program.id
+        assert session.query(ScopeDocument).filter_by(program_id=legacy_program_id).count() == 0
+    finally:
+        session.close()
+
+    class FakeProvider:
+        async def fetch_programs(self, limit: int):
+            return [data]
+
+    monkeypatch.setattr(
+        "core.scope_import.service.make_scope_provider",
+        lambda platform, credentials, client=None: FakeProvider(),
+    )
+    try:
+        result = asyncio.run(sync_scope_provider(
+            "hackerone",
+            credentials={"api_username": "researcher", "api_token": "test-token"},
+            session_factory=factory,
+        ))
+        assert result["imported"] == 1
+        assert result["unchanged"] == 0
+
+        session = factory()
+        try:
+            program = session.query(Program).filter_by(id=legacy_program_id).one()
+            snapshot = session.query(ScopeDocument).filter_by(program_id=legacy_program_id).one()
+            asset = session.query(Asset).filter_by(program_id=legacy_program_id).one()
+            assert snapshot.source_type == "authenticated_api"
+            assert snapshot.hash == legacy_hash
+            assert program.scope_state == "imported_unverified"
+            assert program.last_scope_hash == snapshot.hash
+            assert asset.scope_document_id == snapshot.id
             assert asset.is_in_scope is False
             assert asset.is_active is False
             assert asset.authorization_state == "pending_review"
