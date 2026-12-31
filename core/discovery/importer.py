@@ -164,6 +164,27 @@ def _mark_public_discovery_asset(existing: Asset, source: str) -> None:
 
 
 def _import_assets(
+    # Public catalogs cannot confer authorization. Revoke any legacy Asset
+    # without an authenticated provider snapshot, even when it disappeared
+    # from the current feed or an old boolean flag was set to True.
+    (
+        session.query(Asset)
+        .filter(
+            Asset.program_id == program_id,
+            Asset.scope_document_id.is_(None),
+        )
+        .update(
+            {
+                Asset.is_active: False,
+                Asset.is_in_scope: False,
+                Asset.provider_in_scope: None,
+                Asset.authorization_state: "discovery_only",
+                Asset.source: source or "discovery",
+            },
+            synchronize_session=False,
+        )
+    )
+
     session: Any,
     program_id: Any,
     domains: list[str],
