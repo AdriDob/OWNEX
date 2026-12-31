@@ -1071,6 +1071,165 @@ def _render_findings_markdown(
     return "\n".join(lines)
 
 
+def _render_report_draft(
+    program: dict[str, Any],
+    repo_asset: dict[str, str],
+    commit: str,
+    finding: dict[str, Any],
+    triage: dict[str, Any] | None,
+    poc_result: dict[str, Any] | None,
+    repo_path: Path,
+) -> str:
+    """Build a complete manual handoff draft while preserving uncertainty."""
+    triage = triage or {}
+    poc_result = poc_result or {}
+    reproduced = bool(poc_result.get("success"))
+    status = "LOCAL_POC_PASSED_UNVERIFIED" if reproduced else "NOT_READY_FOR_SUBMISSION"
+    locations = finding.get("locations") or []
+    location_lines = []
+    for location in locations[:8]:
+        if not isinstance(location, dict):
+            continue
+        line_numbers = ",".join(str(value) for value in location.get("lines", [])[:20])
+        location_lines.append(
+            f"- {location.get('file', 'unknown')}"
+            + (f" (lines {line_numbers})" if line_numbers else "")
+        )
+    if not location_lines:
+        location_lines = ["- Source location was not supplied by the static analyzer."]
+
+    poc_code = ""
+    test_path = str(poc_result.get("test_path") or "")
+    if test_path:
+        candidate = (repo_path / test_path).resolve()
+        if repo_path.resolve() in candidate.parents and candidate.is_file():
+            try:
+                poc_code = candidate.read_text(encoding="utf-8", errors="replace")[:24000]
+            except OSError:
+                poc_code = ""
+
+    reward_rows = program.get("reward_schedule") or []
+    reward_text = [
+        f"- {row.get('severity', 'unknown')}: USD {row.get('min_reward_usd', 0):,.0f}–{row.get('max_reward_usd', 0):,.0f}"
+        for row in reward_rows
+    ]
+    if not reward_text:
+        reward_text = ["- No explicit severity reward floor was preserved in this snapshot."]
+
+    output = str(poc_result.get("output") or "")[-12000:]
+    root_cause = str(triage.get("root_cause") or "No AI root-cause analysis was saved.")
+    impact = str(triage.get("potential_impact") or "Impact is not established by available source evidence.")
+    preconditions = triage.get("attacker_preconditions") or []
+    checks = triage.get("false_positive_checks") or []
+    known_issues = triage.get("known_issue_search_terms") or []
+
+    lines = [
+        f"# {finding.get('title') or 'Security vulnerability report draft'}",
+        "",
+        f"**Handoff status:** {status}",
+        "",
+        "> This is an automatically assembled research draft. A passing local test does not prove that the same behavior exists in deployed program state or that the report is eligible under every program exclusion. Review the scope, impact, novelty and disclosure policy before manual submission.",
+        "",
+        "## Program and scope",
+        "",
+        f"- Program: {program['title']}",
+        f"- Program page: {program['program_url']}",
+        f"- Explicit in-scope asset: {repo_asset['scope_asset_url']}",
+        f"- Source repository: {repo_asset['repo_url']}",
+        f"- Scope subdirectory: {repo_asset['scope_subpath'] or '.'}",
+        f"- Analyzed commit: {commit}",
+        "",
+        "## Summary",
+        "",
+        f"- Static analyzer: {finding.get('source', 'unknown')} / {finding.get('detector', 'unknown')}",
+        f"- Vulnerability type: {finding.get('vulnerability_type', 'unknown')}",
+        f"- Severity signal: {finding.get('severity', 'unknown')} (unverified)",
+        f"- Analyzer confidence: {float(finding.get('confidence') or 0.0):.0%}",
+        f"- AI triage: {triage.get('assessment', 'not_assessed')} (unverified)",
+        f"- Local test: {'passed' if reproduced else 'not passed'}",
+        "",
+        "## Technical details",
+        "",
+        root_cause,
+        "",
+        "### Affected source locations",
+        "",
+        *location_lines,
+        "",
+        "### Attacker preconditions",
+        "",
+        *([f"- {item}" for item in preconditions[:12]] or ["- Not established."]),
+        "",
+        "### Potential impact",
+        "",
+        impact,
+        "",
+        "## Reproduction",
+        "",
+    ]
+    if reproduced and test_path:
+        lines.extend([
+            f"- Local test file: {test_path}",
+            f"- SHA-256: {poc_result.get('test_sha256', 'not recorded')}",
+            f"- Command: forge test --offline --match-path {test_path} -vvvv",
+            "- Execution environment: isolated Docker, network disabled, disposable repository clone, no host fallback.",
+            "",
+            "### Saved test output",
+            "",
+            "~~~text",
+            output or "Test runner reported success without captured output.",
+            "~~~",
+            "",
+            "### PoC test source",
+            "",
+            "~~~solidity",
+            poc_code or "PoC file could not be loaded from the preserved clone.",
+            "~~~",
+        ])
+    else:
+        lines.extend([
+            "- No local PoC test has passed for this candidate.",
+            "- This report is not ready for submission.",
+            "",
+            "### Last execution output",
+            "",
+            "~~~text",
+            output or "No PoC execution output was captured.",
+            "~~~",
+        ])
+    lines.extend([
+        "",
+        "## False-positive and novelty checks still required",
+        "",
+        *([f"- {item}" for item in checks[:12]] or ["- Review the full protocol logic and inherited implementations."]),
+        "",
+        "### Audit and known-issue search terms",
+        "",
+        *([f"- {item}" for item in known_issues[:12]] or ["- Search prior audits, disclosed issues and program exclusions."]),
+        "",
+        "## Severity and reward reference",
+        "",
+        f"Reward schedule snapshot from {program['program_url']}:",
+        "",
+        *reward_text,
+        "",
+        "Reward eligibility and severity are determined by the program, not by this draft.",
+        "",
+        "## Disclosure",
+        "",
+        "- OWNEX did not submit this report.",
+        "- No mainnet or public testnet PoC was executed.",
+        "- No live program asset was contacted during this investigation.",
+        "- Model-generated analysis and tests are not independent proof of a deployed vulnerability.",
+        "",
+        "## Manual handoff",
+        "",
+        "Check current program status, scope and exclusions; independently inspect the impact and PoC; then submit manually through the program's official channel. Do not submit if any required evidence is missing.",
+        "",
+    ])
+    return "\n".join(lines)
+
+
 def _render_submission_notes(program: dict[str, Any], repo: dict[str, Any], finding_count: int) -> str:
     return "\n".join(
         [
