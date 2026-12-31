@@ -57,7 +57,7 @@ SOURCE_REVIEW_RISK_PATTERN = re.compile(
     r"oracle|price|mint|burn|role|onlyOwner|admin|selfdestruct|assembly|execute|bridge|"
     r"accountinfo|uncheckedaccount|remaining_accounts|invoke_signed|invoke|cpicontext|"
     r"has_one|seeds|bump|init_if_needed|realloc|close|token_interface|authority|"
-    r"associated_token|signer|accountloader|interfaceaccount|transfer_checked)\\w*\\b",
+    r"associated_token|signer|accountloader|interfaceaccount|transfer_checked)\w*\b",
     flags=re.IGNORECASE,
 )
 EXCLUDED_DIRS = {
@@ -1121,8 +1121,8 @@ def _build_source_review_batches(
         relative_path = resolved.relative_to(repo_root).as_posix()
         risk_score = len(SOURCE_REVIEW_RISK_PATTERN.findall(source))
         declaration_pattern = re.compile(
-            r"\\b(?:contract|interface|library|function|modifier|constructor|receive|fallback|"
-            r"struct|enum|impl|trait|pub\\s+fn|fn|uncheckedaccount|accountinfo)\\b|#\\[(?:derive|account)",
+            r"\b(?:contract|interface|library|function|modifier|constructor|receive|fallback|"
+            r"struct|enum|impl|trait|pub\s+fn|fn|uncheckedaccount|accountinfo)\b|#\[(?:derive|account)",
             flags=re.IGNORECASE,
         )
         context_lines: list[tuple[int, str]] = [
