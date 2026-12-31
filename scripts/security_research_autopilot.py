@@ -23,6 +23,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
@@ -37,7 +38,8 @@ DEFAULT_RADAR = Path.home() / ".ownex" / "security_bounty_radar" / "latest.json"
 MAX_PROGRAMS_PER_TICK = 3
 MAX_SOLIDITY_FILES = 250
 MAX_SOURCE_FILE_BYTES = 1_000_000
-SLITHER_TIMEOUT_SECONDS = 120
+SLITHER_TIMEOUT_SECONDS = 45
+MAX_RESEARCH_SECONDS_PER_REPO = 600
 GIT_TIMEOUT_SECONDS = 180
 EXCLUDED_DIRS = {
     ".git",
@@ -475,9 +477,17 @@ def _run_slither(repo_path: Path, files: list[Path]) -> tuple[list[Any], list[st
         return [], ["Slither is not installed or is unavailable; no source was marked as audited."]
     findings: list[Any] = []
     errors: list[str] = []
+    deadline = time.monotonic() + MAX_RESEARCH_SECONDS_PER_REPO
     for source_path in files:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            errors.append(
+                f"Per-repository static-analysis budget exhausted after {MAX_RESEARCH_SECONDS_PER_REPO}s."
+            )
+            break
+        timeout = min(SLITHER_TIMEOUT_SECONDS, max(1, int(remaining)))
         try:
-            findings.extend(tool.scan_source(source_path, timeout=SLITHER_TIMEOUT_SECONDS))
+            findings.extend(tool.scan_source(source_path, timeout=timeout))
         except Exception as exc:  # continue the queue; preserve the blocker
             errors.append(f"{source_path.relative_to(repo_path)}: {type(exc).__name__}: {exc}")
     return findings, errors
@@ -519,6 +529,12 @@ def _save_job(
 
     job_dir.mkdir(parents=True, exist_ok=True)
     artifacts_dir.mkdir(parents=True, exist_ok=True)
+
+    def checkpoint() -> None:
+        state["updated_at"] = _now()
+        _save_json(artifacts_dir / "job.json", state)
+
+    checkpoint()
     _save_json(artifacts_dir / "program_snapshot.json", program["program_snapshot"])
     _save_json(artifacts_dir / "reward_schedule.json", program["reward_schedule"])
     _save_json(
@@ -535,14 +551,15 @@ def _save_job(
 
     try:
         state["status"] = "cloning"
+        checkpoint()
         commit = _clone_scoped_repository(repo_asset["repo_url"], repo_dir)
         state["commit"] = commit
         state["cloned_at"] = _now()
+        checkpoint()
     except Exception as exc:
         state["status"] = "blocked_clone_failed"
         state["error"] = f"{type(exc).__name__}: {exc}"
-        state["updated_at"] = _now()
-        _save_json(artifacts_dir / "job.json", state)
+        checkpoint()
         return state
 
     try:
@@ -550,18 +567,18 @@ def _save_job(
     except Exception as exc:
         state["status"] = "blocked_scope_path"
         state["error"] = f"{type(exc).__name__}: {exc}"
-        state["updated_at"] = _now()
-        _save_json(artifacts_dir / "job.json", state)
+        checkpoint()
         return state
 
     state["source_file_count"] = len(source_files)
+    checkpoint()
     if not source_files:
         state["status"] = "blocked_no_solidity_source"
-        state["updated_at"] = _now()
-        _save_json(artifacts_dir / "job.json", state)
+        checkpoint()
         return state
 
     state["status"] = "static_analysis"
+    checkpoint()
     raw_results, tool_errors = _run_slither(repo_dir, source_files)
     findings = [
         _result_to_finding(result, repo_dir, program["slug"], commit)
@@ -570,6 +587,10 @@ def _save_job(
     # Stable de-duplication across overlapping source mappings.
     unique_findings = {finding["id"]: finding for finding in findings}
     findings = list(unique_findings.values())
+    state["finding_count"] = len(findings)
+    state["tool_errors"] = tool_errors
+    state["analysis_completed_at"] = _now()
+    checkpoint()
     _save_json(artifacts_dir / "findings.json", findings)
     _save_json(
         artifacts_dir / "analysis.json",
@@ -601,10 +622,8 @@ def _save_job(
     )
     state["finding_count"] = len(findings)
     state["status"] = "needs_local_poc" if findings else ("analyzed_no_candidates" if not tool_errors else "analyzer_incomplete")
-    state["tool_errors"] = tool_errors
     state["completed_at"] = _now()
-    state["updated_at"] = _now()
-    _save_json(artifacts_dir / "job.json", state)
+    checkpoint()
     return state
 
 
@@ -696,8 +715,22 @@ def tick(
             }:
                 stats["skipped_existing"] += 1
                 continue
+            jobs[job_id] = {
+                "id": job_id,
+                "program": program["slug"],
+                "repo_url": repo_asset["repo_url"],
+                "scope_asset_url": repo_asset["scope_asset_url"],
+                "status": "queued",
+                "queued_at": _now(),
+            }
+            state["jobs"] = jobs
+            state["updated_at"] = _now()
+            _save_json(state_path, state)
             result = _save_job(root, job_id, program, repo_asset, dry_run=dry_run)
             jobs[job_id] = result
+            state["jobs"] = jobs
+            state["updated_at"] = _now()
+            _save_json(state_path, state)
             stats["processed"] += 1
             stats["scoped_repositories"] += 1
             if result.get("status") in {"blocked_clone_failed", "blocked_scope_path", "blocked_no_solidity_source"}:
