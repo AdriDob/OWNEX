@@ -358,6 +358,8 @@ class ScopeRequestAudit(Base):
     )
 
     id = Column(Integer, primary_key=True, index=True)
+    requested_program_id = Column(Integer, nullable=False, index=True)
+    requested_policy_version_id = Column(Integer, nullable=False, index=True)
     program_id = Column(Integer, ForeignKey("programs.id", ondelete="RESTRICT"), nullable=True, index=True)
     scope_document_id = Column(
         Integer,
