@@ -231,6 +231,13 @@ class TestAdapters:
             assert adapter.name
             assert isinstance(adapter.supported_models, list)
 
+    def test_opencode_free_adapter_allows_anonymous_requests(self):
+        adapter = create_opencode_adapter()
+
+        assert adapter._allow_anonymous is True
+        assert adapter._api_key == ""
+        assert adapter._auth_headers() == {"Content-Type": "application/json"}
+
 
 class TestOARIntegration:
     @pytest.mark.asyncio
