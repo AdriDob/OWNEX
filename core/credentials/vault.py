@@ -69,13 +69,20 @@ class OpportunityCredentials(BaseSettings):
     opyre_micro_api_url: str = Field(default="https://opyre.com/api", alias="OPYRE_MICRO_API_URL")
 
     # ========== VAULT — Bug Bounty Platforms ==========
+    # Researcher API credentials used only for read-only program/scope imports.
+    # Legacy api_key fields remain for existing integrations.
     hackerone_api_key: str = Field(default="", alias="HACKERONE_API_KEY")
+    hackerone_api_username: str = Field(default="", alias="HACKERONE_API_USERNAME")
+    hackerone_api_token: str = Field(default="", alias="HACKERONE_API_TOKEN")
     hackerone_api_url: str = Field(default="https://api.hackerone.com", alias="HACKERONE_API_URL")
 
     bugcrowd_api_key: str = Field(default="", alias="BUGCROWD_API_KEY")
+    bugcrowd_api_username: str = Field(default="", alias="BUGCROWD_API_USERNAME")
+    bugcrowd_api_token: str = Field(default="", alias="BUGCROWD_API_TOKEN")
     bugcrowd_api_url: str = Field(default="https://api.bugcrowd.com", alias="BUGCROWD_API_URL")
 
     intigriti_api_key: str = Field(default="", alias="INTIGRITI_API_KEY")
+    intigriti_api_token: str = Field(default="", alias="INTIGRITI_API_TOKEN")
     intigriti_api_url: str = Field(default="https://api.intigriti.com", alias="INTIGRITI_API_URL")
 
     synack_api_key: str = Field(default="", alias="SYNACK_API_KEY")
@@ -186,9 +193,9 @@ def validate_credentials(platform: str) -> tuple[bool, list[str]]:
         "freelancer_micro": ["api_key"],
         "linkedin": ["client_id", "client_secret"],
         "opyre_micro": ["api_key"],
-        "hackerone": ["api_key"],
-        "bugcrowd": ["api_key"],
-        "intigriti": ["api_key"],
+        "hackerone": ["api_username", "api_token"],
+        "bugcrowd": ["api_username", "api_token"],
+        "intigriti": ["api_token"],
         "synack": ["api_key"],
         "yeswehack": ["api_key"],
         "immunefi": ["api_key"],
