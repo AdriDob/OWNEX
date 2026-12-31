@@ -312,6 +312,7 @@ class TestScanSchedulerAdaptive:
         from api import scheduler as sched_mod
 
         sched = sched_mod.ScanScheduler(interval_minutes=30)
+        monkeypatch.setattr(sched_mod.db, "SessionLocal", lambda: _FakeSession([]))
         now = time.time()
         for stage in sched_mod.STAGE_INTERVALS:
             sched._last_run[stage] = now
