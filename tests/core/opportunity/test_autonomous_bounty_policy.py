@@ -58,7 +58,8 @@ def test_private_metric_periphery_dependency_limits_full_coverage():
     readiness = assess_research_readiness(metric)
 
     assert readiness.status == "research_partial"
-    assert readiness.can_start_autonomous_research is True
+    assert readiness.can_start_autonomous_research is False
+    assert readiness.can_start_component_limited_research is True
     assert "private_dependency_limits_complete_coverage" in readiness.limitations
     assert "credential_free_build_not_verified" in readiness.limitations
 
@@ -77,6 +78,8 @@ def test_unknown_build_status_does_not_promote_flux_to_fully_ready():
     readiness = assess_research_readiness(flux)
 
     assert readiness.status == "research_partial"
+    assert readiness.can_start_autonomous_research is False
+    assert readiness.can_start_component_limited_research is True
     assert "credential_free_build_not_verified" in readiness.limitations
 
 
@@ -152,7 +155,9 @@ def test_report_package_rejects_poc_without_successful_run_provenance():
 def test_argentina_payment_and_submission_checks_are_deferred_until_after_research():
     flux = _catalog()["flux-finance"]
 
-    assert assess_research_readiness(flux).can_start_autonomous_research is True
+    readiness = assess_research_readiness(flux)
+    assert readiness.can_start_autonomous_research is False
+    assert readiness.can_start_component_limited_research is True
     checks = post_report_manual_checks(flux)
 
     assert "verify_researcher_country_eligibility_for_argentina" in checks
