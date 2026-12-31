@@ -237,9 +237,7 @@ def _url_rule_matches(pattern: str, candidate_url: str) -> bool:
     base_path = scope_path.rstrip("/") or "/"
     if base_path != "/" and candidate_path != base_path and not candidate_path.startswith(base_path + "/"):
         return False
-    if scope_query and scope_query != candidate_query:
-        return False
-    return True
+    return not scope_query or scope_query == candidate_query
 
 
 class ScopeEnforcer:
@@ -514,10 +512,11 @@ class ScopeEnforcer:
                     )
 
         roe_content = rules_version.get("content", {}) if isinstance(rules_version, dict) else {}
-        if isinstance(roe_content, dict):
-            raw_policy = roe_content.get("description") or ""
-        else:
-            raw_policy = ""
+        raw_policy = (
+            roe_content.get("description") or ""
+            if isinstance(roe_content, dict)
+            else ""
+        )
         return ProgramScopePolicy(
             program_id=str(detail.get("id") or program_data.get("id") or ""),
             program_name=str(detail.get("name") or program_data.get("name") or ""),
