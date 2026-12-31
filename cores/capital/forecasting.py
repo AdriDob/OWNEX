@@ -46,14 +46,8 @@ class ForecastingEngine:
         monthly_income = work_income_usd_per_month + savings_usd_per_month
         monthly_return = (1 + annual_return_rate) ** (1 / 12) - 1
 
-        # Get current capital state
-        try:
-            from cores.financial.dashboard import get_dashboard
-
-            dash = get_dashboard()
-            start_capital = dash.get("patrimonio_total", start_capital_usd)
-        except Exception:
-            start_capital = start_capital_usd
+        # Use the amount the user explicitly declared; never infer it from accounts or payouts.
+        start_capital = max(0.0, float(start_capital_usd))
 
         # Run Monte Carlo simulation
         results = self._run_monte_carlo(

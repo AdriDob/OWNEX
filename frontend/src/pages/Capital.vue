@@ -2,7 +2,6 @@
 import { ref, onMounted, computed } from 'vue'
 import { api, getRevenueMetrics, getEVRankedTargets, getPlatformsStatus } from '@/lib/api'
 import type { RevenueMetricsData, EVTarget, PlatformStatus } from '@/lib/api'
-import { fetchFinancialTruthSummary, type FinancialTruthSummary } from '@/services/ownexData'
 import {
   Activity,
   AlertCircle,
@@ -92,9 +91,14 @@ const evLoading = ref(false)
 const platforms = ref<PlatformStatus[]>([])
 const platformsLoading = ref(false)
 const portfolioData = ref<any>(null)
-// V5.2: /api/financial/state/summary — buckets de veracidad del dinero
-// (verified/pending/estimated/manual/disputed) con provenance real del backend.
-const financialTruth = ref<FinancialTruthSummary | null>(null)
+// Capital and monthly budget are explicitly declared by the user.
+const capitalBudget = ref({
+  available_capital_usd: 0,
+  investable_capital_usd: 0,
+  monthly_budget_usd: 0,
+})
+const capitalBudgetConfigured = ref(false)
+const budgetSaving = ref(false)
 
 // ── Capital Engines (runway / risk / allocation / forecasting / diversification) ──
 const engines = ref<Record<string, any>>({})
@@ -124,20 +128,27 @@ async function fetchAll() {
   loading.value = true
   error.value = null
   try {
-    const [capital, revenue, ev, plats, portfolio, truth] = await Promise.allSettled([
+    const [capital, revenue, ev, plats, portfolio, budget] = await Promise.allSettled([
       api.get('/api/revenue/capital-dashboard'),
       getRevenueMetrics(),
       getEVRankedTargets(100),
       getPlatformsStatus(),
       api.get('/connection-manager/portfolio/detail'),
-      fetchFinancialTruthSummary(),
+      api.get<any>('/api/capital/budget'),
     ])
     capitalData.value = capital.status === 'fulfilled' ? capital.value : null
     revenueData.value = revenue.status === 'fulfilled' ? revenue.value : null
     evTargets.value = ev.status === 'fulfilled' ? ev.value.ranked : []
     platforms.value = plats.status === 'fulfilled' ? plats.value.platforms : []
     portfolioData.value = portfolio.status === 'fulfilled' ? portfolio.value : null
-    financialTruth.value = truth.status === 'fulfilled' ? truth.value : null
+    if (budget.status === 'fulfilled' && budget.value) {
+      capitalBudget.value = {
+        available_capital_usd: Number(budget.value.available_capital_usd || 0),
+        investable_capital_usd: Number(budget.value.investable_capital_usd || 0),
+        monthly_budget_usd: Number(budget.value.monthly_budget_usd || 0),
+      }
+      capitalBudgetConfigured.value = Boolean(budget.value.configured)
+    }
   } catch (e: any) {
     error.value = e?.message || 'Failed to load capital data'
     toast.error('Error', error.value)
@@ -150,6 +161,7 @@ async function refreshAll() {
   refreshing.value = true
   try {
     await fetchAll()
+    await fetchCapitalEngines()
     toast.success('Actualizado', 'Datos de capital refrescados')
   } catch (e: any) {
     toast.error('Error', e?.message || 'No se pudo refrescar')
@@ -265,13 +277,12 @@ const kpiCards = computed(() => {
   // /api/revenue/capital-dashboard already embeds payout_summary + finding_pipeline
   // (core/revenue/metrics.py::capital_dashboard → full_dashboard). getRevenueMetrics()
   // is a client-side aggregate kept only as fallback.
-  const payout = capitalData.value?.payout_summary || revenueData.value?.payout_summary || {}
   const pipeline = capitalData.value?.finding_pipeline || revenueData.value?.finding_pipeline || {}
   const usdPerHour = capitalData.value.usd_per_hour || 0
   const platformSpeed = capitalData.value.platform_speed_days || {}
 
   return [
-    { label: 'Capital Total', value: `$${(payout.total_payout || 0).toLocaleString()}`, sub: `Pendiente: $${(payout.pending_total || 0).toLocaleString()}`, icon: DollarSign, color: 'text-success', bg: 'bg-success/10', trend: '+12%', trendIcon: ArrowUpRight },
+    { label: 'Capital disponible', value: capitalBudgetConfigured.value ? fmtCurrency(capitalBudget.value.available_capital_usd) : 'Sin declarar', sub: 'Monto que ingresaste manualmente', icon: Wallet, color: 'text-success', bg: 'bg-success/10', trend: capitalBudgetConfigured.value ? 'Declarado' : 'Pendiente de carga', trendIcon: ArrowUpRight },
     { label: 'USD / Hora', value: `$${usdPerHour.toFixed(2)}`, sub: 'Basado en payouts históricos', icon: ZapIcon, color: 'text-warning', bg: 'bg-warning/10', trend: '+8%', trendIcon: ArrowUpRight },
     { label: 'Findings Totales', value: String(cap.total_findings || 0), sub: `Críticos: ${cap.critical_count || 0} · High: ${cap.high_count || 0}`, icon: Target, color: 'text-destructive', bg: 'bg-destructive/10', trend: `${cap.recent_30d_findings || 0} (30d)`, trendIcon: Activity },
     { label: 'Targets Activos', value: String(targets.total || 0), sub: `${targets.scanned_last_7d || 0} escaneados (7d)`, icon: Zap2, color: 'text-muted-foreground', bg: 'bg-muted/10', trend: `${Math.round((targets.scanned_last_7d || 0) / Math.max(targets.total || 1, 1) * 100)}% cobertura`, trendIcon: ArrowUpRight },
@@ -283,22 +294,6 @@ const kpiCards = computed(() => {
 
 const hotTargets = computed(() => capitalData.value?.hot_targets || [])
 const programRanking = computed(() => capitalData.value?.program_ranking || [])
-
-// V5.2 — buckets de veracidad financiera (/api/financial/state/summary).
-// Cada fila lleva su token de procedencia; 'disputed'/'withdrawn' no están en
-// el mapa y se muestran con su nombre real del backend.
-const truthRows = computed(() => {
-  const t = financialTruth.value
-  if (!t) return []
-  return [
-    { label: 'Verificado', amount: t.verified, token: 'real' },
-    { label: 'Pendiente', amount: t.pending, token: 'pending' },
-    { label: 'Estimado', amount: t.estimated, token: 'estimated' },
-    { label: 'Manual', amount: t.manual, token: 'manual' },
-    { label: 'En disputa', amount: t.disputed, token: 'disputed' },
-    { label: 'Retirado', amount: t.withdrawn, token: 'withdrawn' },
-  ]
-})
 
 // capital-dashboard (capitalData) carries the real series; getRevenueMetrics()
 // returns empty arrays for these fields, so always prefer capitalData.
@@ -487,12 +482,30 @@ const platformSpeedData = computed(() => {
   }))
 })
 
-onMounted(() => {
-  fetchAll()
-  fetchCapitalEngines()
+onMounted(async () => {
+  await fetchAll()
+  await fetchCapitalEngines()
 })
 
 // ── Actions ──
+async function saveCapitalBudget() {
+  if (capitalBudget.value.investable_capital_usd > capitalBudget.value.available_capital_usd) {
+    toast.error('Presupuesto inválido', 'El monto para invertir no puede superar el capital disponible.')
+    return
+  }
+  budgetSaving.value = true
+  try {
+    const saved = await api.put<{ configured?: boolean }>('/api/capital/budget', capitalBudget.value)
+    capitalBudgetConfigured.value = Boolean(saved?.configured)
+    toast.success('Presupuesto guardado', 'Los análisis usarán estos importes declarados por vos.')
+    await fetchCapitalEngines()
+  } catch (e: any) {
+    toast.error('Error', e?.message || 'No se pudo guardar el presupuesto')
+  } finally {
+    budgetSaving.value = false
+  }
+}
+
 async function scanTarget(targetId: number) {
   try {
     await api.post<{ success?: boolean }>(`/targets/${targetId}/scan`, { mode: 'quick' })
@@ -510,7 +523,7 @@ async function scanTarget(targetId: number) {
       <div>
         <h1 class="text-2xl font-bold tracking-tight text-foreground">Capital Dashboard</h1>
         <p class="text-muted-foreground text-sm">
-          Unified view: Payouts · EV Targets · Programs · Pipeline · Platform Speed · Economic Memory
+          Presupuesto declarado · Análisis de capital · EV Targets · Programs · Work pipeline
         </p>
       </div>
       <div class="flex items-center gap-2">
@@ -590,33 +603,38 @@ async function scanTarget(targetId: number) {
           />
         </div>
 
-        <!-- V5.2: Veracidad del dinero — /api/financial/state/summary -->
-        <Card v-if="truthRows.length">
-          <CardHeader class="flex flex-row items-center justify-between">
-            <CardTitle class="flex items-center gap-2">
-              <ShieldCheck class="h-4 w-4 text-success" /> Veracidad del dinero
-            </CardTitle>
-            <div class="flex items-center gap-2">
-              <ProvenanceBadge v-if="financialTruth?.sync_health" :token="financialTruth.sync_health === 'healthy' ? 'real' : 'unknown'" />
-              <span class="font-mono text-[9px] text-muted-foreground">
-                sync: {{ financialTruth?.sync_health || '—' }} · {{ financialTruth?.entry_count ?? 0 }} entradas
-              </span>
-            </div>
+        <Card>
+          <CardHeader>
+            <CardTitle class="flex items-center gap-2"><Wallet class="h-4 w-4 text-primary" /> Tu presupuesto y capital</CardTitle>
+            <p class="text-xs text-muted-foreground">
+              Lo cargás y actualizás vos. OWNEX no consulta tus cuentas ni necesita comprobar cobros para ayudarte a planificar.
+            </p>
           </CardHeader>
-          <CardContent>
-            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-              <div v-for="row in truthRows" :key="row.label" class="rounded-lg border border-border/30 bg-surface/20 p-3">
-                <div class="flex items-center gap-1.5">
-                  <ProvenanceBadge :token="row.token" />
-                </div>
-                <p class="mt-1.5 font-mono text-sm font-semibold tabular-nums">{{ fmtCurrency(row.amount) }}</p>
-                <p class="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{{ row.label }}</p>
+          <CardContent class="space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div class="space-y-2">
+                <label class="text-xs font-medium">Capital disponible (USD)</label>
+                <Input v-model.number="capitalBudget.available_capital_usd" type="number" min="0" step="0.01" />
+              </div>
+              <div class="space-y-2">
+                <label class="text-xs font-medium">Capital destinado a invertir (USD)</label>
+                <Input v-model.number="capitalBudget.investable_capital_usd" type="number" min="0" step="0.01" />
+              </div>
+              <div class="space-y-2">
+                <label class="text-xs font-medium">Gasto / presupuesto mensual (USD)</label>
+                <Input v-model.number="capitalBudget.monthly_budget_usd" type="number" min="0" step="0.01" />
               </div>
             </div>
-            <p class="mt-3 font-mono text-[9px] leading-relaxed text-muted-foreground/70">
-              Efectivo {{ fmtCurrency(financialTruth?.effective) }} · Total registrado {{ fmtCurrency(financialTruth?.total) }}.
-              Solo "Verificado" cuenta como dinero confirmado; el resto es pendiente, estimado o manual.
-            </p>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <p class="text-[10px] text-muted-foreground">
+                El monto para invertir no puede superar el capital disponible. Los cálculos usan estos valores manuales.
+              </p>
+              <Button @click="saveCapitalBudget" :disabled="budgetSaving || capitalBudget.investable_capital_usd > capitalBudget.available_capital_usd">
+                {{ budgetSaving ? 'Guardando…' : 'Guardar presupuesto' }}
+              </Button>
+            </div>
+            <Badge v-if="capitalBudgetConfigured" variant="success">Presupuesto declarado guardado</Badge>
+            <Badge v-else variant="outline">Todavía no cargaste tu presupuesto</Badge>
           </CardContent>
         </Card>
 
@@ -721,7 +739,7 @@ async function scanTarget(targetId: number) {
         <div v-if="enginesLoading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Skeleton v-for="i in 4" :key="i" class="h-20" />
         </div>
-        <template v-else-if="engines.runway">
+        <template v-else-if="engines.runway && engines.runway.status !== 'needs_user_budget'">
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
               <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Runway</span>
@@ -760,7 +778,7 @@ async function scanTarget(targetId: number) {
         </template>
         <Card v-else>
           <CardContent class="p-0">
-            <EmptyState icon="Gauge" title="Sin datos de runway" description="El motor de runway no devolvió datos. Revisa la configuración de capital." />
+            <EmptyState icon="Gauge" title="Sin datos de runway" description="Cargá tu capital disponible y tu presupuesto mensual en la pestaña Overview." />
           </CardContent>
         </Card>
       </div>
@@ -770,7 +788,7 @@ async function scanTarget(targetId: number) {
         <div v-if="enginesLoading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Skeleton v-for="i in 4" :key="i" class="h-20" />
         </div>
-        <template v-else-if="engines.risk">
+        <template v-else-if="engines.risk && engines.risk.status !== 'needs_user_budget'">
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
               <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Risk Score</span>
@@ -820,7 +838,7 @@ async function scanTarget(targetId: number) {
         </template>
         <Card v-else>
           <CardContent class="p-0">
-            <EmptyState icon="ShieldCheck" title="Sin datos de riesgo" description="El motor de riesgo no devolvió datos." />
+            <EmptyState icon="ShieldCheck" title="Sin datos de riesgo" description="Cargá cuánto capital destinás a invertir en la pestaña Overview." />
           </CardContent>
         </Card>
       </div>
@@ -830,7 +848,7 @@ async function scanTarget(targetId: number) {
         <div v-if="enginesLoading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Skeleton v-for="i in 4" :key="i" class="h-20" />
         </div>
-        <template v-else-if="engines.allocation">
+        <template v-else-if="engines.allocation && engines.allocation.status !== 'needs_user_budget'">
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
               <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Capital asignado</span>
@@ -838,7 +856,7 @@ async function scanTarget(targetId: number) {
               <p class="text-[10px] text-muted-foreground mt-1">Suma de recomendaciones</p>
             </div>
             <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
-              <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Efectivo restante</span>
+              <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Capital sin asignar</span>
               <p class="text-xl font-bold font-mono text-success mt-1">{{ fmtCurrency(engines.allocation.remaining_cash) }}</p>
               <p class="text-[10px] text-muted-foreground mt-1">Sin asignar</p>
             </div>
@@ -879,7 +897,7 @@ async function scanTarget(targetId: number) {
         </template>
         <Card v-else>
           <CardContent class="p-0">
-            <EmptyState icon="PieChart" title="Sin datos de asignación" description="El motor de asignación no devolvió datos." />
+            <EmptyState icon="PieChart" title="Sin datos de asignación" description="Cargá tu presupuesto y el monto destinado a inversión en la pestaña Overview." />
           </CardContent>
         </Card>
       </div>
@@ -889,7 +907,7 @@ async function scanTarget(targetId: number) {
         <div v-if="enginesLoading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Skeleton v-for="i in 4" :key="i" class="h-20" />
         </div>
-        <template v-else-if="engines.forecasting">
+        <template v-else-if="engines.forecasting && engines.forecasting.status !== 'needs_user_budget'">
           <Card>
             <CardHeader class="flex flex-row items-center justify-between">
               <CardTitle class="flex items-center gap-2"><BarChart3 class="h-4 w-4 text-primary" /> Capital Forecasting <ProvenanceBadge token="projection" /></CardTitle>
@@ -914,7 +932,7 @@ async function scanTarget(targetId: number) {
         </template>
         <Card v-else>
           <CardContent class="p-0">
-            <EmptyState icon="BarChart3" title="Sin datos de forecasting" description="El motor de forecasting no devolvió datos." />
+            <EmptyState icon="BarChart3" title="Sin datos de forecasting" description="Cargá cuánto capital destinás a invertir en la pestaña Overview." />
           </CardContent>
         </Card>
       </div>

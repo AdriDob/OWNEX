@@ -12,7 +12,6 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from cores.financial.dashboard import get_dashboard
 from cores.financial.events import publish_financial_event
 from cores.financial.reconciliation import get_reconciliation_engine
 from cores.financial.truth_layer import (
@@ -292,124 +291,35 @@ def withdrawal_summary() -> dict[str, Any]:
 
 @router.get("/dashboard")
 def financial_dashboard() -> dict[str, Any]:
-    """Unified financial dashboard — patrimonio, crypto, ingresos, alertas."""
-    dash = get_dashboard()
-    state = get_truth_layer().get_state()
-    dash["data_trust"] = _trust_block(state)
-    return dash
+    """Financial planning dashboard based only on the user's declared budget."""
+    from cores.capital.user_budget import get_user_capital_budget
+
+    budget = get_user_capital_budget()
+    return {
+        "capital": budget,
+        "capital_source": "user_declared",
+        "patrimonio_total": budget["available_capital_usd"],
+        "investable_capital_usd": budget["investable_capital_usd"],
+        "monthly_budget_usd": budget["monthly_budget_usd"],
+        "liquidez": {"disponible": budget["available_capital_usd"]},
+        "note": "Importes declarados por el usuario. OWNEX no consulta saldos ni comprueba cobros.",
+        "timestamp": datetime.now(UTC).isoformat(),
+    }
 
 
 @router.get("/capital/snapshot")
 def capital_snapshot() -> dict[str, Any]:
-    """Unified capital snapshot — single source of truth for all money.
+    """Capital snapshot sourced exclusively from amounts declared by the user."""
+    from cores.capital.user_budget import get_user_capital_budget
 
-    Consolidates:
-    - Bounty payouts (PayoutRecord via truth layer)
-    - WorkBank income (delivered/paid/pending)
-    - Investment portfolio (InvestmentManager)
-    - Atlas portfolio (exchange balances)
-    - Crypto wallets
-    - Expected cash by payment rail
-    - Payment compatibility summary
-    """
-    from datetime import UTC, datetime
-
-    from cores.financial.dashboard import get_dashboard
-    from cores.financial.truth_layer import get_truth_layer
-
-    # ── Base dashboard (bounty + crypto + takenos + atlas) ───────
-    dash = get_dashboard()
-    truth = get_truth_layer()
-    state = truth.get_state()
-
-    # ── WorkBank income (direct work) ────────────────────────────
-    work_income = {"entregado_usd": 0.0, "pendiente_usd": 0.0, "total_usd": 0.0}
-    try:
-        from cores.direct_work_engine.workbank import get_work_bank
-
-        wb = get_work_bank()
-        progress = wb.progress()
-        work_income = {
-            "entregado_usd": round(progress.get("delivered_usd", 0.0), 2),
-            "pendiente_usd": round(progress.get("ready_usd", 0.0), 2),
-            "total_usd": round(progress.get("delivered_usd", 0.0) + progress.get("ready_usd", 0.0), 2),
-        }
-    except Exception:
-        pass
-
-    # ── Investment portfolio (InvestmentManager) ──────────────────
-    investment = {"total_usd": 0.0, "estrategias": []}
-    try:
-        from core.investment.manager import get_investment_manager
-
-        im = get_investment_manager()
-        snap = im.get_snapshot()
-        investment = {
-            "total_usd": round(snap.get("total_value", 0.0), 2),
-            "estrategias": snap.get("strategies", []),
-        }
-    except Exception:
-        pass
-
-    # ── Expected cash by payment rail ────────────────────────────
-    expected_cash = {}
-    try:
-        from cores.payment_compat.engine import get_payment_compat_engine
-
-        pce = get_payment_compat_engine()
-        # Sample: check major rails USD→ARS
-        for method in ["usdc_base", "paypal", "wise", "binance_p2p"]:
-            verdict = pce.evaluate(method=method, amount_usd=1000.0)
-            if verdict.compatible:
-                expected_cash[method] = {
-                    "fecha_estimada": verdict.expected_date,
-                    "confianza": verdict.confidence,
-                    "cuentas_disponibles": len(verdict.matches),
-                    "nota": verdict.honest_note,
-                }
-    except Exception:
-        pass
-
-    # ── Payment compatibility summary ───────────────────────────
-    payment_compat_summary = {}
-    try:
-        from cores.payment_compat.engine import get_payment_compat_engine
-
-        pce = get_payment_compat_engine()
-        # Quick aggregate: how many methods per tier
-        tiers = {"primary": 0, "us_account": 0, "global": 0, "payout": 0, "local": 0, "backup": 0, "specialized": 0}
-        for acct in pce.network.accounts.values():
-            if acct.function in tiers:
-                tiers[acct.function] += 1
-        payment_compat_summary = {
-            "total_cuentas": len(pce.network.accounts),
-            "por_funcion": tiers,
-        }
-    except Exception:
-        pass
-
+    budget = get_user_capital_budget()
     return {
-        "patrimonio_total": dash.get("patrimonio_total", 0.0),
-        "real_balance": round(dash.get("patrimonio_total", 0.0), 2),
-        "breakdown": {
-            "bounty_platforms": dash["breakdown"].get("plataformas_bounty", {}),
-            "crypto": dash["breakdown"].get("crypto", {}),
-            "takenos": dash["breakdown"].get("takenos", {}),
-            "atlas_inversiones": dash["breakdown"].get("atlas_inversiones", {}),
-            "workbank_ingresos": work_income,
-            "inversiones": investment,
-        },
-        "liquidez": dash.get("liquidez", {}),
-        # Canonical pending: truth-layer state only. dashboard.py:204 sums
-        # wallet.pending_balance + state.pending_balance over the SAME ledger
-        # rows — a known double-count owned by the dashboard lane (see
-        # docs/v6.1/PHASE_2/FINANCIAL_REMEDIATION_REPORT.md).
-        "canonical_pending_usd": round(state.pending_balance, 2),
-        "data_trust": _trust_block(state),
-        "expected_cash": expected_cash,
-        "payment_compat": payment_compat_summary,
-        "ingresos_mes": dash.get("ingresos", {}),
-        "objetivo_libertad": dash.get("objetivo_libertad", {}),
+        "capital": budget,
+        "available_capital_usd": budget["available_capital_usd"],
+        "investable_capital_usd": budget["investable_capital_usd"],
+        "monthly_budget_usd": budget["monthly_budget_usd"],
+        "capital_source": "user_declared",
+        "note": "Importes declarados por vos. OWNEX no consulta bancos, wallets, saldos ni verifica cobros.",
         "timestamp": datetime.now(UTC).isoformat(),
     }
 
