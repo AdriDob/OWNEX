@@ -239,6 +239,60 @@ class TestSourceBoundary:
             autopilot._source_files(tmp_path, "../outside")
 
 
+class TestFoundryPocExecution:
+    def test_foundry_runner_records_pass_only_from_isolated_executor(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        repo = tmp_path / "repository"
+        repo.mkdir()
+        (repo / "foundry.toml").write_text('[profile.default]\ntest = "tests"\n', encoding="utf-8")
+        artifacts = tmp_path / "artifacts"
+        draft_dir = artifacts / "poc_drafts"
+        draft_dir.mkdir(parents=True)
+        draft = (
+            "pragma solidity ^0.8.20; "
+            "contract PoCTest { function testLocalInvariant() public pure { assert(uint256(2) > 1); } }"
+        )
+        draft_path = draft_dir / "a1b2c3d4e5f6a7b8.t.sol"
+        draft_path.write_text(draft, encoding="utf-8")
+        finding = {
+            "finding_id": "a1b2c3d4e5f6a7b8",
+            "poc_draft_path": "poc_drafts/a1b2c3d4e5f6a7b8.t.sol",
+            "poc_draft_sha256": hashlib.sha256(draft_path.read_bytes()).hexdigest(),
+        }
+
+        async def fake_execute(_project: Path, _test_path: str, timeout: int = 240) -> dict[str, Any]:
+            return {
+                "success": True,
+                "exit_code": 0,
+                "output": "[PASS] testLocalInvariant()\nSuite result: ok. 1 passed; 0 failed",
+                "sandbox": {"network": "none", "host_fallback": False},
+            }
+
+        monkeypatch.setattr(autopilot, "_execute_foundry_test", fake_execute)
+        result = autopilot._run_foundry_poc_tests(
+            repo,
+            {"scope_subpath": ""},
+            artifacts,
+            {"triage": [finding]},
+        )
+
+        assert result["status"] == "poc_tests_passed_unverified"
+        assert finding["poc_execution_status"] == "passed_unverified"
+        generated = repo / "tests" / "ownex_generated" / "OwnexCandidate_a1b2c3d4e5f6a7b8.t.sol"
+        assert generated.read_text(encoding="utf-8") == draft + "\n"
+
+    def test_foundry_ffi_configuration_is_blocked(self, tmp_path: Path) -> None:
+        (tmp_path / "foundry.toml").write_text('[profile.default]\nffi = true\n', encoding="utf-8")
+
+        test_dir, error = autopilot._foundry_test_directory(tmp_path)
+
+        assert test_dir is None
+        assert "FFI" in (error or "")
+
+
 class TestFindingEvidenceAndReadiness:
     def test_static_analyzer_result_is_only_a_hypothesis(self, tmp_path: Path) -> None:
         finding = autopilot._result_to_finding(
