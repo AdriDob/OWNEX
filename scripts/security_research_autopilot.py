@@ -248,6 +248,31 @@ def _load_radar(path: Path) -> dict[str, dict[str, Any]]:
     return result
 
 
+def _catalog_datetime(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Catalog date must be an ISO-8601 string or null.")
+    parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+
+
+def _program_is_current(program: dict[str, Any], now: datetime | None = None) -> bool:
+    if program.get("isPaused") or program.get("inviteOnly"):
+        return False
+    checked_at = now or datetime.now(UTC)
+    try:
+        launch_date = _catalog_datetime(program.get("launchDate"))
+        end_date = _catalog_datetime(program.get("endDate"))
+    except (TypeError, ValueError):
+        return False
+    if launch_date and launch_date > checked_at:
+        return False
+    if end_date and end_date <= checked_at:
+        return False
+    return True
+
+
 def eligible_programs(
     catalog: list[dict[str, Any]],
     radar: dict[str, dict[str, Any]] | None = None,
@@ -255,9 +280,10 @@ def eligible_programs(
     """Select active, public bounty programs with scoped source and reward floors."""
     radar = radar or {}
     candidates: list[dict[str, Any]] = []
+    checked_at = datetime.now(UTC)
     for program in catalog:
         slug = str(program.get("slug") or "").strip().lower()
-        if not slug or program.get("isPaused") or program.get("inviteOnly"):
+        if not slug or not _program_is_current(program, checked_at):
             continue
         reward_rows = _reward_schedule(program)
         repositories = explicit_in_scope_repositories(program)
@@ -275,7 +301,7 @@ def eligible_programs(
                 "repositories": repositories,
                 "program_snapshot": program,
                 "radar_score": _number(radar_item.get("score")),
-                "last_updated": str(program.get("updatedAt") or program.get("lastUpdated") or ""),
+                "last_updated": str(program.get("updatedDate") or program.get("updatedAt") or program.get("lastUpdated") or ""),
             }
         )
     candidates.sort(
