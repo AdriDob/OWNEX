@@ -621,7 +621,7 @@ async function scanTarget(targetId: number) {
                 <Input v-model.number="capitalBudget.investable_capital_usd" type="number" min="0" step="0.01" />
               </div>
               <div class="space-y-2">
-                <label class="text-xs font-medium">Presupuesto mensual (USD)</label>
+                <label class="text-xs font-medium">Gasto / presupuesto mensual (USD)</label>
                 <Input v-model.number="capitalBudget.monthly_budget_usd" type="number" min="0" step="0.01" />
               </div>
             </div>
@@ -856,7 +856,7 @@ async function scanTarget(targetId: number) {
               <p class="text-[10px] text-muted-foreground mt-1">Suma de recomendaciones</p>
             </div>
             <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
-              <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Efectivo restante</span>
+              <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Capital sin asignar</span>
               <p class="text-xl font-bold font-mono text-success mt-1">{{ fmtCurrency(engines.allocation.remaining_cash) }}</p>
               <p class="text-[10px] text-muted-foreground mt-1">Sin asignar</p>
             </div>
