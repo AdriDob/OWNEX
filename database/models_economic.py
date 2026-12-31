@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.sql import func
 
 from .db import Base
@@ -93,6 +93,54 @@ class ScopeDocument(Base):
 
     fetched_at = Column(DateTime(timezone=True), server_default=func.now())
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class ScopeReviewDecision(Base):
+    """Append-only human decision tied to one exact provider snapshot and asset."""
+
+    __tablename__ = "scope_review_decisions"
+    __table_args__ = (
+        CheckConstraint("decision IN ('include', 'exclude')", name="ck_scope_review_decision"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    program_id = Column(Integer, ForeignKey("programs.id", ondelete="RESTRICT"), nullable=False, index=True)
+    scope_document_id = Column(Integer, ForeignKey("scope_documents.id", ondelete="RESTRICT"), nullable=False, index=True)
+    asset_id = Column(Integer, ForeignKey("assets.id", ondelete="RESTRICT"), nullable=False, index=True)
+    snapshot_hash = Column(String(64), nullable=False, index=True)
+    decision = Column(String(16), nullable=False)
+    reason = Column(Text, nullable=False)
+    reviewer_user_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
+    reviewer_username = Column(String(128), nullable=False)
+    reviewed_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), index=True)
+
+
+class ScopePolicyVersion(Base):
+    """Immutable policy compiled from human review of one exact scope snapshot.
+
+    approved_not_enforced means review is complete and the policy is compiled,
+    but no runtime enforcement engine has loaded it.
+    """
+
+    __tablename__ = "scope_policy_versions"
+    __table_args__ = (
+        UniqueConstraint("program_id", "version", name="uq_scope_policy_program_version"),
+        CheckConstraint("status IN ('approved_not_enforced', 'superseded', 'invalidated')", name="ck_scope_policy_status"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    program_id = Column(Integer, ForeignKey("programs.id", ondelete="RESTRICT"), nullable=False, index=True)
+    scope_document_id = Column(Integer, ForeignKey("scope_documents.id", ondelete="RESTRICT"), nullable=False, index=True)
+    snapshot_hash = Column(String(64), nullable=False, index=True)
+    version = Column(Integer, nullable=False)
+    status = Column(String(32), nullable=False, default="approved_not_enforced", server_default="approved_not_enforced", index=True)
+    policy_json = Column(Text, nullable=False)
+    policy_hash = Column(String(64), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
+    created_by_username = Column(String(128), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    invalidated_at = Column(DateTime(timezone=True), nullable=True)
+    invalidation_reason = Column(Text, nullable=True)
 
 
 class ProgramIntel(Base):
