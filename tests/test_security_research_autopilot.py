@@ -332,9 +332,44 @@ class TestAiSourceReview:
         assert chunks[0]["file"] == "contracts/vault/Vault.sol"
         assert chunks[0]["line_start"] == 1
         assert chunks[0]["line_end"] == 6
+        assert "contract Vault" in chunks[0]["file_context"]
+        assert "function withdraw" in chunks[0]["file_context"]
         assert coverage["source_files_seen"] == 1
         assert coverage["chunks_selected"] == 1
         assert coverage["files_truncated"] == 0
+
+    def test_anchor_account_validation_code_gets_high_risk_review_priority(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        generic = repo / "Types.rs"
+        generic.write_text(
+            "pub struct Config {\n"
+            "    pub version: u8,\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        anchor = repo / "vault.rs"
+        anchor.write_text(
+            "pub fn withdraw(ctx: Context<Withdraw>, amount: u64) -> Result<()> {\n"
+            "    let accounts = ctx.remaining_accounts;\n"
+            "    invoke_signed(&instruction, accounts, seeds)?;\n"
+            "    Ok(())\n"
+            "}\n",
+            encoding="utf-8",
+        )
+
+        batches, _ = autopilot._build_source_review_batches(
+            repo,
+            {"scope_subpath": ""},
+            [generic, anchor],
+        )
+
+        first = batches[0][0]
+        assert first["file"] == "vault.rs"
+        assert first["risk_score"] >= 3
 
     def test_source_review_batches_advance_cursor_until_all_chunks_are_covered(
         self,
