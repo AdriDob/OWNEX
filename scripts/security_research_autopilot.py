@@ -1079,7 +1079,8 @@ def _build_source_review_batches(
     repo_path: Path,
     repo_asset: dict[str, str],
     source_files: list[Path],
-) -> tuple[list[list[dict[str, Any]]], dict[str, int]]:
+    start_offset: int = 0,
+) -> tuple[list[list[dict[str, Any]]], dict[str, Any]]:
     """Build bounded, risk-ranked source chunks strictly inside the declared scope."""
     repo_root = repo_path.resolve()
     scope_root = (
@@ -1171,7 +1172,16 @@ def _build_source_review_batches(
             item["line_start"],
         )
     )
-    selected = candidates[:MAX_SOURCE_REVIEW_CHUNKS]
+    normalized_offset = (
+        start_offset
+        if 0 <= start_offset < candidate_chunk_count
+        else 0
+    )
+    selected = candidates[
+        normalized_offset:normalized_offset + MAX_SOURCE_REVIEW_CHUNKS
+    ]
+    next_offset = normalized_offset + len(selected)
+    coverage_complete = next_offset >= candidate_chunk_count
     batches = [
         selected[index:index + SOURCE_REVIEW_BATCH_SIZE]
         for index in range(0, len(selected), SOURCE_REVIEW_BATCH_SIZE)
@@ -1181,6 +1191,11 @@ def _build_source_review_batches(
         "candidate_chunks": candidate_chunk_count,
         "chunks_selected": len(selected),
         "chunks_omitted": max(0, candidate_chunk_count - len(selected)),
+        "chunks_remaining": max(0, candidate_chunk_count - next_offset),
+        "start_offset": normalized_offset,
+        "next_chunk_offset": 0 if coverage_complete else next_offset,
+        "coverage_complete": coverage_complete,
+        "selected_chunk_ids": [item["chunk_id"] for item in selected],
         "files_truncated": files_truncated,
     }
 
@@ -1377,9 +1392,15 @@ def _run_ai_source_review(
     repo_asset: dict[str, str],
     source_files: list[Path],
     commit: str,
+    start_offset: int = 0,
 ) -> dict[str, Any]:
     """Run a bounded independent LLM source-review pass even when Slither is silent."""
-    batches, coverage = _build_source_review_batches(repo_path, repo_asset, source_files)
+    batches, coverage = _build_source_review_batches(
+        repo_path,
+        repo_asset,
+        source_files,
+        start_offset=start_offset,
+    )
     result: dict[str, Any] = {
         "status": "completed",
         "provider": "opencode",
@@ -1394,6 +1415,8 @@ def _run_ai_source_review(
     }
     if not batches:
         result["status"] = "skipped_no_source_chunks"
+        result["coverage_complete"] = True
+        result["next_chunk_offset"] = 0
         return result
 
     errors = 0
@@ -1446,10 +1469,10 @@ def _run_ai_source_review(
     result["findings"] = list(findings.values())
     result["completed_batches"] = completed_batches
     result["failed_batches"] = errors
-    if errors and completed_batches:
-        result["status"] = "partial"
-    elif errors:
-        result["status"] = "provider_error"
+    result["coverage_complete"] = bool(result.get("coverage_complete")) and errors == 0
+    if errors:
+        result["next_chunk_offset"] = result.get("start_offset", start_offset)
+        result["status"] = "partial" if completed_batches else "provider_error"
     result["completed_at"] = _now()
     return result
 
@@ -1924,13 +1947,55 @@ def _save_job(
     # issues that static detector rules may not recognize.
     state["status"] = "ai_source_review"
     checkpoint()
-    source_review = _run_ai_source_review(
-        repo_dir,
-        program,
-        repo_asset,
-        source_files,
-        commit,
-    )
+    previous_review = _load_json(artifacts_dir / "source_review.json", {})
+    same_source_commit = previous_review.get("commit") == commit
+    if (
+        same_source_commit
+        and previous_review.get("status") == "completed"
+        and previous_review.get("coverage_complete")
+    ):
+        # Do not repeat a completed model pass while another analyzer is retried.
+        source_review = previous_review
+    else:
+        review_offset = (
+            int(previous_review.get("next_chunk_offset") or 0)
+            if same_source_commit
+            else 0
+        )
+        source_review = _run_ai_source_review(
+            repo_dir,
+            program,
+            repo_asset,
+            source_files,
+            commit,
+            start_offset=review_offset,
+        )
+        current_review_findings = source_review.get("findings", [])
+        if same_source_commit:
+            prior_findings = previous_review.get("findings", [])
+            merged_review_findings = {
+                item["id"]: item
+                for item in [*prior_findings, *current_review_findings]
+                if isinstance(item, dict) and item.get("id")
+            }
+            source_review["findings"] = list(merged_review_findings.values())
+            source_review["calls"] = [
+                *previous_review.get("calls", []),
+                *source_review.get("calls", []),
+            ]
+            prior_reviewed_ids = previous_review.get("reviewed_chunk_ids", [])
+        else:
+            prior_reviewed_ids = []
+        current_reviewed_ids = (
+            source_review.get("selected_chunk_ids", [])
+            if source_review.get("status") == "completed"
+            else []
+        )
+        source_review["reviewed_chunk_ids"] = sorted(
+            set(prior_reviewed_ids) | set(current_reviewed_ids)
+        )
+        source_review["chunks_reviewed_total"] = len(source_review["reviewed_chunk_ids"])
+        source_review["commit"] = commit
     source_findings = source_review.get("findings", [])
     findings_by_id = {
         finding["id"]: finding
@@ -2223,10 +2288,10 @@ def _save_job(
         state["status"] = "ai_source_review_retry"
     elif tool_errors:
         state["status"] = "analyzer_incomplete"
-    elif not findings and (
-        source_review.get("chunks_omitted", 0) or source_review.get("files_truncated", 0)
-    ):
+    elif not source_review.get("coverage_complete", False):
         state["status"] = "source_review_partial_coverage"
+    elif source_review.get("files_truncated", 0):
+        state["status"] = "source_review_truncated"
     elif not findings:
         state["status"] = "analyzed_no_candidates"
     elif ai_triage.get("status") not in {"completed", "skipped_no_candidates"}:
@@ -2355,7 +2420,7 @@ def tick(
             if existing and existing.get("status") in {
                 "needs_local_poc",
                 "analyzed_no_candidates",
-                "source_review_partial_coverage",
+                "source_review_truncated",
                 "poc_passed_needs_independent_review",
                 "ready_for_manual_submission",
                 "legacy_agent_job_quarantined",
