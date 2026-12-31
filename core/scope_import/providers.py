@@ -12,7 +12,7 @@ import asyncio
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 
@@ -115,11 +115,6 @@ def _asset_type(value: Any) -> str:
         "graphql": "graphql",
     }
     return aliases.get(normalized, "other")
-
-
-def _same_provider_url(url: str, expected_host: str) -> bool:
-    parsed = urlparse(url)
-    return parsed.scheme == "https" and parsed.hostname == expected_host and not parsed.username and not parsed.password
 
 
 async def _get_json(
@@ -341,7 +336,7 @@ class BugcrowdScopeProvider:
             await asyncio.sleep(self.request_delay)
         payload = await _get_json(
             client,
-            f"{self.api_base}/engagements/{engagement_id}/engagement_briefs",
+            f"{self.api_base}/engagements/{quote(engagement_id, safe='')}/engagement_briefs",
             params={"page[limit]": 1, "page[offset]": 0},
             headers=self._headers(),
         )
@@ -398,10 +393,19 @@ class BugcrowdScopeProvider:
                 target_in_scope = _bool_or_none(target_attrs.get("in_scope"))
                 if target_in_scope is None:
                     target_in_scope = _bool_or_none(target_attrs.get("is_in_scope"))
-                provider_in_scope = target_in_scope if target_in_scope is not None else group_in_scope
+                if (
+                    target_in_scope is not None
+                    and group_in_scope is not None
+                    and target_in_scope != group_in_scope
+                ):
+                    provider_in_scope = None
+                    complete = False
+                    notes.append(f"Target '{value}' has conflicting target/group in-scope flags.")
+                else:
+                    provider_in_scope = target_in_scope if target_in_scope is not None else group_in_scope
                 if provider_in_scope is None:
                     complete = False
-                    notes.append(f"Target '{value}' has no explicit in-scope flag at target or group level.")
+                    notes.append(f"Target '{value}' has no unambiguous in-scope flag at target or group level.")
 
                 bounty_eligible = _bool_or_none(target_attrs.get("eligible_for_bounty"))
                 if bounty_eligible is None:
@@ -480,9 +484,12 @@ class BugcrowdScopeProvider:
 
                 attrs = _resource_attributes(raw_program)
                 relationships = _as_dict(raw_program.get("relationships"))
-                engagement_refs = _as_list(
-                    _as_dict(relationships.get("engagements")).get("data")
-                )
+                engagement_relationship = _as_dict(relationships.get("engagements"))
+                engagement_refs = _as_list(engagement_relationship.get("data"))
+                engagement_links = _as_dict(engagement_relationship.get("links"))
+                engagement_related = _as_dict(engagement_links.get("related"))
+                engagement_meta = _as_dict(engagement_related.get("meta")) or _as_dict(engagement_relationship.get("meta"))
+                expected_engagement_count = engagement_meta.get("total_hits") or engagement_meta.get("count")
                 if not engagement_refs:
                     programs.append(
                         ProgramScopeData(
@@ -511,6 +518,17 @@ class BugcrowdScopeProvider:
                 raw_briefs: list[dict[str, Any]] = []
                 notes: list[str] = []
                 complete = True
+                if expected_engagement_count is not None:
+                    try:
+                        if int(expected_engagement_count) > len(engagement_refs):
+                            complete = False
+                            notes.append("Program engagement relationship was only partially included.")
+                    except (TypeError, ValueError):
+                        complete = False
+                        notes.append("Program engagement relationship count was invalid.")
+                elif engagement_related.get("href"):
+                    complete = False
+                    notes.append("Program advertises a related engagements page without a complete count.")
                 engagement_states: list[str] = []
                 policy_parts: list[str] = []
                 latest_updated = _parse_datetime(attrs.get("updated_at"))
@@ -530,7 +548,7 @@ class BugcrowdScopeProvider:
                             await asyncio.sleep(self.request_delay)
                         engagement_payload = await _get_json(
                             client,
-                            f"{self.api_base}/engagements/{engagement_id}",
+                            f"{self.api_base}/engagements/{quote(engagement_id, safe='')}",
                             headers=self._headers(),
                         )
                         engagement = _as_dict(engagement_payload.get("data"))
