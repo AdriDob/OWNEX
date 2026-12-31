@@ -205,6 +205,8 @@ def _migrate_indexes(session) -> None:
         "CREATE INDEX IF NOT EXISTS ix_reports_program ON reports (program);",
         "CREATE INDEX IF NOT EXISTS ix_reports_target ON reports (target);",
         "CREATE INDEX IF NOT EXISTS ix_reports_status ON reports (status);",
+        "CREATE INDEX IF NOT EXISTS ix_assets_scope_document_id ON assets (scope_document_id);",
+        "CREATE INDEX IF NOT EXISTS ix_assets_external_asset_id ON assets (external_asset_id);",
     ]
     for sql in indexes:
         try:
