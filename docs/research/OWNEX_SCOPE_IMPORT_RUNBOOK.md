@@ -1,0 +1,89 @@
+# OWNEX — Programa y scope importado (Bloque 1)
+
+## Qué hace
+
+OWNEX puede recuperar, con credenciales de investigador y operaciones de lectura, programas y scopes desde:
+
+- **HackerOne:** listado de programas, detalle, structured_scopes y scope_exclusions.
+- **Bugcrowd:** programas, engagements y la última versión publicada de sus engagement briefs; el scope se toma del bloque scope.target_groups del brief publicado.
+- **Intigriti:** no habilitado en esta fase. La API oficial documentada que se pudo verificar es la API de administración de compañías y requiere el rol Company Admin. No se presupone que una cuenta de investigador tenga acceso a esa API ni se usa un endpoint researcher no documentado. El endpoint de OWNEX devuelve HTTP 501 para esta plataforma.
+
+La importación **no** envía peticiones a los activos de los programas, no registra reglas en ScopeEnforcer, no activa Assets y no presenta reportes.
+
+## Credenciales
+
+Configurar en el archivo de entorno local protegido que utiliza OWNEX (no pegar tokens en conversaciones, logs, PRs ni archivos versionados):
+
+    HACKERONE_API_USERNAME=
+    HACKERONE_API_TOKEN=
+    BUGCROWD_API_USERNAME=
+    BUGCROWD_API_TOKEN=
+
+HackerOne utiliza HTTP Basic con username y token de API. Bugcrowd utiliza el formato de autorización Token USERNAME:TOKEN.
+
+Las credenciales anteriores HACKERONE_API_KEY y BUGCROWD_API_KEY no se aceptan como sustituto de estas credenciales de investigador para la importación de scope. La integración legacy de Intigriti conserva su configuración INTIGRITI_API_KEY, pero esta no habilita la nueva importación.
+
+## Ejecutar una sincronización
+
+Se necesita una sesión válida de OWNEX. El endpoint es manual y está limitado a 25 programas por solicitud (por defecto, 10):
+
+    POST /api/scope-import/hackerone/sync?limit=10
+    POST /api/scope-import/bugcrowd/sync?limit=10
+
+No existe un job de scheduler para estas rutas; la sincronización no se ejecuta en segundo plano. No se inició ninguna sincronización real como parte de este cambio porque no se proporcionaron credenciales de proveedor para ese fin.
+
+Respuesta resumida:
+
+- retrieved_programs: programas recuperados.
+- imported / unchanged: snapshots nuevos o idénticos.
+- incomplete: respuestas cuya integridad de scope no pudo demostrarse.
+- assets_stored: filas de activos preservadas.
+- authorization_enabled: siempre false en esta fase.
+
+Los límites y el ritmo de llamadas se aplican dentro de los adaptadores. Los errores de proveedor se devuelven como error; no se convierten en una importación vacía exitosa.
+
+## Estados y significado
+
+| Campo | Valores relevantes | Significado |
+|---|---|---|
+| Program.scope_state | imported_unverified, imported_incomplete, discovery_only | Estado del dato importado, no una autorización para escanear. |
+| Program.scope_source | hackerone_authenticated_api, bugcrowd_authenticated_api, etc. | Procedencia del catálogo/snapshot. |
+| ScopeDocument.source_type | authenticated_api | El documento provino de una API autenticada. |
+| ScopeDocument.source_version | versión/contrato del adaptador | Versión del contrato usado para interpretar el payload. |
+| ScopeDocument.is_complete | boolean | El adaptador pudo verificar que el documento de scope no estaba truncado ni tenía banderas críticas ausentes. |
+| Asset.provider_in_scope | true / false / null | Bandera devuelta por el proveedor; no es permiso operativo de OWNEX. |
+| Asset.eligible_for_bounty | true / false / null | Elegibilidad de recompensa reportada por el proveedor, separada del scope. |
+| Asset.eligible_for_submission | true / false / null | Elegibilidad de envío reportada por el proveedor, separada del scope. |
+| Asset.authorization_state | pending_review, import_incomplete, superseded_by_new_snapshot, discovery_only | Estado de revisión/actualidad del activo. |
+
+Todos los Assets creados por esta importación permanecen:
+
+- is_in_scope = false
+- is_active = false
+- last_verified_at = null
+- confidence = 0.0
+
+Un snapshot nuevo invalida los Assets ligados al snapshot anterior (superseded_by_new_snapshot). Los Assets de catálogos públicos, sin procedencia autenticada, se guardan como discovery_only y tampoco se autorizan.
+
+## Persistencia e idempotencia
+
+Cada snapshot conserva:
+
+- Payload original del programa y del scope/engagement brief.
+- Hash SHA-256 del contenido canonicalizado.
+- Versión del contrato del proveedor y marca de tiempo del origen cuando está disponible.
+- Assets normalizados y asociados al documento de origen.
+- Diferencias frente al snapshot anterior (assets añadidos/eliminados y cambio en el hash del documento).
+
+Un import idéntico no duplica el snapshot. Las respuestas incompletas también se conservan para revisión, pero nunca crean activos autorizables.
+
+## Lo que aún no está implementado
+
+- Revisión humana persistente para aceptar/rechazar cada inclusión/exclusión.
+- Modelo de precedencia de exclusiones, redirects, host/puerto/ruta y subrecursos.
+- Conversión de un scope revisado a una política versionada de ScopeEnforcer.
+- Comprobación fail-closed antes de cada request, incluyendo redirects.
+- Autorización renovable y caducidad del scope.
+- Importación de Intigriti mediante un contrato oficial aplicable a una cuenta de investigador.
+
+No habilitar escaneos ni quitar la contención P0 por tener un snapshot imported_unverified. El bloque 2 debe implementar el ciclo de revisión y una política persistente antes de conectar estos datos a los motores activos.
