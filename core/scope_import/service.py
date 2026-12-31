@@ -71,8 +71,10 @@ def _snapshot_diff(previous_json: str | None, current_assets: list[dict[str, Any
 
     old_by_sig = {_signature(item): item for item in previous}
     new_by_sig = {_signature(item): item for item in current_assets}
-    added = [new_by_sig[key] for key in new_by_sig.keys() - old_by_sig.keys()]
-    removed = [old_by_sig[key] for key in old_by_sig.keys() - new_by_sig.keys()]
+    added_keys = sorted(new_by_sig.keys() - old_by_sig.keys(), key=repr)
+    removed_keys = sorted(old_by_sig.keys() - new_by_sig.keys(), key=repr)
+    added = [new_by_sig[key] for key in added_keys]
+    removed = [old_by_sig[key] for key in removed_keys]
     previous_hash = hashlib.sha256(previous_raw_text.encode("utf-8")).hexdigest() if previous_raw_text else None
     current_hash = hashlib.sha256(current_raw_text.encode("utf-8")).hexdigest() if current_raw_text else None
     return {
