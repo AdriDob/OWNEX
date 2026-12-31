@@ -75,6 +75,46 @@ def test_runway_uses_only_explicit_user_inputs():
     assert result["capital_source"] == "user_declared"
 
 
+@pytest.mark.parametrize(
+    ("monthly_income", "monthly_expenses"),
+    [(0, 0), (900, 400)],
+)
+def test_runway_without_net_burn_is_json_safe(monthly_income, monthly_expenses):
+    import json
+
+    from cores.capital.runway import RunwayEngine
+
+    result = RunwayEngine().calculate_runway(
+        work_income_usd_per_month=monthly_income,
+        start_capital_usd=1000,
+        monthly_expenses_usd=monthly_expenses,
+    )
+
+    assert result["runway_unlimited"] is True
+    assert result["runway_months"] is None
+    assert result["runway_days"] == -1
+    assert result["projection"]["base"]["unlimited"] is True
+    assert result["projection"]["base"]["months"] is None
+    assert result["projection"]["base"]["amount"] is None
+    json.dumps(result, allow_nan=False)
+
+
+def test_runway_with_zero_capital_and_expenses_has_zero_days():
+    from cores.capital.runway import RunwayEngine
+
+    result = RunwayEngine().calculate_runway(
+        start_capital_usd=0,
+        monthly_expenses_usd=250,
+    )
+
+    assert result["runway_unlimited"] is False
+    assert result["runway_months"] == 0
+    assert result["runway_days"] == 0
+    assert result["projection"]["base"]["unlimited"] is False
+    assert result["projection"]["base"]["months"] == 0
+    assert result["projection"]["base"]["amount"] == 0.0
+
+
 def test_forecasting_uses_only_explicit_start_capital(monkeypatch):
     from cores.capital.forecasting import ForecastingEngine
 

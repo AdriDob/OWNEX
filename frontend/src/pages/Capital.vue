@@ -341,9 +341,10 @@ const programColumns = [
 // ── Capital engine display helpers ──
 
 function fmtMonths(v: any): string {
-  if (v == null) return '—'
+  if (v === null) return 'Sin agotamiento'
+  if (v === undefined) return '—'
   const n = Number(v)
-  if (!isFinite(n)) return '∞'
+  if (!Number.isFinite(n)) return '—'
   return `${n.toLocaleString('en-US', { maximumFractionDigits: 1 })} meses`
 }
 
@@ -390,7 +391,7 @@ const runwayProjectionRows = computed(() => {
     .map(([k, label]) => ({
       scenario: label,
       months: fmtMonths(p[k].months),
-      amount: p[k].amount != null && isFinite(Number(p[k].amount)) ? fmtCurrency(Number(p[k].amount)) : '∞',
+      amount: p[k].amount != null && Number.isFinite(Number(p[k].amount)) ? fmtCurrency(Number(p[k].amount)) : '—',
     }))
 })
 
@@ -744,7 +745,7 @@ async function scanTarget(targetId: number) {
             <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
               <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Runway</span>
               <p class="text-xl font-bold font-mono text-warning mt-1">{{ fmtMonths(engines.runway.runway_months) }}</p>
-              <p class="text-[10px] text-muted-foreground mt-1">{{ engines.runway.runway_days > 0 ? `${engines.runway.runway_days} días` : 'Sin límite' }}</p>
+              <p class="text-[10px] text-muted-foreground mt-1">{{ engines.runway.runway_unlimited ? 'Sin límite' : `${engines.runway.runway_days} días` }}</p>
             </div>
             <div class="rounded-xl border border-border/40 bg-surface/30 p-4">
               <span class="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Burn mensual</span>

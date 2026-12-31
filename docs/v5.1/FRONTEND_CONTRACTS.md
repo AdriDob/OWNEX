@@ -39,7 +39,7 @@ Legend: **VERIFIED** = shape checked against backend source · **FIXED** = contr
 
 | Tab | Backend source | Fields consumed by UI | Match |
 |---|---|---|---|
-| runway | `cores/capital/runway.py:93-106` (`RunwaySnapshot.__dict__`) | `runway_months, runway_days, monthly_burn, available_cash, invested_capital, status, breakdown{available_cash,invested_capital,monthly_burn,essential_burn,discretionary_burn,expected_income,net_monthly}, projection{conservative,base,optimistic}.{months,amount}` | VERIFIED |
+| runway | `cores/capital/runway.py` (`RunwaySnapshot.__dict__`) | `runway_months: number|null`, `runway_unlimited: boolean`, `runway_days`, `monthly_burn`, `available_cash`, `invested_capital`, `status`, `breakdown{available_cash,invested_capital,monthly_burn,essential_burn,discretionary_burn,expected_income,net_monthly}`, `projection{conservative,base,optimistic}.{months:number|null,amount:number|null,unlimited:boolean}` | VERIFIED (unlimited values are JSON-safe `null`, never `Infinity`) |
 | risk | `cores/capital/risk.py:44-110` | `score, level, factors{name→{name,score,description,weight}}, recommendations[], timestamp` | VERIFIED |
 | allocation | `cores/capital/allocation.py:137-144` | `primary_recommendation, recommendations[]{action,priority,rationale,amount,expected_impact,risk,confidence}, total_allocated, remaining_cash` | VERIFIED |
 | forecasting | `cores/capital/forecasting.py:23-87` | `horizons{"month_N"→{p10,p50,p90,assumptions}}, methodology, assumptions` | VERIFIED (dataclass nested → JSON dict via FastAPI encoder) |
