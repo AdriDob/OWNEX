@@ -140,6 +140,8 @@ def test_provider_scope_is_persisted_as_pending_unverified_and_inactive(tmp_path
             # API credentials must never be copied into snapshots or program data.
             assert "do-not-store-me" not in snapshot.raw_text
             assert "do-not-store-me" not in (program.platform_data or "")
+            assert "HackerOne report/category exclusions" in program.provider_exclusions_text
+            assert "HackerOne report/category exclusions" not in (program.exclusions_text or "")
         finally:
             session.close()
     finally:
