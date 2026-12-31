@@ -40,7 +40,7 @@ Respuesta resumida:
 - assets_stored: filas de activos preservadas.
 - authorization_enabled: siempre false en esta fase.
 
-Los límites y el ritmo de llamadas se aplican dentro de los adaptadores. Los errores de proveedor se devuelven como error; no se convierten en una importación vacía exitosa.
+Los límites y el ritmo de llamadas se aplican dentro de los adaptadores. Los errores de proveedor se devuelven como error; no se convierten en una importación vacía exitosa. Las exclusiones de categorías/recompensas de HackerOne se guardan en `Program.provider_exclusions_text`, separado de `Program.exclusions_text`, para no sobrescribir exclusiones manuales ni confundirlas con activos fuera de alcance.
 
 ## Estados y significado
 
