@@ -87,7 +87,7 @@ def get_runway() -> dict[str, Any]:
     """Calculate runway from user-declared capital and budget only."""
     try:
         budget = get_user_capital_budget()
-        if not budget["configured"]:
+        if not budget["configured"] or budget["monthly_budget_usd"] <= 0:
             return {
                 "status": "needs_user_budget",
                 "message": "Ingresá tu capital disponible y tu presupuesto mensual para calcular runway.",
