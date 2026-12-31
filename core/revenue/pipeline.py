@@ -24,7 +24,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from database.db import SessionLocal
-from database.models import Finding, Report, SubmissionRecord
+from database.models import SubmissionRecord
 from database.models_economic import PayoutRecord, RevenueEvent
 
 logger = logging.getLogger("ownex.revenue.pipeline")
