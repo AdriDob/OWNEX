@@ -25,10 +25,14 @@ def test_catalog_contains_only_public_security_program_candidates():
 def test_flux_reward_schedule_preserves_fixed_high_and_medium_floors():
     flux = _catalog()["flux-finance"]
 
-    assert flux.reward_band("high").fixed is True
-    assert flux.reward_band("high").minimum_usd == 25_000
-    assert flux.reward_band("medium").fixed is True
-    assert flux.reward_band("medium").minimum_usd == 10_000
+    high = flux.reward_band("high")
+    medium = flux.reward_band("medium")
+    assert high is not None
+    assert medium is not None
+    assert high.fixed is True
+    assert high.minimum_usd == 25_000
+    assert medium.fixed is True
+    assert medium.minimum_usd == 10_000
     assert flux.payout_asset == "USDC"
     assert flux.stablecoin_payout is True
     assert flux.kyc_required_for_payout is False
@@ -37,11 +41,15 @@ def test_flux_reward_schedule_preserves_fixed_high_and_medium_floors():
 def test_metric_reward_floor_is_not_misrepresented_as_a_fixed_reward():
     metric = _catalog()["metric-omm"]
 
-    assert metric.reward_band("critical").minimum_usd == 50_000
-    assert metric.reward_band("critical").maximum_usd == 500_000
-    assert metric.reward_band("critical").fixed is False
-    assert metric.reward_band("low").fixed is True
-    assert metric.reward_band("low").minimum_usd == 1_000
+    critical = metric.reward_band("critical")
+    low = metric.reward_band("low")
+    assert critical is not None
+    assert low is not None
+    assert critical.minimum_usd == 50_000
+    assert critical.maximum_usd == 500_000
+    assert critical.fixed is False
+    assert low.fixed is True
+    assert low.minimum_usd == 1_000
 
 
 def test_private_metric_periphery_dependency_limits_full_coverage():
