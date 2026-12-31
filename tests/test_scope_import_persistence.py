@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import UTC, datetime
+from urllib.parse import urlparse
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from core.scope_import.providers import ProgramScopeData, ScopeAssetData
 from core.scope_import.service import sync_scope_provider
 from database.db import Base
 from database.models_assets import Asset
@@ -214,8 +217,6 @@ def test_repeated_identical_import_is_idempotent_and_changed_scope_is_snapshotte
 
 
 def test_incomplete_provider_snapshot_is_retained_but_not_usable(tmp_path, monkeypatch) -> None:
-    from datetime import UTC, datetime
-    from core.scope_import.providers import ProgramScopeData
 
     factory, engine = _session_factory(tmp_path)
     incomplete = ProgramScopeData(
@@ -433,8 +434,6 @@ def test_import_revokes_legacy_assets_without_provider_snapshot_provenance(tmp_p
 
 
 def test_intigriti_researcher_scope_persists_as_pending_review(tmp_path, monkeypatch) -> None:
-    from datetime import UTC, datetime
-    from core.scope_import.providers import ProgramScopeData, ScopeAssetData
 
     factory, engine = _session_factory(tmp_path)
     data = ProgramScopeData(
