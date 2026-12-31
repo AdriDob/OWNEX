@@ -264,6 +264,27 @@ def record_asset_review(
         reviewer_username=reviewer.username,
     )
     session.add(row)
+    now = datetime.now(UTC)
+    # Any new decision after compilation changes the human-reviewed state.
+    # Invalidate the old compiled version until the reviewer finalizes again.
+    (
+        session.query(ScopePolicyVersion)
+        .filter(
+            ScopePolicyVersion.program_id == program.id,
+            ScopePolicyVersion.scope_document_id == document.id,
+            ScopePolicyVersion.snapshot_hash == document.hash,
+            ScopePolicyVersion.status == "approved_not_enforced",
+        )
+        .update(
+            {
+                ScopePolicyVersion.status: "invalidated",
+                ScopePolicyVersion.invalidated_at: now,
+                ScopePolicyVersion.invalidation_reason: "A newer human review decision was recorded; re-finalization is required.",
+            },
+            synchronize_session=False,
+        )
+    )
+    program.scope_state = "review_in_progress"
     session.commit()
     session.refresh(row)
     return row
