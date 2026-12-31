@@ -23,11 +23,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from datetime import UTC, datetime
 from typing import Any
 
 from api.adapters.legacy import LegacyOpportunityDweAdapter
 from cores.direct_work_engine.models import (
+    CompensationType,
     DifficultyLevel,
+    EligibilityStatus,
     EmploymentType,
     ExperienceLevel,
     Opportunity,
@@ -95,6 +98,113 @@ def _hackenproof_programs(flat: list[Any]) -> list[dict[str, Any]]:
 
 def _re_findall_amounts(text: str) -> list[str]:
     return re.findall(r"\d[\d,]*(?:\.\d+)?", text)
+
+
+_STABLECOIN_TOKENS = {"USDC", "USDT", "DAI", "USDS", "USDG", "TUSD", "FDUSD"}
+_CURRENCY_SYMBOLS = re.compile(r"[^0-9.\-]")
+
+
+def _bool_or_none(value: Any) -> bool | None:
+    """Parse provider booleans without treating missing values as False."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"true", "yes", "required", "1"}:
+            return True
+        if normalized in {"false", "no", "not_required", "not required", "0"}:
+            return False
+    return None
+
+
+def _amount_or_none(value: Any) -> float | None:
+    """Parse an amount only when the value is an explicit finite number."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        amount = float(value)
+        return amount if amount >= 0 and amount < float("inf") else None
+    if isinstance(value, str):
+        raw = value.strip().replace(",", "")
+        if not raw:
+            return None
+        multiplier = 1.0
+        if raw[-1:].lower() == "k":
+            multiplier, raw = 1_000.0, raw[:-1]
+        elif raw[-1:].lower() == "m":
+            multiplier, raw = 1_000_000.0, raw[:-1]
+        raw = _CURRENCY_SYMBOLS.sub("", raw)
+        try:
+            amount = float(raw) * multiplier
+        except ValueError:
+            return None
+        return amount if amount >= 0 and amount < float("inf") else None
+    return None
+
+
+def _parse_provider_datetime(value: Any) -> datetime | None:
+    """Parse provider ISO timestamps; malformed dates remain unknown, not expired."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            return datetime.fromtimestamp(float(value), tz=UTC)
+        except (OverflowError, OSError, ValueError):
+            return None
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
+def _immunefi_reward_tiers(program: dict[str, Any]) -> list[dict[str, Any]]:
+    """Extract explicit severity/asset reward floors and caps from provider data."""
+    rewards = program.get("rewards")
+    tiers: list[dict[str, Any]] = []
+    if not isinstance(rewards, list):
+        return tiers
+    for reward in rewards:
+        if not isinstance(reward, dict):
+            continue
+        fixed = _amount_or_none(reward.get("fixedReward"))
+        minimum = _amount_or_none(reward.get("minReward"))
+        maximum = _amount_or_none(reward.get("maxReward"))
+        if fixed is not None:
+            minimum = fixed
+            maximum = fixed
+        if minimum is None and maximum is None:
+            continue
+        if minimum is None:
+            minimum = maximum
+        if maximum is None:
+            maximum = minimum
+        if minimum is None or maximum is None or maximum < minimum:
+            continue
+        tiers.append(
+            {
+                "severity": str(reward.get("severity") or "unknown").lower(),
+                "asset_type": str(reward.get("assetType") or "unknown").lower(),
+                "minimum_usd": minimum,
+                "maximum_usd": maximum,
+                "reward_model": str(reward.get("rewardModel") or ("fixed" if fixed is not None else "range")),
+                "poc_required": _bool_or_none(reward.get("pocRequired")),
+            }
+        )
+    return sorted(
+        tiers,
+        key=lambda tier: (
+            tier["minimum_usd"],
+            tier["maximum_usd"],
+            tier["asset_type"],
+            tier["severity"],
+        ),
+    )
+
 
 
 class BugBountyDweAdapter(LegacyOpportunityDweAdapter):
@@ -168,14 +278,15 @@ class BugBountyDweAdapter(LegacyOpportunityDweAdapter):
             return __import__("json").loads(resp.read())
 
     async def _fetch_immunefi(self) -> list[Opportunity]:
-        """Immunefi Web3 bug-bounty programs (public JSON API, ~6MB)."""
+        """Fetch active public Immunefi listings without converting ceilings to earnings."""
         data = await self._load_json(_IMMUNEFI_URL, timeout=60)
         out: list[Opportunity] = []
+        now = datetime.now(UTC)
         for prog in data if isinstance(data, list) else []:
-            if prog.get("isPaused") or prog.get("inviteOnly"):
+            if not isinstance(prog, dict) or prog.get("isPaused") is True or prog.get("inviteOnly") is True:
                 continue
-            end = prog.get("endDate")
-            if end and str(end) < "2026-01-01":  # crude past-date guard; ISO strings compare lexically
+            end = _parse_provider_datetime(prog.get("endDate"))
+            if end is not None and end < now:
                 continue
             op = self._immunefi_to_opportunity(prog)
             if op is not None:
@@ -188,22 +299,66 @@ class BugBountyDweAdapter(LegacyOpportunityDweAdapter):
         if not project and not slug:
             return None
         slug = slug or project.lower().replace(" ", "-")
-        max_bounty = float(prog.get("maxBounty") or 0.0)
-        langs = [str(x) for x in (prog.get("language") or [])]
-        ecos = [str(x) for x in (prog.get("ecosystem") or [])]
-        product = [str(x) for x in (prog.get("productType") or [])]
-        kyc = bool(prog.get("kyc"))
-        is_contract = "Solidity" in langs or "smart_contract" in str(prog.get("programType") or "").lower()
 
-        desc_bits = [f"Immunefi Web3 bug bounty. Max reward ${max_bounty:,.0f}."]
-        if ecos:
-            desc_bits.append(f"Ecosystems: {', '.join(ecos[:4])}.")
-        if product:
-            desc_bits.append(f"Product types: {', '.join(product[:4])}.")
-        if kyc:
+        maximum_from_api = _amount_or_none(prog.get("maxBounty"))
+        reward_tiers = _immunefi_reward_tiers(prog)
+        tier_minima = [tier["minimum_usd"] for tier in reward_tiers if tier["minimum_usd"] > 0]
+        tier_maxima = [tier["maximum_usd"] for tier in reward_tiers if tier["maximum_usd"] > 0]
+        minimum_published_reward = min(tier_minima) if tier_minima else 0.0
+        maximum_published_tier = max(tier_maxima) if tier_maxima else None
+        maximum_reward = max(
+            [value for value in (maximum_from_api, maximum_published_tier) if value is not None],
+            default=0.0,
+        )
+
+        langs = [str(x) for x in (prog.get("language") or []) if x]
+        ecos = [str(x) for x in (prog.get("ecosystem") or []) if x]
+        product = [str(x) for x in (prog.get("productType") or []) if x]
+        kyc = _bool_or_none(prog.get("kyc"))
+        end_date = _parse_provider_datetime(prog.get("endDate"))
+        program_types = prog.get("programType") or []
+        if isinstance(program_types, str):
+            program_types = [program_types]
+        program_type_text = " ".join(str(value) for value in program_types).lower()
+        is_contract = (
+            any(language.lower() in {"solidity", "rust", "move", "vyper", "cairo"} for language in langs)
+            or "smart contract" in program_type_text
+            or "blockchain" in program_type_text
+        )
+
+        reward_token = str(prog.get("rewardsToken") or "").strip().upper()
+        if reward_token in _STABLECOIN_TOKENS:
+            payment_method = PaymentMethod.STABLECOIN
+        elif reward_token:
+            payment_method = PaymentMethod.CRYPTO
+        else:
+            payment_method = PaymentMethod.OTHER
+
+        eligibility_criteria = prog.get("eligibilityCriteria")
+        if isinstance(eligibility_criteria, list):
+            criteria = [str(value) for value in eligibility_criteria]
+        elif isinstance(eligibility_criteria, str) and eligibility_criteria.strip():
+            criteria = [eligibility_criteria.strip()]
+        else:
+            criteria = []
+
+        desc_bits = ["Immunefi Web3 bug bounty."]
+        if maximum_reward > 0:
+            desc_bits.append(f"Advertised maximum ceiling ${maximum_reward:,.0f}; this is not a guaranteed payout.")
+        if minimum_published_reward > 0:
+            desc_bits.append(f"Lowest published severity-tier floor ${minimum_published_reward:,.0f}; applies only if that tier's impact is accepted.")
+        if reward_token:
+            desc_bits.append(f"Reward token: {reward_token}.")
+        if kyc is True:
             desc_bits.append("KYC required.")
+        elif kyc is False:
+            desc_bits.append("Provider states KYC is not required.")
+        else:
+            desc_bits.append("KYC status not stated by provider.")
         if prog.get("launchDate"):
             desc_bits.append(f"Launched {str(prog['launchDate'])[:10]}.")
+        if end_date is not None:
+            desc_bits.append(f"Program end date {end_date.date().isoformat()}.")
 
         return Opportunity(
             id=f"immunefi_{slug}",
@@ -213,10 +368,13 @@ class BugBountyDweAdapter(LegacyOpportunityDweAdapter):
             url=f"https://immunefi.com/bug-bounty/{slug}/",
             description=" ".join(desc_bits),
             remote=True,
-            payment=max_bounty,
+            # payment is the lowest explicitly published tier floor, not maxBounty.
+            # Without a reward table, leave it at zero so WorkBank cannot treat a
+            # promotional program ceiling as a deliverable reward.
+            payment=minimum_published_reward,
             currency="USD",
-            payment_method=PaymentMethod.STABLECOIN,
-            international_payment=True,
+            payment_method=payment_method,
+            international_payment=None,
             difficulty=DifficultyLevel.INTERMEDIATE if is_contract else DifficultyLevel.BEGINNER,
             language_required="english",
             estimated_time_hours=24.0 if is_contract else 12.0,
@@ -224,19 +382,48 @@ class BugBountyDweAdapter(LegacyOpportunityDweAdapter):
             portfolio_required=False,
             interview_required=False,
             technical_test_required=False,
-            registration_required=False,
+            registration_required=True,
             time_to_payout_days=None,
             reputation=0.85,
             risk=0.4,
-            payment_proven=True,
+            payment_proven=False,
             stability=0.8,
             accepts_beginner=not is_contract,
             accepts_freelancers=True,
             accepts_individuals=True,
-            accepts_ai_tools=False,  # Immunefi restricts AI-generated reports without substance
+            accepts_ai_tools=False,
             asynchronous=True,
             technology_tags=["bug_bounty", "immunefi", "web3"] + langs + ecos,
             employment_type=EmploymentType.BOUNTY,
+            compensation_type=CompensationType.BOUNTY_REWARD,
+            eligibility_status=(
+                EligibilityStatus.CONDITIONAL if kyc is True else EligibilityStatus.UNKNOWN
+            ),
+            metadata={
+                "source_kind": "bounty_program",
+                "provider": "immunefi_public_api",
+                "provider_updated_at": str(prog.get("updatedDate") or ""),
+                "launch_date": str(prog.get("launchDate") or ""),
+                "end_date": str(prog.get("endDate") or ""),
+                "end_date_status": "dated" if end_date is not None else "unknown" if prog.get("endDate") else "not_published",
+                "reward_basis": "minimum_published_severity_tier" if reward_tiers else "program_maximum_only",
+                "minimum_published_reward_usd": minimum_published_reward or None,
+                "maximum_reward_usd": maximum_reward or None,
+                "max_bounty_is_ceiling": True,
+                "reward_tiers": reward_tiers,
+                "reward_token": reward_token or None,
+                "kyc_required": kyc,
+                "kyc_status": "required" if kyc is True else "not_required" if kyc is False else "unknown",
+                "argentina_eligibility": "not_verified",
+                "eligibility_criteria": criteria,
+                "scope_status": "not_reviewed",
+                "scope_asset_count": len(prog.get("assets") or []) if isinstance(prog.get("assets"), list) else 0,
+                "program_types": [str(value) for value in program_types],
+                "ecosystems": ecos,
+                "product_types": product,
+                "proof_of_concept_required": bool(prog["pocPerTypeAndSeverity"]) if isinstance(prog.get("pocPerTypeAndSeverity"), list) else None,
+                "ai_policy": "Manual review required; do not generate or submit automated reports without independently verified impact and program-rule compliance.",
+            },
         )
 
     async def _fetch_sherlock(self) -> list[Opportunity]:
@@ -558,18 +745,29 @@ class BugBountyDweAdapter(LegacyOpportunityDweAdapter):
         tta = prog.get("average_time_to_bounty_awarded")
         if tta:
             extra_bits.append(f"avg time to bounty {tta}")
-        extra = f" Signals: {'; '.join(extra_bits)}." if extra_bits else ""
-
         easy = max_payout < 200
+        description_bits = [f"Open bug bounty program from {source}."]
+        if max_payout > 0:
+            description_bits.append(
+                f"Advertised program maximum ceiling ${max_payout:,.0f}; no per-finding minimum reward was verified."
+            )
+        if scope_desc:
+            description_bits.append(f"Provider scope preview (not reviewed): {scope_desc}.")
+        if extra_bits:
+            description_bits.append(f"Signals: {'; '.join(extra_bits)}.")
+
         return Opportunity(
             id=f"{source}_{handle or name}",
-            title=f"{name} bug bounty",
+            title=f"{name} bug bounty program",
             platform=platform,
             category=category,
             url=url,
-            description=(f"Open bug bounty program. Scope: {scope_desc}{extra}".strip() or f"Open bug bounty program on {source}."),
+            description=" ".join(description_bits),
             remote=True,
-            payment=max_payout,
+            # A program-level maximum is a ceiling, not an actionable
+            # per-issue reward. Keep it in metadata until a specific severity
+            # tier / asset reward schedule is available.
+            payment=0.0,
             currency="USD",
             payment_method=PaymentMethod.PLATFORM_CREDIT,
             international_payment=True,
@@ -593,6 +791,20 @@ class BugBountyDweAdapter(LegacyOpportunityDweAdapter):
             asynchronous=True,
             technology_tags=["bug_bounty", source] + ([str(t) for t in in_scope[:3] if isinstance(t, dict)]),
             employment_type=EmploymentType.BOUNTY,
+            metadata={
+                "source_kind": "bounty_program",
+                "provider": f"{source}_public_program_dataset",
+                "reward_basis": "program_maximum_only",
+                "maximum_reward_usd": max_payout if max_payout > 0 else None,
+                "max_bounty_is_ceiling": True,
+                "scope_status": "not_reviewed",
+                "scope_asset_count": len(in_scope),
+                "kyc_required": None,
+                "kyc_status": "unknown",
+                "argentina_eligibility": "not_verified",
+                "submission_state": submission,
+                "offers_bounties": offers_bounties,
+            },
         )
 
 
