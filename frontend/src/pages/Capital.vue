@@ -341,9 +341,10 @@ const programColumns = [
 // ── Capital engine display helpers ──
 
 function fmtMonths(v: any): string {
-  if (v == null) return '—'
+  if (v === null) return 'Sin agotamiento'
+  if (v === undefined) return '—'
   const n = Number(v)
-  if (!isFinite(n)) return '∞'
+  if (!Number.isFinite(n)) return '—'
   return `${n.toLocaleString('en-US', { maximumFractionDigits: 1 })} meses`
 }
 
@@ -390,7 +391,7 @@ const runwayProjectionRows = computed(() => {
     .map(([k, label]) => ({
       scenario: label,
       months: fmtMonths(p[k].months),
-      amount: p[k].amount != null && isFinite(Number(p[k].amount)) ? fmtCurrency(Number(p[k].amount)) : '∞',
+      amount: p[k].amount != null && Number.isFinite(Number(p[k].amount)) ? fmtCurrency(Number(p[k].amount)) : '—',
     }))
 })
 
