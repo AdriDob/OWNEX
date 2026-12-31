@@ -117,6 +117,8 @@ def test_matching_target_is_only_preflight_allowed_and_never_network_authorized(
         audit = session.query(ScopeRequestAudit).filter_by(id=result.audit_id).one()
         assert audit.program_id == program_id
         assert audit.policy_version_id == policy_id
+        assert audit.requested_program_id == program_id
+        assert audit.requested_policy_version_id == policy_id
         assert audit.snapshot_hash == "a" * 64
         assert audit.policy_hash
         assert audit.target_url == "https://api.example.test/v1/status"
@@ -241,6 +243,31 @@ def test_missing_policy_fails_closed_without_network_authorization():
         assert result.network_authorized is False
         audit = session.query(ScopeRequestAudit).filter_by(id=result.audit_id).one()
         assert audit.policy_version_id is None
+        assert audit.requested_policy_version_id == 999999
+    finally:
+        session.close()
+        engine.dispose()
+
+
+
+def test_missing_redirect_parent_is_denied_and_does_not_break_audit():
+    engine, session, program_id, _document_id, policy_id, now = _fixture()
+    try:
+        result = evaluate_request_preflight(
+            session,
+            program_id=program_id,
+            policy_version_id=policy_id,
+            target_url="https://api.example.test/",
+            method="GET",
+            redirect_from_audit_id=999999,
+            now=now,
+        )
+        session.commit()
+
+        assert result.decision == "denied"
+        assert "does not exist" in result.reason
+        audit = session.query(ScopeRequestAudit).filter_by(id=result.audit_id).one()
+        assert audit.redirect_from_audit_id is None
     finally:
         session.close()
         engine.dispose()
