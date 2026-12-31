@@ -11,8 +11,10 @@ Cubre:
 
 from __future__ import annotations
 
+# isort: off
 import pytest
 from unittest.mock import MagicMock, patch
+# isort: on
 
 from core.validation.adapters import HTTPAdapter, ProbeResponse
 from core.validation.economic_scorer import EconomicScorer
