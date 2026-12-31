@@ -180,6 +180,13 @@ class ValidationBridge:
         Returns:
             Lista de ValidationEngineResult
         """
+        if not dry_run:
+            logger.warning(
+                "[BRIDGE] Live validation blocked: verified program scope and "
+                "evidence provenance are not integrated."
+            )
+            return []
+
         # 1. Generar hipótesis
         result = self._offensive.analyze_endpoint(endpoint_data)
 
@@ -251,6 +258,13 @@ class ValidationBridge:
         Returns:
             Lista de ValidationEngineResult (batch)
         """
+        if not dry_run:
+            logger.warning(
+                "[BRIDGE] Batch live validation blocked: verified program scope "
+                "and evidence provenance are not integrated."
+            )
+            return []
+
         from concurrent.futures import ThreadPoolExecutor, as_completed
 
         # 1. Batch analyze

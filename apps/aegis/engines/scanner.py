@@ -16,7 +16,14 @@ class ScannerEngine:
     """Full vulnerability scanner — runs after recon to find exploitable issues."""
 
     async def run_full(self, target_id: int) -> dict[str, Any]:
-        """Run recon + full vulnerability scan."""
+        """Fail closed until Aegis targets have verified program scope."""
+        from fastapi import HTTPException
+
+        raise HTTPException(
+            status_code=503,
+            detail="Aegis scanning is disabled until verified program scope and authorization are enforced.",
+        )
+
         db = get_db_manager().get_session("aegis")
         try:
             target = db.query(AegisTarget).filter(AegisTarget.id == target_id).first()

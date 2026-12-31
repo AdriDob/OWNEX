@@ -213,12 +213,45 @@ class WorkBank:
         floor_rejected: dict[str, list[str]] = {}
         scanned_total = len(opportunities)
         if profile is not None and success_floor > 0.0:
+            # Program catalogs are leads for manual review, not delivery tasks;
+            # their zero/unknown per-finding amount must not be treated as a
+            # zero acceptance rate by the delivery success filter.
+            program_catalogs = [
+                opp for opp in opportunities
+                if (getattr(opp, "metadata", None) or {}).get("source_kind") == "bounty_program"
+            ]
+            delivery_candidates = [opp for opp in opportunities if opp not in program_catalogs]
             success_filter = IntelligentRecommender(config=MAX_SUCCESS_RECOMMENDER_CONFIG)
-            kept = success_filter.filter_by_success_floor(opportunities, profile)
+            kept = success_filter.filter_by_success_floor(delivery_candidates, profile)
             passed_ids = {o.id for o in kept}
-            floor_rejected = {opp.id: [f"below_success_floor_{int(success_floor * 100)}%"] for opp in opportunities if opp.id not in passed_ids}
-            opportunities = kept
+            floor_rejected = {
+                opp.id: [f"below_success_floor_{int(success_floor * 100)}%"]
+                for opp in delivery_candidates
+                if opp.id not in passed_ids
+            }
+            opportunities = [*kept, *program_catalogs]
+
         for opp in opportunities:
+            opp_meta = getattr(opp, "metadata", None) or {}
+            is_program_catalog = opp_meta.get("source_kind") == "bounty_program"
+            if is_program_catalog:
+                existing = self._items.get(opp.id)
+                if existing is not None:
+                    # New provider facts can invalidate an earlier promotion.
+                    # Revoke stale delivery-ready state before scoring/selection.
+                    existing.reward = 0.0
+                    existing.status = "needs_access"
+                    existing.ready_to_deliver = False
+                    existing.access_status = "needs_manual_setup"
+                    existing.access_requirement = (
+                        "Programa descubierto, no una tarea lista para entregar: revisar scope vigente, "
+                        "recompensas mínimas por severidad, KYC/elegibilidad desde Argentina y reglas "
+                        "antes de seleccionar un activo o preparar un PoC."
+                    )
+                    existing.deliverables = self._prepare_deliverables(opp)
+                    existing.description = opp.description or ""
+                    existing.url = opp.url or ""
+                    self._items[opp.id] = existing
             # El modelo tolera category como string (router serializa enums);
             # normalizar antes de comparar (fix contrato roto, E2E 2026-08-25).
             opp_category = getattr(opp.category, "value", opp.category)
@@ -237,7 +270,9 @@ class WorkBank:
                 rejected[opp.id] = reasons
                 continue
             score = scorer.score(opp)
-            if score.total >= _MIN_BARRIER_SCORE:
+            if score.total >= _MIN_BARRIER_SCORE or is_program_catalog:
+                # Keep provider program listings as manual-review leads even
+                # when their per-finding reward is unknown.
                 eligible.append((opp, score.total))
 
         eligible.sort(key=lambda pair: pair[0].payment, reverse=True)
@@ -246,10 +281,19 @@ class WorkBank:
         new_count = 0
         for opp, barrier in selected:
             platform_key = opp.platform.value if hasattr(opp.platform, "value") else str(opp.platform)
+            opp_meta = getattr(opp, "metadata", None) or {}
+            is_program_catalog = opp_meta.get("source_kind") == "bounty_program"
             access_status, requirement = _PLATFORM_ACCESS_OVERRIDE.get(
                 platform_key,
                 PLATFORM_ACCESS.get(platform_key, ("needs_manual_setup", "Configurar el acceso a la plataforma.")),
             )
+            if is_program_catalog:
+                access_status = "needs_manual_setup"
+                requirement = (
+                    "Programa descubierto, no una tarea lista para entregar: revisar scope vigente, "
+                    "recompensas mínimas por severidad, KYC/elegibilidad desde Argentina y reglas "
+                    "antes de seleccionar un activo o preparar un PoC."
+                )
 
             # Recommend payout method for this platform
             payout_method = ""
@@ -275,7 +319,6 @@ class WorkBank:
 
             # Preserve compensation/eligibility/provenance semantics through
             # persistence — a monthly salary must survive as salary, not reward.
-            opp_meta = getattr(opp, "metadata", None) or {}
             comp_type = getattr(opp, "compensation_type", "UNKNOWN")
             elig = getattr(opp, "eligibility_status", "UNKNOWN")
 
@@ -310,15 +353,28 @@ class WorkBank:
                 # Employment: application flow, NOT deliverable submission.
                 # ready_to_deliver stays False — jobs never enter bounty delivery.
                 item.status = "ready_to_apply"
+            elif is_program_catalog:
+                # Public program listings do not identify a specific issue,
+                # authorized target, severity floor or user eligibility.
+                # Keep the program in the bank, but never label it deliverable.
+                item.status = "needs_access"
+                item.ready_to_deliver = False
             elif access_status == "public" and item.deliverables:
                 item.status = "ready_to_deliver"
                 item.ready_to_deliver = True
             else:
                 item.status = "needs_access"
 
-            if item.id not in self._items:
+            existing_item = self._items.get(item.id)
+            if existing_item is None:
                 self._items[item.id] = item
                 new_count += 1
+            elif is_program_catalog:
+                # Reconcile stale program-catalog rows from older adapter versions.
+                # Preserve the original creation timestamp but revoke any stale
+                # delivery-ready state and replace the misleading ceiling amount.
+                item.created_at = existing_item.created_at
+                self._items[item.id] = item
 
         self._save()
 
@@ -435,6 +491,16 @@ class WorkBank:
     @staticmethod
     def _prepare_deliverables(opp: Opportunity) -> list[str]:
         """Describe the preparation state without asserting unverified facts."""
+        metadata = getattr(opp, "metadata", None) or {}
+        if metadata.get("source_kind") == "bounty_program":
+            return [
+                f"program_discovery: {opp.title[:80]} (not a specific bounty task)",
+                "scope_review_pending: verify the current official scope and exclusions",
+                "reward_review_pending: verify minimum reward for the relevant severity and asset type",
+                "eligibility_review_pending: verify KYC, participant restrictions and Argentina eligibility",
+                "target_selection_pending: select one exact authorized asset before technical work",
+                "human_submission_required: prepare a truthful report only after reproducible evidence",
+            ]
         deliverables = [
             f"submission_draft: {opp.title[:80]}",
             "terms_check_pending: revisar términos actuales y elegibilidad antes de enviar",

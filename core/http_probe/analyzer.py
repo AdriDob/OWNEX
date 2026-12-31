@@ -145,9 +145,15 @@ class Analyzer:
         unknown = [pr for pr in probe_results if pr.status == "unknown"]
 
         if confirmed:
+            # ProbeResult.status is not an authorization or evidence attestation.
+            # Until request-bound scope and experimental provenance are attached,
+            # a claimed confirmation must remain inconclusive at analyzer level.
             max_conf = max(pr.confidence for pr in confirmed)
             result.confidence = max_conf
-            result.status = "confirmed"
+            result.status = "unknown"
+            result.indicators.append(
+                "Claimed confirmation downgraded: verified scope and request-bound evidence provenance are unavailable."
+            )
         elif unknown:
             max_conf = max(pr.confidence for pr in unknown)
             result.confidence = max_conf * 0.5  # Discount unknowns

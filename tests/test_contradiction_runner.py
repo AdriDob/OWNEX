@@ -14,9 +14,9 @@ Coverage:
 
 from __future__ import annotations
 
-from cores.validation.challenger import ContradictionTest, EnrichedVerdictData, HypothesisChallenger
+from cores.validation.challenger import ContradictionTest
 from cores.validation.contradiction_runner import ContradictionResult, ContradictionTestRunner
-from cores.validation.replayer import AuthContext, ComparisonResult, RequestSpec, ResponseRecord
+from cores.validation.replayer import AuthContext, RequestSpec, ResponseRecord
 
 
 class FakeReplayer:
@@ -206,129 +206,63 @@ class TestSkipAndSafety:
 
 
 class TestLoopEngineIntegration:
-    """The loop executes the next_best_test on confirmation and downgrades on refutation."""
+    """LoopEngine must refuse arbitrary URLs before any replay or reasoning."""
 
-    def _engine(self, supports_result: bool | None, tmp_path, monkeypatch):
-        from cores.validation.confidence import ConfidenceScore, ConfidenceScorer
-        from cores.validation.gate import ReportGate
+    def test_evaluate_returns_inconclusive_without_replaying(self) -> None:
+        from unittest.mock import MagicMock
+
         from cores.validation.loop_engine import ValidationLoopEngine
-        from cores.validation.rules import ValidationRuleSet
 
-        monkeypatch.setattr("cores.validation.gate.STATE_FILE", tmp_path / "gate_state.json")
-        monkeypatch.setattr("core.validation.learning.CONTRADICTION_FILE", tmp_path / "contradictions.jsonl")
-        monkeypatch.setattr("core.validation.learning.LEARNING_DIR", tmp_path)
-
-        class HighScorer(ConfidenceScorer):
-            def calculate(self, results, validation, endpoint_signals, llm_boost=0.0, uncertainty_penalty=0.0):
-                return ConfidenceScore(score=0.95, breakdown={}, level="high")
-
-        class FakeReplayer:
-            def revalidate(self, request_spec, auth_baseline, auth_probe, mutations=None, min_attempts=3):
-                rec = ResponseRecord(status_code=200, headers={}, body="same", body_hash="h", elapsed_ms=1)
-                return [
-                    ComparisonResult(
-                        attempt=1,
-                        baseline=rec,
-                        probe=rec,
-                        status_match=True,
-                        body_diff_ratio=0.0,
-                        headers_diff={},
-                        sensitive_fields_detected=[],
-                        has_rate_limit=False,
-                        has_timeout=False,
-                        consistent=True,
-                        timestamp="t",
-                    )
-                ]
-
-        class FakeChallenger(HypothesisChallenger):
-            def challenge(self, vulnerability_type, vulnerability_vector="", signals=None):
-                return EnrichedVerdictData(
-                    alternative_explanations=[],
-                    contradiction_tests=[_test("anonymous_access")],
-                    missing_verifications=[],
-                    next_best_test=_test("anonymous_access"),
-                    uncertainty_level="baja",
-                )
-
-        class FakeRunner(ContradictionTestRunner):
-            def run(self, test, request_spec, auth_probe, alt_auths=None):
-                return ContradictionResult(
-                    test_type=test.test_type,
-                    info_gain=test.info_gain,
-                    executed=True,
-                    supports_vulnerability=supports_result,
-                    observed_status=401,
-                    baseline_status=200,
-                    reasoning="observed 401 matches expected_if_vulnerable",
-                )
-
-        gate = ReportGate()
-        gate._thresholds = {"idor": 0.5}
-        return ValidationLoopEngine(
-            replayer=FakeReplayer(),  # type: ignore[arg-type]
-            rules=ValidationRuleSet(),
-            scorer=HighScorer(),
-            gate=gate,
-            challenger=FakeChallenger(),
-            contradiction_runner=FakeRunner(),
+        replayer = MagicMock()
+        challenger = MagicMock()
+        llm = MagicMock()
+        contradiction = MagicMock()
+        engine = ValidationLoopEngine(
+            replayer=replayer,
+            challenger=challenger,
+            llm_analyzer=llm,
+            contradiction_runner=contradiction,
         )
 
-    def _evaluate(self, engine):
-        return engine.evaluate(
-            hot_path_id="hp:n1",
-            endpoint_details={"url": "https://api.example.com/users/1", "method": "GET"},
-            endpoint_signals={"risk_score": 50},
-            auth_baseline=AuthContext(token="a", label="identity_1"),
-            auth_probe=AuthContext(token="b", label="identity_2"),
-            mutations={},
-            min_attempts=3,
+        verdict = engine.evaluate(
+            hot_path_id="hp:unscoped",
+            endpoint_details={"url": "https://example.invalid/admin", "method": "GET"},
+            endpoint_signals={"risk_score": 99},
+            auth_baseline=AuthContext(token="baseline"),
+            auth_probe=AuthContext(token="probe"),
             vulnerability_type="idor",
         )
 
-    def test_refutation_downgrades_confirmed_to_inconclusive(self, tmp_path, monkeypatch) -> None:
-        verdict = self._evaluate(self._engine(False, tmp_path, monkeypatch))
         assert verdict.status == "inconclusive"
-        assert "Refuted by contradiction test" in verdict.reason
-        assert len(verdict.contradiction_results) == 1
-        assert verdict.contradiction_results[0]["supports_vulnerability"] is False
+        assert verdict.confidence == 0.0
+        assert verdict.retry_count == 0
+        assert verdict.evidence_links == []
+        assert "verified program scope" in verdict.reason.lower()
+        replayer.revalidate.assert_not_called()
+        challenger.challenge.assert_not_called()
+        llm.semantic_compare.assert_not_called()
+        contradiction.run.assert_not_called()
 
-    def test_support_keeps_confirmed(self, tmp_path, monkeypatch) -> None:
-        verdict = self._evaluate(self._engine(True, tmp_path, monkeypatch))
-        assert verdict.status == "confirmed"
-        assert len(verdict.contradiction_results) == 1
-        assert verdict.contradiction_results[0]["supports_vulnerability"] is True
+    def test_evaluate_never_promotes_high_risk_url_without_attestation(self) -> None:
+        from unittest.mock import MagicMock
 
-    def test_learning_record_persisted_on_refutation(self, tmp_path, monkeypatch) -> None:
-        from core.validation.learning import get_contradiction_stats
+        from cores.validation.loop_engine import ValidationLoopEngine
 
-        self._evaluate(self._engine(False, tmp_path, monkeypatch))
-        stats = get_contradiction_stats()
-        assert stats["total"] == 1
-        assert stats["refuted"] == 1
-        assert stats["by_test_type"]["anonymous_access"]["total"] == 1
+        replayer = MagicMock()
+        engine = ValidationLoopEngine(replayer=replayer)
 
-    def test_low_info_gain_test_not_executed(self, tmp_path, monkeypatch) -> None:
-        from cores.validation.challenger import ContradictionTest
+        verdict = engine.evaluate(
+            hot_path_id="hp:high-risk",
+            endpoint_details={"url": "https://example.invalid/account/123", "method": "GET"},
+            endpoint_signals={"risk_score": 100, "sensitive": True},
+            auth_baseline=AuthContext(token="user-a"),
+            auth_probe=AuthContext(token="user-b"),
+            vulnerability_type="idor",
+        )
 
-        class LowGainChallenger(HypothesisChallenger):
-            def challenge(self, vulnerability_type, vulnerability_vector="", signals=None):
-                return EnrichedVerdictData(
-                    alternative_explanations=[],
-                    contradiction_tests=[],
-                    missing_verifications=[],
-                    next_best_test=ContradictionTest(
-                        test_type="pagination_depth",
-                        description="d",
-                        expected_if_vulnerable="error",
-                        expected_if_not="200",
-                        info_gain="media",
-                    ),
-                    uncertainty_level="baja",
-                )
-
-        engine = self._engine(False, tmp_path, monkeypatch)
-        engine._challenger = LowGainChallenger()
-        verdict = self._evaluate(engine)
-        assert verdict.status == "confirmed"  # not challenged -> stays confirmed
-        assert verdict.contradiction_results == []
+        assert verdict.status == "inconclusive"
+        assert verdict.missing_verifications == [
+            "verified_program_scope",
+            "experimental_evidence_provenance",
+        ]
+        replayer.revalidate.assert_not_called()

@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 import logging
-import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -16,7 +14,6 @@ from core.http_probe.probes import (
     BaseProbe,
     HttpResponse,
     IDORProbe,
-    ProbeResult,
     SQLiProbe,
     SSRFProbe,
     XSSProbe,
@@ -72,88 +69,28 @@ class HTTPClient:
             self._client = None
 
     def send(self, request: ProbeRequest) -> HttpResponse:
-        """Send a request and return a normalized HttpResponse."""
-        if self._client:
-            return self._send_with_httpx(request)
-        return self._send_with_urllib(request)
+        """Fail closed: no HTTP requests without verified program scope."""
+        return HttpResponse(
+            status_code=0,
+            error="HTTP probing is disabled until verified program scope is enforced.",
+            url=request.url,
+        )
 
     def _send_with_httpx(self, request: ProbeRequest) -> HttpResponse:
-        import httpx
-
-        assert self._client is not None
-        try:
-            kwargs: dict[str, Any] = {
-                "method": request.method,
-                "url": request.url,
-                "headers": request.headers or None,
-                "params": request.params or None,
-            }
-            if request.body:
-                kwargs["json"] = request.body
-
-            response = self._client.request(**kwargs)
-            return HttpResponse(
-                status_code=response.status_code,
-                headers=dict(response.headers),
-                body=response.text,
-                elapsed_ms=response.elapsed.total_seconds() * 1000,
-                url=str(response.url),
-            )
-        except httpx.TimeoutException:
-            return HttpResponse(status_code=0, error="Request timed out", url=request.url)
-        except httpx.ConnectError as e:
-            return HttpResponse(status_code=0, error=f"Connection error: {e}", url=request.url)
-        except Exception as e:
-            return HttpResponse(status_code=0, error=f"Request failed: {e}", url=request.url)
+        """Block direct calls to the private httpx transport."""
+        return HttpResponse(
+            status_code=0,
+            error="HTTP probing is disabled until verified program scope is enforced.",
+            url=request.url,
+        )
 
     def _send_with_urllib(self, request: ProbeRequest) -> HttpResponse:
-        import urllib.error
-        import urllib.parse
-        import urllib.request
-
-        url = request.url
-        if request.params:
-            sep = "&" if "?" in url else "?"
-            url = f"{url}{sep}{urllib.parse.urlencode(request.params)}"
-
-        headers = dict(request.headers)
-        data = None
-        if request.body:
-            data = json.dumps(request.body).encode()
-            headers.setdefault("Content-Type", "application/json")
-
-        req = urllib.request.Request(url, data=data, headers=headers, method=request.method)
-        start = time.time()
-        try:
-            with urllib.request.urlopen(req, timeout=request.timeout) as resp:
-                body = resp.read().decode(errors="replace")
-                elapsed = (time.time() - start) * 1000
-                return HttpResponse(
-                    status_code=resp.status,
-                    headers=dict(resp.headers),
-                    body=body,
-                    elapsed_ms=elapsed,
-                    url=url,
-                )
-        except urllib.error.HTTPError as e:
-            body = ""
-            import contextlib
-
-            with contextlib.suppress(Exception):
-                body = e.read().decode(errors="replace")
-            elapsed = (time.time() - start) * 1000
-            return HttpResponse(
-                status_code=e.code,
-                headers=dict(e.headers) if hasattr(e, "headers") else {},
-                body=body,
-                elapsed_ms=elapsed,
-                error=f"HTTP {e.code}",
-                url=url,
-            )
-        except urllib.error.URLError as e:
-            return HttpResponse(status_code=0, error=f"URL error: {e.reason}", url=url)
-        except Exception as e:  # noqa: BLE001
-            return HttpResponse(status_code=0, error=str(e), url=url)
+        """Block direct calls to the private urllib transport."""
+        return HttpResponse(
+            status_code=0,
+            error="HTTP probing is disabled until verified program scope is enforced.",
+            url=request.url,
+        )
 
     def close(self) -> None:
         if self._client and hasattr(self._client, "close"):
@@ -245,144 +182,33 @@ class ProbeEngine:
         params: dict[str, str] | None = None,
         headers: dict[str, str] | None = None,
     ) -> AnalysisResult:
-        """Probe a hypothesis endpoint for the specified vulnerability type.
-
-        This is the main public method.
-
-        Args:
-            hypothesis_id: ID of the hypothesis being tested
-            endpoint: Full URL to probe
-            method: HTTP method (GET, POST, etc.)
-            vulnerability_type: One of idor, ssrf, xss, sqli, auth_bypass
-            params: Query/body parameters
-            headers: Request headers (including auth)
-
-        Returns:
-            AnalysisResult with status, confidence, evidence, and PoC data
-        """
-        start_time = time.time()
-        logger.info(
-            "[PROBE] Starting probe: hypothesis=%s type=%s endpoint=%s %s",
-            hypothesis_id,
-            vulnerability_type,
-            method,
-            endpoint,
-        )
-
-        self._publish_event(
-            "probe:started",
-            {
-                "hypothesis_id": hypothesis_id,
-                "vulnerability_type": vulnerability_type,
-                "endpoint": endpoint,
-                "method": method,
-            },
-        )
-
-        probe_class = self.PROBE_MAP.get(vulnerability_type)
-        if not probe_class:
-            logger.warning("[PROBE] Unknown vulnerability type: %s", vulnerability_type)
-            result = AnalysisResult(
-                hypothesis_id=hypothesis_id,
-                vulnerability_type=vulnerability_type,
-                endpoint=endpoint,
-                method=method,
-                status="unknown",
-                indicators=[f"Unsupported vulnerability type: {vulnerability_type}"],
-            )
-            self._publish_event(
-                "probe:failed",
-                {
-                    "hypothesis_id": hypothesis_id,
-                    "error": f"Unsupported vulnerability type: {vulnerability_type}",
-                },
-            )
-            return result
-
-        probe = probe_class()
-        probe_results: list[ProbeResult] = []
-
-        try:
-            # 1. Send baseline request
-            baseline_req = probe.build_baseline(endpoint, method, params, headers)
-            baseline = self._send(baseline_req)
-            logger.debug("[PROBE] Baseline: status=%d elapsed=%.0fms", baseline.status_code, baseline.elapsed_ms)
-
-            # 2. Build and send probe requests
-            probe_requests = probe.build_probe_requests(endpoint, method, params, headers)
-            logger.info("[PROBE] Sending %d probe requests", len(probe_requests))
-
-            for req in probe_requests:
-                probe_resp = self._send(req)
-                status, conf, evidence, indicators = probe.analyze_responses(baseline, [probe_resp], req.get("payload", {}))
-                pr = ProbeResult(
-                    hypothesis_id=hypothesis_id,
-                    vulnerability_type=vulnerability_type,
-                    endpoint=endpoint,
-                    method=method,
-                    status=status,
-                    confidence=conf,
-                    evidence_snippets=evidence,
-                    indicators=indicators,
-                    probe_name=req.get("name", "unknown"),
-                    payload_used=req.get("payload", {}),
-                    headers_used=req.get("headers", {}),
-                    baseline_response=baseline,
-                    probe_response=probe_resp,
-                    elapsed_ms=probe_resp.elapsed_ms,
-                )
-                probe_results.append(pr)
-
-            # 3. Analyze all probe results
-            analysis = self._analyzer.analyze(
-                probe_results,
-                hypothesis_id=hypothesis_id,
-                vulnerability_type=vulnerability_type,
-            )
-
-            elapsed = (time.time() - start_time) * 1000
-            logger.info(
-                "[PROBE] Complete: status=%s confidence=%.3f probes=%d elapsed=%.0fms",
-                analysis.status,
-                analysis.confidence,
-                len(probe_results),
-                elapsed,
-            )
-
-            self._publish_event(
-                "probe:completed",
-                {
-                    "hypothesis_id": hypothesis_id,
-                    "vulnerability_type": vulnerability_type,
-                    "status": analysis.status,
-                    "confidence": analysis.confidence,
-                    "probe_count": len(probe_results),
-                    "evidence_count": len(analysis.evidence_items),
-                    "elapsed_ms": elapsed,
-                },
-            )
-
-            return analysis
-
-        except Exception as e:
-            elapsed = (time.time() - start_time) * 1000
-            logger.error("[PROBE] Failed: %s (%.0fms)", e, elapsed)
-            self._publish_event(
-                "probe:failed",
-                {
-                    "hypothesis_id": hypothesis_id,
-                    "error": str(e),
-                    "elapsed_ms": elapsed,
-                },
-            )
+        """Do not probe arbitrary endpoints until verified program scope exists."""
+        if vulnerability_type not in self.PROBE_MAP:
             return AnalysisResult(
                 hypothesis_id=hypothesis_id,
                 vulnerability_type=vulnerability_type,
                 endpoint=endpoint,
                 method=method,
                 status="unknown",
-                indicators=[f"Probe failed: {e}"],
+                confidence=0.0,
+                indicators=[f"Unsupported vulnerability type: {vulnerability_type}"],
             )
+        logger.warning(
+            "HTTP probe blocked for hypothesis %s: verified program scope and evidence provenance are unavailable",
+            hypothesis_id,
+        )
+        return AnalysisResult(
+            hypothesis_id=hypothesis_id,
+            vulnerability_type=vulnerability_type,
+            endpoint=endpoint,
+            method=method,
+            status="unknown",
+            confidence=0.0,
+            indicators=[
+                "Active HTTP probing is disabled until verified program scope and "
+                "request-bound evidence provenance are enforced."
+            ],
+        )
 
     def probe_batch(
         self,

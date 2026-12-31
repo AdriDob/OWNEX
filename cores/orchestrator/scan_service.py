@@ -10,6 +10,13 @@ from database import models
 
 
 async def launch_scan(target_name: str, target_domain: str, target_mode: str, session: Session):
+    """Reject active recon until a verified program-scope attestation is wired in."""
+    raise HTTPException(
+        status_code=503,
+        detail="Active reconnaissance is disabled until verified program scope and authorization are enforced.",
+    )
+
+    # Unreachable legacy implementation retained temporarily for review.
     import asyncio
     import json
     import logging
