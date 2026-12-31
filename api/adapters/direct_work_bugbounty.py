@@ -748,13 +748,23 @@ class BugBountyDweAdapter(LegacyOpportunityDweAdapter):
         extra = f" Signals: {'; '.join(extra_bits)}." if extra_bits else ""
 
         easy = max_payout < 200
+        description_bits = [f"Open bug bounty program from {source}."]
+        if max_payout > 0:
+            description_bits.append(
+                f"Advertised program maximum ceiling ${max_payout:,.0f}; no per-finding minimum reward was verified."
+            )
+        if scope_desc:
+            description_bits.append(f"Provider scope preview (not reviewed): {scope_desc}.")
+        if extra_bits:
+            description_bits.append(f"Signals: {'; '.join(extra_bits)}.")
+
         return Opportunity(
             id=f"{source}_{handle or name}",
-            title=f"{name} bug bounty",
+            title=f"{name} bug bounty program",
             platform=platform,
             category=category,
             url=url,
-            description=(f"Open bug bounty program. Scope: {scope_desc}{extra}".strip() or f"Open bug bounty program on {source}."),
+            description=" ".join(description_bits),
             remote=True,
             # A program-level maximum is a ceiling, not an actionable
             # per-issue reward. Keep it in metadata until a specific severity
