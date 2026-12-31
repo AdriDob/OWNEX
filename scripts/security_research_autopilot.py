@@ -547,8 +547,8 @@ def _persist_poc_drafts(
         if not isinstance(draft, str) or not draft.strip():
             item["poc_draft_status"] = "not_generated"
             continue
-        if len(draft) > 20000 or "pragma solidity" not in draft or not re.search(r"\bfunction\s+test\w*\s*\(", draft):
-            item["poc_draft_status"] = "rejected_invalid_test_shape"
+        if not _is_safe_poc_draft(draft):
+            item["poc_draft_status"] = "rejected_invalid_or_non_demonstrative_test"
             continue
         if any(re.search(pattern, draft, flags=re.IGNORECASE) for pattern in forbidden_patterns):
             item["poc_draft_status"] = "rejected_external_or_unsafe_operation"
@@ -599,13 +599,30 @@ def _is_safe_poc_draft(draft: str) -> bool:
         r"\b(?:curl|wget|cast\s+send)\b",
         r"0x[a-fA-F0-9]{40}",
     )
-    return (
-        len(draft) <= 20000
-        and "pragma solidity" in draft
-        and re.search(r"\bfunction\s+test\w*\s*\(", draft) is not None
-        and re.search(r"\b(?:assert|assertEq|assertTrue|assertFalse|require)\s*\(", draft) is not None
-        and not any(re.search(pattern, draft, flags=re.IGNORECASE) for pattern in forbidden_patterns)
+    if (
+        len(draft) > 20000
+        or "pragma solidity" not in draft
+        or re.search(r"\bfunction\s+test\w*\s*\(", draft) is None
+        or re.search(r"\b(?:assert|assertEq|assertTrue|assertFalse|require)\s*\(", draft) is None
+        or any(re.search(pattern, draft, flags=re.IGNORECASE) for pattern in forbidden_patterns)
+    ):
+        return False
+
+    # Reject constant/tautological assertions and tests that never interact
+    # with a contract or stateful test fixture. A green no-op is not a PoC.
+    if re.search(
+        r"\bassert\s*\(\s*(?:true|false|\d+\s*(?:==|!=|>=|<=|>|<)\s*\d+)\s*\)",
+        draft,
+        flags=re.IGNORECASE,
+    ):
+        return False
+    has_target_interaction = re.search(
+        r"\bnew\s+[A-Z_]\w*|\b[A-Za-z_]\w*\.[A-Za-z_]\w*\s*\(",
+        draft,
     )
+    if has_target_interaction is None:
+        return False
+    return True
 
 
 async def _execute_foundry_test(
