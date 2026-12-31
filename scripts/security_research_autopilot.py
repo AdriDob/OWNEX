@@ -547,11 +547,11 @@ def _persist_poc_drafts(
         if not isinstance(draft, str) or not draft.strip():
             item["poc_draft_status"] = "not_generated"
             continue
-        if not _is_safe_poc_draft(draft):
-            item["poc_draft_status"] = "rejected_invalid_or_non_demonstrative_test"
-            continue
         if any(re.search(pattern, draft, flags=re.IGNORECASE) for pattern in forbidden_patterns):
             item["poc_draft_status"] = "rejected_external_or_unsafe_operation"
+            continue
+        if not _is_safe_poc_draft(draft):
+            item["poc_draft_status"] = "rejected_invalid_or_non_demonstrative_test"
             continue
         finding_id = re.sub(r"[^a-f0-9]", "", str(item.get("finding_id") or "").lower())[:32]
         if len(finding_id) < 8:
