@@ -182,13 +182,25 @@ def _persist_program_snapshot(session: Any, data: ProgramScopeData) -> dict[str,
         )
     )
 
-    if program.last_scope_hash == snapshot_hash:
+    existing_snapshot = (
+        session.query(ScopeDocument)
+        .filter(
+            ScopeDocument.program_id == program.id,
+            ScopeDocument.hash == snapshot_hash,
+            ScopeDocument.source_type == "authenticated_api",
+        )
+        .order_by(ScopeDocument.fetched_at.desc(), ScopeDocument.id.desc())
+        .first()
+    )
+    if program.last_scope_hash == snapshot_hash and existing_snapshot is not None:
         return {
             "program_id": program.id,
             "program_name": program.name,
             "status": "unchanged",
             "assets": len(data.assets),
             "scope_state": program.scope_state,
+            "snapshot_id": existing_snapshot.id,
+            "snapshot_hash": existing_snapshot.hash,
         }
 
     # Any provider scope change invalidates compiled policy approvals tied
