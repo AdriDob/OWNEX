@@ -331,11 +331,6 @@ async def sync_scope_provider(
         creds,
     )
     if not credentials_valid:
-        if normalized_platform == "intigriti":
-            raise ScopeProviderError(
-                "Intigriti scope import is disabled: the documented API requires Company Admin credentials, "
-                "and no official researcher-scope API contract is verified."
-            )
         env_names = ", ".join(
             f"{normalized_platform.upper()}_{field.upper()}"
             for field in missing_credentials
