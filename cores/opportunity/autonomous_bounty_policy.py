@@ -101,6 +101,10 @@ class ResearchReadiness:
 
     @property
     def can_start_autonomous_research(self) -> bool:
+        return self.status == "research_ready"
+
+    @property
+    def can_start_component_limited_research(self) -> bool:
         return self.status in {"research_ready", "research_partial"}
 
 
