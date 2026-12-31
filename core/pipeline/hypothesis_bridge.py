@@ -10,9 +10,7 @@ This is the critical bridge that closes the gap between:
 
 from __future__ import annotations
 
-import json
 import logging
-import time
 from typing import Any
 
 from database import models
@@ -77,74 +75,13 @@ def _publish_event(event_type: str, payload: dict[str, Any]) -> None:
 
 
 def _create_finding(session: Any, endpoint: Any, target: Any, analysis: Any, hypothesis_id: str) -> models.Finding | None:
-    """Create a Finding record in the database from a confirmed probe result."""
-    try:
-        confidence = getattr(analysis, "confidence", 0.0)
-        status = getattr(analysis, "status", "unknown")
-
-        evidence_items = getattr(analysis, "evidence_items", [])
-        snippets = getattr(analysis, "snippets", [])
-        indicators = getattr(analysis, "indicators", [])
-        poc_data = getattr(analysis, "poc_data", {})
-        req_resp_pairs = getattr(analysis, "request_response_pairs", [])
-
-        evidence_text = json.dumps(
-            {
-                "evidence_items": evidence_items[:5],
-                "snippets": snippets[:5],
-                "indicators": indicators[:5],
-                "poc_data": poc_data,
-                "request_response_pairs": req_resp_pairs[:2],
-                "hypothesis_id": hypothesis_id,
-            },
-            indent=2,
-            default=str,
-        )
-
-        title_parts = [f"[{status.upper()}] {analysis.vulnerability_type}"]
-        if snippets:
-            title_parts.append(f" — {snippets[0][:120]}")
-        title = "".join(title_parts)[:255]
-
-        finding = models.Finding(
-            target_id=target.id,
-            endpoint_id=endpoint.id,
-            title=title,
-            severity=_confidence_to_severity(confidence),
-            description=evidence_text[:5000],
-            status="open",
-            vulnerability_type=_get_vuln_type(analysis) if hasattr(analysis, "vulnerability_type") else "unknown",
-        )
-        session.add(finding)
-        session.commit()
-        session.refresh(finding)
-
-        logger.info(
-            "[PROMOTE] Finding #%d created (hypothesis=%s vuln=%s confidence=%.3f)",
-            finding.id,
-            hypothesis_id,
-            finding.vulnerability_type,
-            confidence,
-        )
-
-        _publish_event(
-            "finding:created",
-            {
-                "finding_id": finding.id,
-                "target_id": target.id,
-                "vulnerability_type": finding.vulnerability_type,
-                "severity": finding.severity,
-                "confidence": confidence,
-                "source": "hypothesis_bridge",
-            },
-        )
-
-        return finding
-
-    except Exception as e:
-        logger.exception("[PROMOTE] Failed to create finding for hypothesis %s: %s", hypothesis_id, e)
-        session.rollback()
-        return None
+    """Fail closed: inferred hypotheses cannot be persisted as Findings."""
+    logger.warning(
+        "[PROMOTE] Blocked Finding creation for hypothesis %s: "
+        "verified program scope/evidence provenance unavailable",
+        hypothesis_id,
+    )
+    return None
 
 
 def _confidence_to_severity(confidence: float) -> str:
@@ -158,128 +95,22 @@ def _confidence_to_severity(confidence: float) -> str:
 
 
 def run_promote(session: Any) -> dict[str, Any]:
-    """Run the PROMOTE stage.
-
-    For each endpoint with a hypothesis_id but no corresponding Finding,
-    probes the endpoint using the HTTP Probe Engine and creates a Finding
-    if the probe confirms the vulnerability.
-
-    Returns a summary dict with counts.
-    """
-    from core.http_probe.engine import ProbeEngine
-
-    start = time.time()
-    stats: dict[str, Any] = {
+    """Fail closed until PROMOTE has verified scope and evidence provenance."""
+    logger.warning(
+        "[PROMOTE] Stage disabled: verified program scope and evidence "
+        "provenance are not wired into this execution path"
+    )
+    return {
         "endpoints_checked": 0,
         "hypotheses_tested": 0,
         "findings_created": 0,
         "skipped_no_vuln_type": 0,
         "failed": 0,
         "errors": [],
+        "promotion_blocked": True,
+        "promotion_blocked_reason": "missing_verified_scope_and_evidence_provenance",
+        "elapsed_seconds": 0.0,
     }
-
-    endpoints = session.query(models.Endpoint).filter(models.Endpoint.hypothesis_id.isnot(None)).limit(100).all()
-    stats["endpoints_checked"] = len(endpoints)
-
-    if not endpoints:
-        logger.info("[PROMOTE] No endpoints with pending hypotheses")
-        return stats
-
-    # Check which endpoints already have findings to avoid duplicates
-    endpoint_ids_with_findings = {r[0] for r in session.query(models.Finding.endpoint_id).filter(models.Finding.endpoint_id.isnot(None)).distinct().all()}
-
-    engine = ProbeEngine()
-
-    for ep in endpoints:
-        if ep.id in endpoint_ids_with_findings:
-            logger.debug("[PROMOTE] Endpoint %d already has findings, skipping", ep.id)
-            continue
-
-        target = session.query(models.Target).filter(models.Target.id == ep.target_id).first()
-        if not target:
-            logger.debug("[PROMOTE] Target %d not found for endpoint %d", ep.target_id, ep.id)
-            continue
-
-        # We need the original hypothesis to know the vulnerability type
-        # Hypothesis ID is stored on the endpoint
-        hypothesis_id = ep.hypothesis_id
-        if not hypothesis_id:
-            continue
-
-        # Try to retrieve the hypothesis from the DB or infer type from endpoint data
-        vuln_type = _infer_vuln_type_from_endpoint(ep, target)
-
-        if not vuln_type:
-            stats["skipped_no_vuln_type"] += 1
-            logger.debug("[PROMOTE] No vulnerability type for endpoint %d (hypothesis=%s)", ep.id, hypothesis_id)
-            continue
-
-        url = _build_endpoint_url(target, ep)
-        params = ep.parsed_params if hasattr(ep, "parsed_params") else {}
-        method = getattr(ep, "method", "GET")
-
-        logger.info(
-            "[PROMOTE] Probing hypothesis=%s vuln=%s %s %s",
-            hypothesis_id,
-            vuln_type,
-            method,
-            url,
-        )
-
-        try:
-            analysis = engine.probe(
-                hypothesis_id=hypothesis_id,
-                endpoint=url,
-                method=method,
-                vulnerability_type=vuln_type,
-                params=params if params else None,
-            )
-
-            stats["hypotheses_tested"] += 1
-
-            status = getattr(analysis, "status", "unknown")
-            confidence = getattr(analysis, "confidence", 0.0)
-
-            if status == "confirmed" and confidence >= CONFIDENCE_THRESHOLD:
-                finding = _create_finding(session, ep, target, analysis, hypothesis_id)
-                if finding:
-                    stats["findings_created"] += 1
-            else:
-                logger.info(
-                    "[PROMOTE] Hypothesis %s not confirmed (status=%s confidence=%.3f)",
-                    hypothesis_id,
-                    status,
-                    confidence,
-                )
-
-        except Exception as e:
-            logger.exception("[PROMOTE] Probe failed for hypothesis %s: %s", hypothesis_id, e)
-            stats["failed"] += 1
-            stats["errors"].append(str(e))
-
-    engine.close()
-    elapsed = time.time() - start
-    stats["elapsed_seconds"] = round(elapsed, 2)
-
-    if stats["findings_created"] > 0:
-        _publish_event(
-            "pipeline:promote:completed",
-            {
-                "findings_created": stats["findings_created"],
-                "hypotheses_tested": stats["hypotheses_tested"],
-                "endpoints_checked": stats["endpoints_checked"],
-                "elapsed_seconds": elapsed,
-            },
-        )
-
-    logger.info(
-        "[PROMOTE] Complete: %d hypotheses tested, %d findings created in %.1fs",
-        stats["hypotheses_tested"],
-        stats["findings_created"],
-        elapsed,
-    )
-
-    return stats
 
 
 def _infer_vuln_type_from_endpoint(endpoint: Any, target: Any) -> str | None:

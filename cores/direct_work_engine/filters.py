@@ -43,10 +43,16 @@ class StrictFilter:
             md = getattr(opp, "metadata", None) or {}
             job_has_pay_evidence = opp.payment > 0 or bool(md.get("salary_min") or md.get("salary_max")) or bool(getattr(opp, "hourly_rate_usd", None))
 
-        # Unclear / fake payment
+        metadata = getattr(opp, "metadata", None) or {}
+        is_program_catalog = metadata.get("source_kind") == "bounty_program"
+
+        # Unclear / fake payment.
+        # A program-catalog row is discovery metadata, not a task being offered
+        # for delivery. It may be stored for review with no per-finding floor,
+        # but must never be mistaken for a paid deliverable by WorkBank.
         if is_job and not job_has_pay_evidence:
             reasons.append("unclear_payment: job without salary/hourly evidence")
-        elif not is_job:
+        elif not is_job and not is_program_catalog:
             if opp.payment < 0:
                 reasons.append("unclear_payment: reward value is negative")
             elif opp.payment == 0:
@@ -55,7 +61,8 @@ class StrictFilter:
                 reasons.append(f"unclear_payment: reward below credible minimum (${_MIN_CREDIBLE_REWARD_USD:.0f})")
 
         # Unpaid mandatory work: significant effort with no compensation.
-        if not is_job and opp.payment <= 0 and opp.estimated_time_hours >= 4:
+        # A program catalog is retained for review, not executed as unpaid work.
+        if not is_job and not is_program_catalog and opp.payment <= 0 and opp.estimated_time_hours >= 4:
             reasons.append("unpaid_mandatory_work: 4+h expected with no reward")
 
         # Impossible country restrictions: OWNEX targets remote, open-world work.

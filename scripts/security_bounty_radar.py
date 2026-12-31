@@ -83,12 +83,32 @@ def _circuit(opp) -> str | None:
     return None
 
 
+def _kyc_label(opp) -> str:
+    """Return required/not_required/unknown; absence of a flag is not a negative."""
+    metadata = getattr(opp, "metadata", None) or {}
+    value = metadata.get("kyc_required")
+    if value is True:
+        return "required"
+    if value is False:
+        return "not_required"
+    desc = (getattr(opp, "description", "") or "").lower()
+    if re.search(r"\bkyc\s+(?:is\s+)?required\b", desc):
+        return "required"
+    if re.search(r"\bkyc\s+(?:is\s+)?not\s+required\b", desc):
+        return "not_required"
+    return "unknown"
+
+
 def _brief(opp, score) -> dict:
     desc = opp.description or ""
+    metadata = getattr(opp, "metadata", None) or {}
     # Automation eligibility: what OWNEX may do without a human in the loop.
     # assist=study/plan/review (copilot); execute=autonomous end-to-end.
     platform = str(opp.platform)
     exec_decision = _GATE.check(platform, action="execute")
+    reward_basis = metadata.get("reward_basis")
+    if not reward_basis:
+        reward_basis = "provider_reported_amount_basis_unknown"
     return {
         "automation": {
             "execute_mode": exec_decision.execution_mode,
@@ -101,10 +121,22 @@ def _brief(opp, score) -> dict:
         "circuit": _circuit(opp),
         "url": opp.url,
         "reward_usd": opp.payment,
+        "minimum_published_reward_usd": metadata.get("minimum_published_reward_usd"),
+        "maximum_reward_usd": metadata.get("maximum_reward_usd"),
+        "max_bounty_is_ceiling": bool(metadata.get("max_bounty_is_ceiling", False)),
+        "reward_basis": reward_basis,
+        "reward_tiers": metadata.get("reward_tiers", []),
+        "payment_proven": bool(getattr(opp, "payment_proven", False)),
         "currency": opp.currency,
         "payment_method": str(opp.payment_method),
+        "reward_token": metadata.get("reward_token"),
         "crypto_option": str(opp.platform) in _CRYPTO_CAPABLE_PLATFORMS and opp.payment_method not in CRYPTO_METHODS,
-        "kyc_required": bool(_KYC_RE.search(desc)),
+        "kyc_required": metadata.get("kyc_required") if isinstance(metadata.get("kyc_required"), bool) else None,
+        "kyc_status": _kyc_label(opp),
+        "argentina_eligibility": metadata.get("argentina_eligibility", "not_verified"),
+        "eligibility_status": str(getattr(opp, "eligibility_status", "UNKNOWN")),
+        "scope_status": metadata.get("scope_status", "not_reviewed"),
+        "scope_asset_count": metadata.get("scope_asset_count"),
         "submission_fee_usd": float(_FEE_RE.search(desc).group(1).replace(",", "")) if _FEE_RE.search(desc) else 0.0,
         "difficulty": str(opp.difficulty),
         "experience": str(opp.experience_required),
@@ -126,31 +158,44 @@ def _to_markdown(rows: list[dict], generated: str, by_reward: list[dict] | None 
         "",
         f"{len(rows)} crypto-paying opportunities ({sec} security · {dev} dev), ranked by Zero-Barrier score.",
         "",
-        "| Reward | Circuit | Platform | Auto | Program | KYC | Barrier | Score |",
-        "|---:|---|---|---|---|---|---|---:|",
+        "| Reported amount | Advertised cap | Reward basis | Circuit | Platform | Program | KYC | Argentina | Barrier | Score |",
+        "|---:|---:|---|---|---|---|---|---|---|---:|",
     ]
     for r in rows:
-        kyc = "yes" if r["kyc_required"] else "no"
+        kyc = r.get("kyc_status", "unknown")
+        argentina = r.get("argentina_eligibility", "not_verified")
+        amount = f"${r['reward_usd']:,.0f}" if r.get("reward_usd") else "Not published"
+        cap_value = r.get("maximum_reward_usd")
+        cap = f"${cap_value:,.0f} cap" if cap_value else "—"
         fee = f" · fee ${r['submission_fee_usd']:,.0f}" if r.get("submission_fee_usd") else ""
-        auto = (r.get("automation") or {}).get("execute_mode") or "-"
         lines.append(
-            f"| ${r['reward_usd']:,.0f} | {r.get('circuit') or '-'} | {r['platform']} | {auto} | [{r['title'][:50]}]({r['url']}){fee} "
-            f"| {kyc} | {r['barrier']} | {r['score']} |"
+            f"| {amount} | {cap} | {r.get('reward_basis', 'unknown')} | {r.get('circuit') or '-'} | {r['platform']} | "
+            f"[{r['title'][:45]}]({r['url']}){fee} | {kyc} | {argentina} | "
+            f"{r['barrier']} | {r['score']} |"
         )
     if by_reward:
         lines += [
             "",
-            "## Highest advertised rewards (barrier ignored — aspirational, not entry-friendly)",
+            "## Largest reported amounts (pool, floor or cap must be checked per program)",
             "",
-            "| Reward | Circuit | Platform | Program | KYC |",
-            "|---:|---|---|---|---|",
+            "| Cap | Published floor | Platform | Program | KYC | Argentina |",
+            "|---:|---:|---|---|---|---|",
         ]
         for r in by_reward[:15]:
-            kyc = "yes" if r["kyc_required"] else "no"
-            fee = f" · fee ${r['submission_fee_usd']:,.0f}" if r.get("submission_fee_usd") else ""
-            lines.append(f"| ${r['reward_usd']:,.0f} | {r.get('circuit') or '-'} | {r['platform']} | [{r['title'][:50]}]({r['url']}){fee} | {kyc} |")
-    lines.append("")
-    lines.append("_Rewards are advertised ceilings, not expected payouts. KYC/eligibility must be verified per program._")
+            cap_value = r.get("maximum_reward_usd") or r.get("reward_usd") or 0
+            floor_value = r.get("minimum_published_reward_usd") or r.get("reward_usd") or 0
+            cap = f"${cap_value:,.0f}" if cap_value else "—"
+            floor = f"${floor_value:,.0f}" if floor_value else "Not published"
+            lines.append(
+                f"| {cap} | {floor} | {r['platform']} | "
+                f"[{r['title'][:45]}]({r['url']}) | {r.get('kyc_status', 'unknown')} | "
+                f"{r.get('argentina_eligibility', 'not_verified')} |"
+            )
+    lines += [
+        "",
+        "_A published floor applies only to its listed severity/asset tier. A program maximum is a ceiling, not a promised or expected payment._",
+        "_KYC and Argentina eligibility are shown as unknown until the provider explicitly confirms them. Payment is not verified until an actual payout is evidenced._",
+    ]
     return "\n".join(lines)
 
 
@@ -184,7 +229,10 @@ def main() -> int:
     # Priced programs first (ranked by barrier score), then unpriced research targets.
     scored.sort(key=lambda o: (0 if (o.payment or 0) > 0 else 1, -(o.zero_barrier_score.total if o.zero_barrier_score else 0)))
     rows = [_brief(o, o.zero_barrier_score) for o in scored[: args.top]]
-    by_reward = sorted((_brief(o, o.zero_barrier_score) for o in scored if (o.payment or 0) > 0), key=lambda r: -r["reward_usd"])[:15]
+    by_reward = sorted(
+        (_brief(o, o.zero_barrier_score) for o in scored if (o.payment or 0) > 0),
+        key=lambda r: -(r.get("maximum_reward_usd") or r.get("reward_usd") or 0),
+    )[:15]
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).isoformat()

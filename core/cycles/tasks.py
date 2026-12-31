@@ -131,54 +131,15 @@ def _pick_scan_targets(limit: int = 2) -> list[str]:
 
 
 def advance_security_pipeline(*args: Any, **kwargs: Any) -> dict[str, Any]:
-    """Auto-advance the Security Cycle pipeline.
-
-    Called every 30 minutes by the scheduler. Runs the full 7-stage
-    pipeline end-to-end against a few real, resolvable targets per run.
-    """
-    security = get_security_cycle()
-    cycle = security.ensure_cycle()
-
-    if cycle.status not in ("running", "idle", "inactive"):
-        return {"status": "skipped", "reason": f"cycle status is {cycle.status}"}
-
-    targets = _pick_scan_targets(limit=2)
-    if not targets:
-        return {"status": "skipped", "reason": "no resolvable active targets"}
-
-    results = []
-    for target in targets:
-        try:
-            result = security.run_pipeline(
-                {
-                    "mode": "auto",
-                    "target": target,
-                    "scope": [target],
-                    "pipeline_context": {},
-                    "endpoints": [],
-                    "attack_surface": {},
-                    "hypotheses": [],
-                    "findings": [],
-                    "confirmed_findings": [],
-                    "reports": [],
-                    "evidence_packages": [],
-                }
-            )
-            results.append(
-                {
-                    "target": target,
-                    "overall": result.get("overall"),
-                    "stages_completed": result.get("stages_completed"),
-                }
-            )
-        except Exception as e:
-            logger.error("Pipeline failed for target %s: %s", target, e)
-            results.append({"target": target, "overall": "error", "error": str(e)[:200]})
-
+    """Fail closed: scheduled recon is disabled until targets have verified program scope."""
+    logger.warning(
+        "Security pipeline advancement skipped: no authoritative program-scope attestation is available."
+    )
     return {
-        "status": "ok",
-        "targets": results,
-        "cycle_id": cycle.id,
+        "status": "skipped",
+        "promotion_blocked": True,
+        "reason": "verified_program_scope_required_before_recon",
+        "targets": [],
     }
 
 

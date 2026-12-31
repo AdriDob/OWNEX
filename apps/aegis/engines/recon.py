@@ -15,7 +15,14 @@ class ReconEngine:
     """Coordinates recon tools to build a target's attack surface."""
 
     async def run(self, target_id: int) -> dict[str, Any]:
-        """Run full recon pipeline against a target."""
+        """Fail closed until this Aegis target has verified program scope."""
+        from fastapi import HTTPException
+
+        raise HTTPException(
+            status_code=503,
+            detail="Aegis reconnaissance is disabled until verified program scope and authorization are enforced.",
+        )
+
         db = get_db_manager().get_session("aegis")
         try:
             target = db.query(AegisTarget).filter(AegisTarget.id == target_id).first()

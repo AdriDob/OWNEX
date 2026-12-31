@@ -69,13 +69,23 @@ class OpportunityCredentials(BaseSettings):
     opyre_micro_api_url: str = Field(default="https://opyre.com/api", alias="OPYRE_MICRO_API_URL")
 
     # ========== VAULT — Bug Bounty Platforms ==========
+    # Researcher API credentials used only for read-only program/scope imports.
+    # Legacy api_key fields remain for existing platform integrations.
     hackerone_api_key: str = Field(default="", alias="HACKERONE_API_KEY")
+    hackerone_api_username: str = Field(default="", alias="HACKERONE_API_USERNAME")
+    hackerone_api_token: str = Field(default="", alias="HACKERONE_API_TOKEN")
     hackerone_api_url: str = Field(default="https://api.hackerone.com", alias="HACKERONE_API_URL")
 
     bugcrowd_api_key: str = Field(default="", alias="BUGCROWD_API_KEY")
+    bugcrowd_api_username: str = Field(default="", alias="BUGCROWD_API_USERNAME")
+    bugcrowd_api_token: str = Field(default="", alias="BUGCROWD_API_TOKEN")
     bugcrowd_api_url: str = Field(default="https://api.bugcrowd.com", alias="BUGCROWD_API_URL")
 
+    # INTIGRITI_API_KEY is retained for legacy platform integrations.
+    # The Researcher API uses its own Personal Access Token and Bearer auth.
     intigriti_api_key: str = Field(default="", alias="INTIGRITI_API_KEY")
+    # Personal Access Token for the read-only Intigriti Researcher API v1 beta.
+    intigriti_researcher_token: str = Field(default="", alias="INTIGRITI_RESEARCHER_TOKEN")
     intigriti_api_url: str = Field(default="https://api.intigriti.com", alias="INTIGRITI_API_URL")
 
     synack_api_key: str = Field(default="", alias="SYNACK_API_KEY")
@@ -186,6 +196,7 @@ def validate_credentials(platform: str) -> tuple[bool, list[str]]:
         "freelancer_micro": ["api_key"],
         "linkedin": ["client_id", "client_secret"],
         "opyre_micro": ["api_key"],
+        # Legacy connection checks remain separate from researcher scope sync.
         "hackerone": ["api_key"],
         "bugcrowd": ["api_key"],
         "intigriti": ["api_key"],
@@ -773,3 +784,26 @@ def get_expiring_credentials(days_threshold: int = 7) -> dict[str, Any]:
         "credentials": expiring,
         "timestamp": datetime.now(UTC).isoformat(),
     }
+
+
+
+def validate_scope_import_credentials(
+    platform: str,
+    credentials: dict[str, str] | None = None,
+) -> tuple[bool, list[str]]:
+    """Validate credentials specifically for read-only program-scope imports.
+
+    This does not change the legacy credential contract used by existing
+    integrations and report submission adapters.
+    """
+    normalized = platform.strip().lower()
+    required = {
+        "hackerone": ["api_username", "api_token"],
+        "bugcrowd": ["api_username", "api_token"],
+        "intigriti": ["researcher_token"],
+    }
+    if normalized not in required:
+        return False, ["unsupported_scope_provider"]
+    creds = credentials if credentials is not None else get_platform_credentials(normalized)
+    missing = [field for field in required[normalized] if not creds.get(field)]
+    return len(missing) == 0, missing

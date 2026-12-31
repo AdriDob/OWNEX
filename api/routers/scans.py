@@ -16,6 +16,11 @@ class ScanRequest(BaseModel):
 
 @router.post("")
 async def launch_scan(request: ScanRequest):
+    raise HTTPException(
+        status_code=503,
+        detail="Active reconnaissance is disabled until verified program scope and authorization are enforced.",
+    )
+
     from cores.orchestrator.scan_service import launch_scan as service_launch_scan
     from database import db
 
@@ -63,6 +68,11 @@ class NucleiScanRequest(BaseModel):
 
 @router.post("/unified")
 async def run_unified_scan(request: UnifiedScanRequest):
+    raise HTTPException(
+        status_code=503,
+        detail="Unified scanning is disabled until verified program scope and authorization are enforced.",
+    )
+
     import asyncio
 
     from cores.tools.pipeline import UnifiedScanner
@@ -79,6 +89,11 @@ async def run_unified_scan(request: UnifiedScanRequest):
 
 @router.post("/nuclei")
 async def run_nuclei_scan(request: NucleiScanRequest):
+    raise HTTPException(
+        status_code=503,
+        detail="Nuclei scanning is disabled until verified program scope and authorization are enforced.",
+    )
+
     import shutil
     import tempfile
     from pathlib import Path

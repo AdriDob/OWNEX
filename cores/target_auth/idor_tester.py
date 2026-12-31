@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import re
-import time
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
@@ -149,120 +148,20 @@ class IDORTester:
         params: dict[str, str] | None = None,
         body: str | None = None,
     ) -> IDORScanReport:
-        start = time.monotonic()
-        request_spec = RequestSpec(
-            url=url,
-            method=method,
-            headers=headers or {},
-            params=params or {},
-            body=body,
+        """Fail closed until this endpoint has verified program scope."""
+        logger.warning(
+            "IDOR testing blocked for endpoint %s: verified program scope and evidence provenance are unavailable",
+            endpoint_id,
         )
-
-        candidates = self._extract_idor_candidates(url, method)
-        vulnerable: list[IDORTestResult] = []
-        blocked: list[IDORTestResult] = []
-        inconclusive: list[IDORTestResult] = []
-
-        for candidate in candidates:
-            probe_val = self._generate_probe_value(candidate["original"])
-            probe_spec = self._build_probe_spec(request_spec, candidate, probe_val)
-
-            baseline_resp = self._replayer.execute(request_spec, baseline_auth)
-            probe_resp = self._replayer.execute(probe_spec, probe_auth)
-
-            if baseline_resp.status_code == 0 or probe_resp.status_code == 0:
-                inconclusive.append(
-                    IDORTestResult(
-                        parameter=candidate["name"],
-                        original_value=candidate["original"],
-                        probe_value=probe_val,
-                        baseline_status=baseline_resp.status_code,
-                        probe_status=probe_resp.status_code,
-                        body_diff_ratio=0.0,
-                        sensitive_fields_leaked=[],
-                        verdict="inconclusive",
-                        reason="Request error (timeout or circuit breaker)",
-                    )
-                )
-                continue
-
-            body_diff_ratio = 0.0
-            longer = max(len(baseline_resp.body), len(probe_resp.body))
-            if longer > 0:
-                body_diff_ratio = 1.0 - (min(len(baseline_resp.body), len(probe_resp.body)) / longer)
-
-            sensitive_leaks = self._detect_sensitive_leaks(probe_resp.body)
-
-            if probe_resp.status_code == 200 and baseline_resp.status_code in (200, 403, 404):
-                if body_diff_ratio < 0.3:
-                    reason = f"Probe got 200 with similar body to baseline (diff={body_diff_ratio:.2f})"
-                    if sensitive_leaks:
-                        reason += f", leaked: {', '.join(sensitive_leaks)}"
-                    vulnerable.append(
-                        IDORTestResult(
-                            parameter=candidate["name"],
-                            original_value=candidate["original"],
-                            probe_value=probe_val,
-                            baseline_status=baseline_resp.status_code,
-                            probe_status=probe_resp.status_code,
-                            body_diff_ratio=round(body_diff_ratio, 4),
-                            sensitive_fields_leaked=sensitive_leaks,
-                            verdict="vulnerable",
-                            reason=reason,
-                        )
-                    )
-                else:
-                    inconclusive.append(
-                        IDORTestResult(
-                            parameter=candidate["name"],
-                            original_value=candidate["original"],
-                            probe_value=probe_val,
-                            baseline_status=baseline_resp.status_code,
-                            probe_status=probe_resp.status_code,
-                            body_diff_ratio=round(body_diff_ratio, 4),
-                            sensitive_fields_leaked=sensitive_leaks,
-                            verdict="inconclusive",
-                            reason=f"Probe got 200 but body differs significantly (diff={body_diff_ratio:.2f})",
-                        )
-                    )
-            elif probe_resp.status_code in (403, 401):
-                blocked.append(
-                    IDORTestResult(
-                        parameter=candidate["name"],
-                        original_value=candidate["original"],
-                        probe_value=probe_val,
-                        baseline_status=baseline_resp.status_code,
-                        probe_status=probe_resp.status_code,
-                        body_diff_ratio=round(body_diff_ratio, 4),
-                        sensitive_fields_leaked=sensitive_leaks,
-                        verdict="blocked",
-                        reason=f"Probe got {probe_resp.status_code} — access denied",
-                    )
-                )
-            else:
-                inconclusive.append(
-                    IDORTestResult(
-                        parameter=candidate["name"],
-                        original_value=candidate["original"],
-                        probe_value=probe_val,
-                        baseline_status=baseline_resp.status_code,
-                        probe_status=probe_resp.status_code,
-                        body_diff_ratio=round(body_diff_ratio, 4),
-                        sensitive_fields_leaked=sensitive_leaks,
-                        verdict="inconclusive",
-                        reason=f"Unexpected status: baseline={baseline_resp.status_code}, probe={probe_resp.status_code}",
-                    )
-                )
-
-        elapsed = int((time.monotonic() - start) * 1000)
         return IDORScanReport(
             target_id=target_id,
             endpoint_id=endpoint_id,
             identity_baseline_id=0,
             identity_probe_id=0,
-            total_tests=len(candidates),
-            vulnerable=vulnerable,
-            blocked=blocked,
-            inconclusive=inconclusive,
-            elapsed_ms=elapsed,
+            total_tests=0,
+            vulnerable=[],
+            blocked=[],
+            inconclusive=[],
+            elapsed_ms=0,
         )
+
