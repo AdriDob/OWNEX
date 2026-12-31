@@ -5,10 +5,11 @@ The runner reads the public Immunefi catalog, selects active programs with a
 published per-severity reward schedule, and clones only GitHub repositories
 whose exact repository URL is itself listed as a program scope asset.
 
-It performs source-only Slither analysis. It never sends requests to program
-assets, executes target code, runs project build scripts, tests a live service,
-claims a bounty, opens a PR, or submits a report. Static detections remain
-hypotheses until a separate local PoC has reproduced impact.
+It performs Solidity static analysis and bounded AI source review for
+Solidity and Rust/Anchor. It never sends requests to program assets, executes
+target code, runs project build scripts, tests a live service, claims a bounty,
+opens a PR, or submits a report. Static and model detections remain hypotheses
+until a separate local PoC has reproduced impact.
 
 Artifacts and resumable state are stored under ~/.ownex/security_research.
 """
@@ -375,28 +376,33 @@ def _source_files(repo_path: Path, scope_subpath: str = "") -> list[Path]:
         return []
 
     files: list[Path] = []
-    for extension in sorted(SOURCE_REVIEW_EXTENSIONS):
-        for path in root.rglob(f"*{extension}"):
-            relative_parts = path.relative_to(root).parts
-            if any(part in EXCLUDED_DIRS or part.startswith(".") for part in relative_parts):
+    for current_dir, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+        current_path = Path(current_dir)
+        dirnames[:] = sorted(
+            name
+            for name in dirnames
+            if name not in EXCLUDED_DIRS
+            and not name.startswith(".")
+            and not (current_path / name).is_symlink()
+        )
+        for filename in sorted(filenames):
+            path = current_path / filename
+            if path.suffix.lower() not in SOURCE_REVIEW_EXTENSIONS:
                 continue
             if path.is_symlink() or not path.is_file():
                 continue
             try:
                 resolved = path.resolve(strict=True)
-                if repo_root not in resolved.parents:
+                if root not in resolved.parents or repo_root not in resolved.parents:
                     continue
-                if path.stat().st_size > MAX_SOURCE_FILE_BYTES:
+                if resolved.stat().st_size > MAX_SOURCE_FILE_BYTES:
                     continue
             except OSError:
                 continue
             files.append(path)
             if len(files) >= MAX_SOURCE_FILES:
-                break
-        if len(files) >= MAX_SOURCE_FILES:
-            break
+                return sorted(files)
     return sorted(files)
-
 
 def _result_to_finding(result: Any, repo_path: Path, program_slug: str, commit: str) -> dict[str, Any]:
     evidence = getattr(result, "evidence", {}) or {}
@@ -1762,14 +1768,15 @@ def _render_submission_notes(program: dict[str, Any], repo: dict[str, Any], find
 
 
 def _run_slither(repo_path: Path, files: list[Path]) -> tuple[list[Any], list[str]]:
+    solidity_files = [path for path in files if path.suffix.lower() == ".sol"]
+    if not solidity_files:
+        return [], []
+
     from cores.tools.slither import SlitherTool
 
     tool = SlitherTool()
     if not tool.is_available():
-        return [], ["Slither is not installed or is unavailable; no source was marked as audited."]
-    solidity_files = [path for path in files if path.suffix.lower() == ".sol"]
-    if not solidity_files:
-        return [], []
+        return [], ["Slither is not installed or is unavailable; Solidity files were not statically analyzed."]
     findings: list[Any] = []
     errors: list[str] = []
     deadline = time.monotonic() + MAX_RESEARCH_SECONDS_PER_REPO
