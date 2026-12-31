@@ -67,3 +67,19 @@ def test_scope_document_output_exposes_source_and_completeness() -> None:
     assert result.source_version == "hacker-api-v1"
     assert result.scope_state == "imported_incomplete"
     assert result.is_complete is False
+
+
+
+def test_intigriti_scope_sync_returns_not_implemented_without_researcher_api_contract() -> None:
+    import asyncio
+
+    import pytest
+    from fastapi import HTTPException
+
+    from api.routers.scope_import import sync_program_scopes
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(sync_program_scopes("intigriti", limit=10))
+
+    assert exc.value.status_code == 501
+    assert "Company Admin credentials" in exc.value.detail
