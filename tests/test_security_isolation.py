@@ -36,6 +36,7 @@ def test_docker_args_enforce_isolation_policy(tmp_path: Path):
     assert args[:2] == ["run", "--rm"]
     assert "--network=none" in args
     assert "--read-only" in args
+    assert "--pids-limit" in args and "128" in args
     assert "--cap-drop" in args and "ALL" in args
     assert "--cap-add" not in args
     assert "--privileged" not in args
