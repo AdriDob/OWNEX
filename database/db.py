@@ -246,6 +246,43 @@ def init_db():
 
             _migrate_columns(
                 session,
+                "programs",
+                [
+                    ("scope_state", "VARCHAR(32) NOT NULL DEFAULT 'unknown'"),
+                    ("scope_source", "VARCHAR(32)"),
+                ],
+            )
+
+            _migrate_columns(
+                session,
+                "scope_documents",
+                [
+                    ("source_type", "VARCHAR(32) NOT NULL DEFAULT 'manual'"),
+                    ("source_version", "VARCHAR(128)"),
+                    ("scope_state", "VARCHAR(32) NOT NULL DEFAULT 'unknown'"),
+                    ("is_complete", "BOOLEAN NOT NULL DEFAULT 0"),
+                    ("source_updated_at", "DATETIME"),
+                ],
+            )
+
+            _migrate_columns(
+                session,
+                "assets",
+                [
+                    ("scope_document_id", "INTEGER REFERENCES scope_documents(id) ON DELETE SET NULL"),
+                    ("external_asset_id", "VARCHAR(128)"),
+                    ("provider_in_scope", "BOOLEAN"),
+                    ("eligible_for_bounty", "BOOLEAN"),
+                    ("eligible_for_submission", "BOOLEAN"),
+                    ("max_severity", "VARCHAR(32)"),
+                    ("instruction", "TEXT"),
+                    ("group_name", "VARCHAR(255)"),
+                    ("authorization_state", "VARCHAR(32) NOT NULL DEFAULT 'unknown'"),
+                ],
+            )
+
+            _migrate_columns(
+                session,
                 "reports",
                 [
                     ("program", "VARCHAR DEFAULT ''"),
