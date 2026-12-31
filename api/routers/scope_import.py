@@ -31,7 +31,10 @@ async def sync_program_scopes(
         return await sync_scope_provider(platform, limit=limit)
     except ScopeProviderError as exc:
         detail = str(exc)
-        status_code = 400 if "requires " in detail or "Unsupported" in detail else 502
+        if "Company Admin credentials" in detail or "disabled" in detail.lower():
+            status_code = 501
+        else:
+            status_code = 400 if "requires " in detail or "Unsupported" in detail else 502
         raise HTTPException(status_code=status_code, detail=detail) from exc
     except Exception as exc:
         logger.exception("Scope import failed for platform=%s", platform)
