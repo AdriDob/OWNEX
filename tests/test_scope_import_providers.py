@@ -10,7 +10,6 @@ import pytest
 from core.scope_import.providers import (
     BugcrowdScopeProvider,
     HackerOneScopeProvider,
-    IntigritiResearcherScopeProvider,
     ScopeProviderError,
 )
 
