@@ -238,6 +238,18 @@ class TestAdapters:
         assert adapter._api_key == ""
         assert adapter._auth_headers() == {"Content-Type": "application/json"}
 
+    def test_opencode_adapter_honors_gateway_key_base_url_and_model(self, monkeypatch):
+        monkeypatch.setenv("OPENCODE_API_KEY", "omniroute-test")
+        monkeypatch.setenv("OPENCODE_BASE_URL", "http://localhost:20128/v1")
+        monkeypatch.setenv("OPENCODE_MODEL", "oc/nemotron-3.5-lightning-free")
+
+        adapter = create_opencode_adapter()
+
+        assert adapter._api_key == "omniroute-test"
+        assert adapter._base_url == "http://localhost:20128/v1"
+        assert adapter.supported_models == ["oc/nemotron-3.5-lightning-free"]
+        assert adapter._auth_headers()["Authorization"] == "Bearer omniroute-test"
+
 
 class TestOARIntegration:
     @pytest.mark.asyncio
