@@ -71,6 +71,29 @@ def test_rejects_confirmed_below_threshold() -> None:
     assert gate.admit(verdict) is False
 
 
+def test_rejects_high_confidence_verdict_without_empirical_authorized_evidence() -> None:
+    gate = ReportGate()
+    verdict = _make_verdict("confirmed", 0.99, "idor", evidence_verified=False)
+    assert gate.admit(verdict) is False
+    reason = gate.reject_reason(verdict)
+    assert "empirical request/response evidence" in reason
+    assert "verified program scope" in reason
+    assert "verified authorization" in reason
+    assert "three independent confirmed reproductions" in reason
+
+
+def test_empirical_record_gate_requires_three_distinct_attempts() -> None:
+    records = [
+        {"attempt": "attempt_1", "response_status": 200, "body_diff_ratio": "0.2"},
+        {"attempt": "attempt_2", "response_status": 200, "body_diff_ratio": "0.2"},
+        {"attempt": "attempt_3", "response_status": 200, "body_diff_ratio": "0.2"},
+    ]
+    assert ReportGate.has_empirical_evidence_records(records)
+    assert not ReportGate.has_empirical_evidence_records(records[:2])
+    duplicate_attempts = [*records[:2], {**records[2], "attempt": "attempt_2"}]
+    assert not ReportGate.has_empirical_evidence_records(duplicate_attempts)
+
+
 def test_rejects_rejected_status() -> None:
     gate = ReportGate()
     verdict = _make_verdict("rejected", 0.90, "xss")
@@ -269,7 +292,12 @@ def test_reject_reason_with_context() -> None:
     assert "confirmed" in reason_b2b.lower()
 
 
-def _make_verdict(status: str, confidence: float, vuln_type: str = "unknown"):
+def _make_verdict(
+    status: str,
+    confidence: float,
+    vuln_type: str = "unknown",
+    evidence_verified: bool = True,
+):
     from cores.validation.confidence import ConfidenceScore
     from cores.validation.gate import Verdict
     from cores.validation.rules import ValidationReport
@@ -286,4 +314,9 @@ def _make_verdict(status: str, confidence: float, vuln_type: str = "unknown"):
         retry_count=0,
         timestamp="2026-01-01T00:00:00",
         vulnerability_type=vuln_type,
+        evidence_source="probe_observed" if evidence_verified else "hypothesis_only",
+        empirical_evidence_count=3 if evidence_verified else 0,
+        independent_reproduction_count=3 if evidence_verified else 0,
+        scope_verified=evidence_verified,
+        authorization_verified=evidence_verified,
     )

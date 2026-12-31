@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from cores.intelligence.reward_learning import RewardLearner
 from cores.pipeline.stages import PipelineContext, PipelineStage
-from cores.validation.gate import Verdict
+from cores.validation.gate import ReportGate, Verdict
 from database import models
 
 logger = logging.getLogger("ownex.pipeline.report_service")
@@ -38,16 +38,24 @@ def generate_and_save_report(
 ) -> PipelineContext:
     from cores.reporting.reporting import ReportGenerator
 
-    if verdict.status != "confirmed" or verdict.confidence < 0.6:
+    report_gate = ReportGate()
+    evidence_records = ctx.metadata.get("evidence_records")
+    if verdict.status != "confirmed" or verdict.confidence < 0.6 or not report_gate.admit(verdict):
         ctx.stage = PipelineStage.FAILED
-        ctx.metadata["report_skip_reason"] = "verdict not confirmed or confidence below 0.6"
+        ctx.metadata["report_skip_reason"] = report_gate.reject_reason(verdict)
+        return ctx
+    if not report_gate.has_empirical_evidence_records(evidence_records):
+        ctx.stage = PipelineStage.FAILED
+        ctx.metadata["report_skip_reason"] = (
+            "report requires at least three distinct stored request/response evidence records"
+        )
         return ctx
 
     generator = ReportGenerator()
     report_dict = generator.draft_report(
         findings=findings_data or {},
         verdict=verdict,
-        evidence_list=ctx.metadata.get("evidence_records"),
+        evidence_list=evidence_records,
     )
 
     content = json.dumps(report_dict, ensure_ascii=False)

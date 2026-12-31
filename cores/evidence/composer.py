@@ -96,9 +96,14 @@ class EvidenceBundle:
     evidence_score: float = 0.0
     acceptance_probability: float = 0.0
 
-    # Readiness
+    # Readiness and evidence provenance. Hypotheses are never empirical evidence.
     is_report_ready: bool = False
     report_readiness_gaps: list[str] = field(default_factory=list)
+    evidence_source: str = "hypothesis_only"
+    empirical_evidence_count: int = 0
+    independent_reproduction_count: int = 0
+    scope_verified: bool = False
+    authorization_verified: bool = False
 
     # Nuclei automation
     nuclei_template: str = ""
@@ -151,6 +156,11 @@ class EvidenceBundle:
             "readiness": {
                 "is_report_ready": self.is_report_ready,
                 "gaps": self.report_readiness_gaps,
+                "evidence_source": self.evidence_source,
+                "empirical_evidence_count": self.empirical_evidence_count,
+                "independent_reproduction_count": self.independent_reproduction_count,
+                "scope_verified": self.scope_verified,
+                "authorization_verified": self.authorization_verified,
             },
             "nuclei_template": self.nuclei_template,
             "nuclei_template_id": self.nuclei_template_id,
@@ -381,22 +391,23 @@ OPTIONAL_FOR_REPORT: list[str] = [
 
 
 def check_report_readiness(bundle: EvidenceBundle) -> tuple[bool, list[str]]:
-    """Evaluate if the evidence bundle is complete enough for submission."""
-    gaps: list[str] = []
+    """Require empirical, authorized evidence before calling a report submission-ready."""
     checks = {
+        "Observed request/response evidence": (
+            bundle.evidence_source == "probe_observed" and bundle.empirical_evidence_count >= 1
+        ),
+        "Verified program scope attestation": bundle.scope_verified is True,
+        "Verified authorization attestation": bundle.authorization_verified is True,
+        "At least three independent confirmed reproductions": bundle.independent_reproduction_count >= 3,
         "Reproduction steps with exact requests": len(bundle.reproduction_steps) >= 3,
-        "Expected vs actual result": bool(bundle.expected_result) and bool(bundle.actual_result),
+        "Expected vs observed result": bool(bundle.expected_result) and bool(bundle.actual_result),
         "Business impact assessment": bool(bundle.business_impact),
         "CVSS score": bundle.cvss_score > 0,
         "CWE identifier": bool(bundle.cwe_id),
         "PoC in at least one format (curl/Python/JS)": bool(bundle.curl_command or bundle.python_script or bundle.js_fetch_code),
-        "Scope verification": len(bundle.preconditions) >= 1,
     }
-    for item, passed in checks.items():
-        if not passed:
-            gaps.append(item)
-    is_ready = len(gaps) <= 2  # Allow up to 2 gaps
-    return is_ready, gaps
+    gaps = [item for item, passed in checks.items() if not passed]
+    return not gaps, gaps
 
 
 # ── Main composer ─────────────────────────────────────────────
@@ -456,8 +467,15 @@ class EvidenceComposer:
         # Extract real probe data if available
         probe_headers: dict[str, str] = {}
         probe_body: Any = None
-        actual_result_text = "200 OK with sensitive data returned (vulnerability confirmed)"
+        actual_result_text = (
+            "Not tested: hypothesis-only template; no authorized request/response evidence was supplied."
+        )
         repro_steps: list[str] = []
+        evidence_source = "hypothesis_only"
+        empirical_evidence_count = 0
+        independent_reproduction_count = 0
+        scope_verified = False
+        authorization_verified = False
 
         if probe_analysis is not None:
             poc_host = getattr(probe_analysis, "endpoint", poc_host) or poc_host
@@ -473,6 +491,15 @@ class EvidenceComposer:
             # Build real reproduction steps from evidence items
             evidence_items = getattr(probe_analysis, "evidence_items", []) or []
             rr_pairs = getattr(probe_analysis, "request_response_pairs", []) or []
+            if evidence_items and rr_pairs:
+                evidence_source = "probe_observed"
+                empirical_evidence_count = len(rr_pairs)
+                probe_results = getattr(probe_analysis, "probe_results", []) or []
+                independent_reproduction_count = sum(
+                    1 for item in probe_results if getattr(item, "status", "") == "confirmed"
+                )
+            scope_verified = getattr(probe_analysis, "scope_verified", False) is True
+            authorization_verified = getattr(probe_analysis, "authorization_verified", False) is True
 
             if evidence_items:
                 repro_steps.append(f"Send a {method} request to {poc_host}")
@@ -486,11 +513,14 @@ class EvidenceComposer:
                 repro_steps = self._build_repro_steps(hypothesis, method, poc_host, test_value)
 
             # Use actual response snippet for impact
-            if rr_pairs:
+            if evidence_source == "probe_observed":
                 last_pair = rr_pairs[-1]
                 probe_resp = last_pair.get("probe", {})
-                if probe_resp.get("body_snippet"):
-                    actual_result_text = f"Response ({probe_resp.get('status', '?')}): {probe_resp['body_snippet'][:300]}"
+                response_status = probe_resp.get("status", "?")
+                body_snippet = probe_resp.get("body_snippet", "")
+                actual_result_text = f"Observed probe response status: {response_status}"
+                if body_snippet:
+                    actual_result_text += f"; body snippet: {body_snippet[:300]}"
 
         else:
             repro_steps = self._build_repro_steps(hypothesis, method, poc_host, test_value)
@@ -521,11 +551,17 @@ class EvidenceComposer:
             if not repro_steps:
                 repro_steps = self._build_repro_steps(hypothesis, method, poc_host, test_value)
 
-        preconditions = [hypothesis.scope_check] if hypothesis.scope_check else []
-        preconditions.append("Ensure you have an active session/token for the target")
+        preconditions = []
+        if hypothesis.scope_check:
+            preconditions.append(f"Unverified scope claim supplied by hypothesis: {hypothesis.scope_check}")
+        preconditions.append("Program scope requires independent verification.")
+        preconditions.append("Authorization for testing requires explicit verification.")
 
-        # Business impact assessment
-        business_impact = self._assess_business_impact(vuln_type, hypothesis.severity)
+        # This is a potential impact statement, not an observed impact claim.
+        business_impact = (
+            "Potential impact only; not observed or confirmed: "
+            + self._assess_business_impact(vuln_type, hypothesis.severity)
+        )
 
         # Risk factors
         risk_factors = list(hypothesis.acceptance_prediction.risk_factors) if hypothesis.acceptance_prediction.risk_factors else []
@@ -561,17 +597,26 @@ class EvidenceComposer:
             capec_id=capec_id,
             reproduction_steps=repro_steps,
             preconditions=preconditions,
-            expected_result="403 Forbidden or filtered response (baseline)",
+            expected_result="Expected security-control behavior (hypothesis; not empirically established).",
             actual_result=actual_result_text,
             business_impact=business_impact,
             risk_factors=risk_factors,
-            what_was_tested=hypothesis.signals if hypothesis.signals else [f"{method} {hypothesis.endpoint} analyzed for {vuln_type}"],
-            what_was_ruled_out=[{"explanation": alt.get("description", "")} for alt in alternatives_list[:2]],
+            what_was_tested=(
+                [str(item.get("detail", item)) for item in evidence_items[:5]]
+                if evidence_source == "probe_observed"
+                else ["No network requests were sent; this bundle contains a hypothesis only."]
+            ),
+            what_was_ruled_out=[],
             contradictions_considered=contradictions_list,
             alternative_explanations=alternatives_list,
             confidence_level="high" if hypothesis.confidence >= 0.7 else "medium" if hypothesis.confidence >= 0.4 else "low",
             evidence_score=evidence_score,
             acceptance_probability=acceptance_prob,
+            evidence_source=evidence_source,
+            empirical_evidence_count=empirical_evidence_count,
+            independent_reproduction_count=independent_reproduction_count,
+            scope_verified=scope_verified,
+            authorization_verified=authorization_verified,
             nuclei_template=ntemplate,
             nuclei_template_id=nid,
         )

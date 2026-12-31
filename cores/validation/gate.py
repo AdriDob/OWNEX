@@ -60,6 +60,12 @@ class Verdict:
     next_best_test: dict[str, Any] | None = None
     uncertainty_level: str = "unknown"
     contradiction_results: list[dict[str, Any]] = field(default_factory=list)
+    # A confidence score or "confirmed" label is not proof of a real, authorized test.
+    evidence_source: Literal["hypothesis_only", "probe_observed"] = "hypothesis_only"
+    empirical_evidence_count: int = 0
+    independent_reproduction_count: int = 0
+    scope_verified: bool = False
+    authorization_verified: bool = False
 
 
 class ReportGate:
@@ -98,15 +104,51 @@ class ReportGate:
 
     # ── Context-aware admission ─────────────────────
 
+    @staticmethod
+    def has_empirical_evidence_records(records: list[dict[str, Any]] | None) -> bool:
+        """Require three distinct stored request/response attempts for report rendering."""
+        if not records or len(records) < 3:
+            return False
+        attempts: set[str] = set()
+        for record in records:
+            status = record.get("response_status")
+            diff = record.get("body_diff_ratio")
+            attempt = record.get("attempt", record.get("attempt_label"))
+            if status in (None, 0, "0", "", "?") or diff in (None, "") or not attempt:
+                return False
+            attempts.add(str(attempt))
+        return len(attempts) >= 3
+
+    @staticmethod
+    def _missing_evidence_requirements(verdict: Verdict) -> list[str]:
+        missing: list[str] = []
+        if verdict.evidence_source != "probe_observed" or verdict.empirical_evidence_count < 1:
+            missing.append("empirical request/response evidence")
+        if verdict.scope_verified is not True:
+            missing.append("verified program scope")
+        if verdict.authorization_verified is not True:
+            missing.append("verified authorization")
+        if verdict.independent_reproduction_count < 3:
+            missing.append("three independent confirmed reproductions")
+        return missing
+
     def admit(self, verdict: Verdict, context: str = "default") -> bool:
         threshold = self.get_threshold(verdict.vulnerability_type, context)
-        admitted = verdict.status == "confirmed" and verdict.confidence >= threshold
+        missing_evidence = self._missing_evidence_requirements(verdict)
+        admitted = (
+            verdict.status == "confirmed"
+            and verdict.confidence >= threshold
+            and not missing_evidence
+        )
         self._record_decision(verdict.vulnerability_type, admitted)
         return admitted
 
     def reject_reason(self, verdict: Verdict, context: str = "default") -> str:
         threshold = self.get_threshold(verdict.vulnerability_type, context)
         if verdict.status == "confirmed":
+            missing_evidence = self._missing_evidence_requirements(verdict)
+            if missing_evidence:
+                return "Confirmed label is not report-admissible; missing: " + ", ".join(missing_evidence)
             if verdict.confidence >= threshold:
                 return f"Verdict is confirmed — confidence {verdict.confidence:.2f} >= {verdict.vulnerability_type} threshold {threshold:.2f}."
             return f"Confirmed but below {verdict.vulnerability_type} threshold: confidence {verdict.confidence:.2f} < {threshold:.2f}"

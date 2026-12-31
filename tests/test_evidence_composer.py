@@ -22,6 +22,7 @@ from core.evidence.composer import (
     publish_evidence_event,
 )
 from core.offensive.models import Hypothesis
+from cores.evidence.composer import EvidenceComposer as RuntimeEvidenceComposer
 
 # ── Fixtures ─────────────────────────────────────────────────────
 
@@ -223,20 +224,25 @@ class TestGenerateNucleiTemplate:
 
 
 class TestCheckReportReadiness:
-    def test_complete_bundle_is_ready(self):
+    def test_complete_bundle_requires_explicit_empirical_attestations(self):
         bundle = EvidenceBundle(
-            reproduction_steps=["a", "b", "c"],
-            expected_result="200",
-            actual_result="403",
-            business_impact="Critical data exposure",
+            reproduction_steps=["request baseline", "request altered object", "compare distinct-user response"],
+            expected_result="403",
+            actual_result="Observed 200 with another user's private record",
+            business_impact="Unauthorized access to another user's private record",
             cvss_score=7.5,
             cwe_id="CWE-639",
             curl_command="curl -X GET ...",
-            preconditions=["logged in"],
+            preconditions=["authorized test account", "program asset verified"],
+            evidence_source="probe_observed",
+            empirical_evidence_count=3,
+            independent_reproduction_count=3,
+            scope_verified=True,
+            authorization_verified=True,
         )
         is_ready, gaps = check_report_readiness(bundle)
         assert is_ready
-        assert len(gaps) <= 2
+        assert gaps == []
 
     def test_empty_bundle_has_gaps(self):
         bundle = EvidenceBundle()
@@ -244,19 +250,41 @@ class TestCheckReportReadiness:
         assert not is_ready
         assert len(gaps) >= 4
 
-    def test_minimal_valid_bundle(self):
+    def test_hypothesis_only_bundle_is_never_report_ready(self):
         bundle = EvidenceBundle(
             reproduction_steps=["a", "b", "c"],
-            expected_result="200",
-            actual_result="403",
-            business_impact="Data leak",
+            expected_result="Expected 403",
+            actual_result="Not tested",
+            business_impact="Potential data leak only",
             cvss_score=5.0,
             cwe_id="CWE-200",
             curl_command="curl ...",
-            preconditions=["auth"],
+            preconditions=["scope claim supplied by hypothesis"],
         )
         is_ready, gaps = check_report_readiness(bundle)
-        assert is_ready
+        assert not is_ready
+        assert "Observed request/response evidence" in gaps
+        assert "Verified program scope attestation" in gaps
+        assert "Verified authorization attestation" in gaps
+        assert "At least three independent confirmed reproductions" in gaps
+
+    def test_evidence_without_scope_or_authorization_is_not_report_ready(self):
+        bundle = EvidenceBundle(
+            reproduction_steps=["a", "b", "c"],
+            expected_result="Expected 403",
+            actual_result="Observed 200",
+            business_impact="Observed impact description",
+            cvss_score=5.0,
+            cwe_id="CWE-200",
+            curl_command="curl ...",
+            evidence_source="probe_observed",
+            empirical_evidence_count=3,
+            independent_reproduction_count=3,
+        )
+        is_ready, gaps = check_report_readiness(bundle)
+        assert not is_ready
+        assert "Verified program scope attestation" in gaps
+        assert "Verified authorization attestation" in gaps
 
 
 # ── EvidenceComposer ─────────────────────────────────────────────
@@ -279,6 +307,11 @@ class TestEvidenceComposer:
         assert len(bundle.reproduction_steps) >= 3
         assert bundle.business_impact
         assert bundle.cwe_id == "CWE-639"
+        assert bundle.is_report_ready is False
+        assert bundle.evidence_source == "hypothesis_only"
+        assert "Not tested" in bundle.actual_result
+        assert bundle.scope_verified is False
+        assert bundle.authorization_verified is False
 
     def test_compose_from_dict(self, composer):
         data = {
@@ -341,6 +374,15 @@ class TestEvidenceComposer:
         )
         bundle = composer.compose(hyp)
         assert bundle.confidence_level == "low"
+
+    def test_runtime_composer_does_not_invent_observed_results(self, sample_hypothesis):
+        bundle = RuntimeEvidenceComposer().compose(sample_hypothesis)
+        assert bundle.evidence_source == "hypothesis_only"
+        assert bundle.is_report_ready is False
+        assert bundle.actual_result.startswith("Not tested:")
+        assert bundle.scope_verified is False
+        assert bundle.authorization_verified is False
+        assert bundle.independent_reproduction_count == 0
 
 
 # ── Event publishing (mocked) ────────────────────────────────────

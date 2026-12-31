@@ -21,7 +21,14 @@ class EvidenceStore:
                 hot_path_id=verdict.hot_path_id,
                 endpoint_id=endpoint_id,
                 status=verdict.status,
-                confidence=json.dumps({"score": verdict.confidence}),
+                confidence=json.dumps({
+                    "score": verdict.confidence,
+                    "evidence_source": verdict.evidence_source,
+                    "empirical_evidence_count": verdict.empirical_evidence_count,
+                    "independent_reproduction_count": verdict.independent_reproduction_count,
+                    "scope_verified": verdict.scope_verified,
+                    "authorization_verified": verdict.authorization_verified,
+                }),
                 reproducibility_score=str(verdict.reproducibility_score),
                 validation_report=json.dumps(
                     {
@@ -131,6 +138,11 @@ class EvidenceStore:
                     "hot_path_id": v.hot_path_id,
                     "status": v.status,
                     "confidence": json.loads(v.confidence) if v.confidence else {},
+                    "evidence_source": (json.loads(v.confidence) if v.confidence else {}).get("evidence_source", "hypothesis_only"),
+                    "empirical_evidence_count": (json.loads(v.confidence) if v.confidence else {}).get("empirical_evidence_count", 0),
+                    "independent_reproduction_count": (json.loads(v.confidence) if v.confidence else {}).get("independent_reproduction_count", 0),
+                    "scope_verified": (json.loads(v.confidence) if v.confidence else {}).get("scope_verified", False),
+                    "authorization_verified": (json.loads(v.confidence) if v.confidence else {}).get("authorization_verified", False),
                     "reason": v.reason,
                     "retry_count": v.retry_count,
                     "created_at": v.created_at.isoformat() if v.created_at else None,

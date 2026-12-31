@@ -51,15 +51,17 @@ class ReportEngine:
     ) -> FinalReport | None:
         from cores.validation.gate import ReportGate
 
-        if not ReportGate().admit(verdict):
-            return None
-
         prog = program_data or ProgramData()
         ep = endpoint_data or {}
         if evidence_list is not None:
             evidence = evidence_list
         else:
             evidence = self._evidence_store.get_evidence_for_verdict(int(verdict.hot_path_id.split(":")[-1]) if ":" in verdict.hot_path_id else 0)
+
+        if not ReportGate.has_empirical_evidence_records(evidence):
+            return None
+        if not ReportGate().admit(verdict):
+            return None
 
         severity = risk_to_severity(ep.get("risk_score", 65))
         cvss = cvss_vector(ep.get("risk_score", 65))
