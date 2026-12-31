@@ -136,3 +136,15 @@ El bloque 2 persiste decisiones y compila una política auditable, y endurece el
 - Revalidación/expiración de autorizaciones y pruebas de carrera entre cambio de snapshot y request.
 
 No habilitar escaneos ni quitar la contención P0 por tener un snapshot `imported_unverified`, una decisión humana o una política `approved_not_enforced`.
+
+## Bloque 3 — preautorización persistente (sin transporte)
+
+La rama `feat/persistent-request-authorization-gate-20261231` introduce un primer andamio independiente de los motores HTTP:
+
+- `ScopeRequestAudit` conserva la identidad solicitada, programa, snapshot, policy, URL exacta, método, decisión, razón, fingerprint y encadenamiento de redirecciones. Reserva campos para status, hash de respuesta y referencia de evidencia; no captura cuerpos ni credenciales.
+- `evaluate_request_preflight()` vuelve a materializar la política persistida, verifica que programa/policy/snapshot sigan coincidiendo, exige snapshot autenticado completo y reciente (máximo predeterminado: 24 horas), y compara URL, host, puerto y ruta con la policy actual.
+- Solo admite métodos no mutantes GET/HEAD/OPTIONS en esta fase. Cada destino de redirección debe evaluarse de nuevo y pertenecer al mismo programa y versión de política.
+- Toda decisión, incluso una denegación, genera una fila de auditoría. El llamador conserva el control de la transacción SQLAlchemy y debe confirmar el commit para hacerla durable.
+- Un resultado `preflight_allowed` **no autoriza tráfico**: `network_authorized` permanece siempre `false`. No hay integración con clientes HTTP ni reactivación de scanners.
+
+El límite temporal, el ledger y la validación encadenada son el primer escalón. La protección TOCTOU entre la última comprobación y el envío real, la autorización method-aware por programa, la captura de respuesta real y la validación final de cada redirect en el transporte siguen pendientes y deben resolverse antes de conectar cualquier cliente HTTP.
