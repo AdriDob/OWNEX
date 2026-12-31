@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from cores.intelligence.reward_learning import RewardLearner
 from cores.pipeline.stages import PipelineContext, PipelineStage
-from cores.validation.gate import Verdict
+from cores.validation.gate import ReportGate, Verdict
 from database import models
 
 logger = logging.getLogger("ownex.pipeline.report_service")
@@ -38,9 +38,9 @@ def generate_and_save_report(
 ) -> PipelineContext:
     from cores.reporting.reporting import ReportGenerator
 
-    if verdict.status != "confirmed" or verdict.confidence < 0.6:
+    if verdict.status != "confirmed" or verdict.confidence < 0.6 or not ReportGate().admit(verdict):
         ctx.stage = PipelineStage.FAILED
-        ctx.metadata["report_skip_reason"] = "verdict not confirmed or confidence below 0.6"
+        ctx.metadata["report_skip_reason"] = ReportGate().reject_reason(verdict)
         return ctx
 
     generator = ReportGenerator()
