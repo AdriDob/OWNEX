@@ -606,8 +606,33 @@ def test_slither_analysis_uses_the_scoped_repository_as_compiler_context(
     result = tool.scan_source(source, cwd=tmp_path)
 
     assert result == []
+    assert tool.last_error is None
     assert calls[0]["cwd"] == str(tmp_path)
     assert str(source) in calls[0]["args"]
+
+
+def test_slither_compiler_failure_is_not_reported_as_a_clean_scan(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from cores.tools.slither import SlitherTool
+
+    source = tmp_path / "Broken.sol"
+    source.write_text("contract Broken {}", encoding="utf-8")
+    tool = SlitherTool()
+    monkeypatch.setattr(tool, "is_available", lambda: True)
+    monkeypatch.setattr(
+        tool,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            success=False,
+            stdout="",
+            error="solc compiler exited with code 1",
+        ),
+    )
+
+    assert tool.scan_source(source) == []
+    assert tool.last_error == "solc compiler exited with code 1"
 
 
 def test_research_job_persists_snapshot_analysis_and_handoff_without_promoting_hypotheses(
