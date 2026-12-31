@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import math
-
 import pytest
 
 from cores.capital.user_budget import get_user_capital_budget, save_user_capital_budget
