@@ -391,6 +391,8 @@ class ScopeEnforcer:
             target_flag = target_attrs.get("in_scope")
             if not isinstance(target_flag, bool):
                 target_flag = target_attrs.get("is_in_scope")
+            if isinstance(target_flag, bool) and isinstance(group_flag, bool) and target_flag != group_flag:
+                return
             if not isinstance(target_flag, bool):
                 target_flag = group_flag
             if not isinstance(target_flag, bool):
