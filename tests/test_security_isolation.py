@@ -44,6 +44,15 @@ def test_docker_args_enforce_isolation_policy(tmp_path: Path):
     assert args[-2:] == ["python", "-V"]
 
 
+def test_sandbox_tmpfs_size_is_configurable_for_compiler_workloads(tmp_path: Path):
+    config = SandboxConfig()
+    config.TMPFS_SIZE_MB = 512
+    args = Sandbox(config)._build_docker_args(tmp_path, ["forge", "--version"])
+
+    assert "--network=none" in args
+    assert "/tmp:rw,noexec,nosuid,size=512m" in args
+
+
 def test_docker_args_use_configured_image_and_ports():
     config = SandboxConfig()
     config.ENABLE_NETWORK = True
