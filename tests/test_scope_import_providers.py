@@ -317,7 +317,8 @@ def test_all_adapters_are_read_only_get_clients() -> None:
     client = FakeClient(lambda call: FakeResponse({"data": []}))
     providers = [
         HackerOneScopeProvider("u", "t", client, structured_scope_delay=0.0),
-        BugcrowdScopeProvider("u", "t", client),
+        BugcrowdScopeProvider("u", "t", client, request_delay=0.0),
+        IntigritiResearcherScopeProvider("t", client),
     ]
     # Each public adapter uses only .get; the fake client deliberately has no
     # post/patch/put/delete methods.
