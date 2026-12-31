@@ -212,7 +212,7 @@ class HackerOneScopeProvider:
         raise ScopeProviderError(f"HackerOne pagination exceeded safety limit: {path}")
 
     async def _fetch_program(self, client: Any, raw_program: dict[str, Any], handle: str) -> ProgramScopeData:
-        path = f"/hackers/programs/{handle}"
+        path = f"/hackers/programs/{quote(handle, safe='')}"
         detail = await _get_json(
             client,
             f"{self.api_base}{path}",
