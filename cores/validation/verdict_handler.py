@@ -48,7 +48,14 @@ class VerdictHandler:
             hot_path_id=verdict.hot_path_id,
             endpoint_id=endpoint_id,
             status=verdict.status,
-            confidence=json.dumps({"score": verdict.confidence}),
+            confidence=json.dumps({
+                "score": verdict.confidence,
+                "evidence_source": verdict.evidence_source,
+                "empirical_evidence_count": verdict.empirical_evidence_count,
+                "independent_reproduction_count": verdict.independent_reproduction_count,
+                "scope_verified": verdict.scope_verified,
+                "authorization_verified": verdict.authorization_verified,
+            }),
             reproducibility_score=str(verdict.reproducibility_score),
             validation_report=json.dumps(
                 {
