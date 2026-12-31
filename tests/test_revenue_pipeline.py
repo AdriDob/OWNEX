@@ -476,11 +476,9 @@ class TestRevenueAPI:
             "/api/revenue/submit",
             json={"finding_id": 99999, "platform": "hackerone"},
         )
-        # The endpoint must never return success while report-bound approval
-        # is unavailable. A direct handler test below verifies the expected 503.
-        assert resp.status_code >= 400
-        if resp.status_code == 503:
-            assert "approval" in resp.json()["detail"].lower()
+        # The centralized exception middleware may sanitize the detail.
+        # The route must still return 503 and never submit externally.
+        assert resp.status_code == 503
 
 
 
