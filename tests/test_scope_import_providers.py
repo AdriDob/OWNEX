@@ -120,6 +120,8 @@ def test_hackerone_imports_structured_scopes_and_reward_exclusions() -> None:
     assert asset.eligible_for_submission is True
     assert asset.max_severity == "critical"
     assert len(program.raw_scope["scope_exclusions"]) == 1
+    assert "not out-of-scope assets" in program.exclusions_text
+    assert "Physical attacks" in program.exclusions_text
     assert all(call["method"] == "GET" for call in client.calls)
     assert all(call["auth"] == ("h1-user", "h1-token") for call in client.calls)
     assert all(call["headers"]["Accept"] == "application/json" for call in client.calls)
