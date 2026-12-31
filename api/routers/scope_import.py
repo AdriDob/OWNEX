@@ -20,6 +20,7 @@ from core.scope_import.service import sync_scope_provider
 from cores.auth.auth import verify_session
 from database.db import SessionLocal
 from database.models import User
+from database.models_economic import ScopePolicyVersion
 
 logger = logging.getLogger("ownex.api.scope_import")
 
@@ -196,7 +197,7 @@ def read_reviewed_policy(program_id: int, policy_version_id: int, request: Reque
     try:
         _reviewer_from_request(request, session)
         policy = (
-            session.query(__import__("database.models_economic", fromlist=["ScopePolicyVersion"]).ScopePolicyVersion)
+            session.query(ScopePolicyVersion)
             .filter_by(id=policy_version_id, program_id=program_id)
             .first()
         )
