@@ -40,7 +40,6 @@ def _clear_credentials_singleton(monkeypatch):
     monkeypatch.delenv("HACKERONE_API_TOKEN", raising=False)
     monkeypatch.delenv("BUGCROWD_API_USERNAME", raising=False)
     monkeypatch.delenv("BUGCROWD_API_TOKEN", raising=False)
-    monkeypatch.delenv("INTIGRITI_API_TOKEN", raising=False)
     yield
     _vault._credentials = None
 
