@@ -614,3 +614,49 @@ def test_service_rejects_unverified_reviewer_at_finalization_boundary():
     finally:
         session.close()
         engine.dispose()
+
+
+
+def test_policy_finalization_fails_when_an_exclusion_type_cannot_be_represented():
+    factory, engine = _database()
+    values = _review_fixture(factory)
+    session = factory()
+    try:
+        user = session.query(User).filter_by(id=values["user_id"]).one()
+        second_asset = session.query(Asset).filter_by(id=values["second_asset_id"]).one()
+        second_asset.asset_type = "unrecognized_provider_asset"
+        session.commit()
+
+        record_asset_review(
+            session,
+            program_id=values["program_id"],
+            scope_document_id=values["document_id"],
+            asset_id=values["first_asset_id"],
+            snapshot_hash=values["snapshot_hash"],
+            decision="include",
+            reason="Provider explicitly marked this domain in scope.",
+            reviewer=user,
+        )
+        record_asset_review(
+            session,
+            program_id=values["program_id"],
+            scope_document_id=values["document_id"],
+            asset_id=values["second_asset_id"],
+            snapshot_hash=values["snapshot_hash"],
+            decision="exclude",
+            reason="This unsupported asset is explicitly excluded by review.",
+            reviewer=user,
+        )
+
+        with pytest.raises(ScopeReviewError, match="every decision must be representable"):
+            finalize_scope_policy(
+                session,
+                program_id=values["program_id"],
+                scope_document_id=values["document_id"],
+                snapshot_hash=values["snapshot_hash"],
+                reviewer=user,
+            )
+        assert session.query(ScopePolicyVersion).count() == 0
+    finally:
+        session.close()
+        engine.dispose()
