@@ -205,6 +205,11 @@ def _parse_http_url(value: str) -> tuple[str, str, int, str, str] | None:
         raw_path = parsed.path or "/"
         if not raw_path.startswith("/"):
             return None
+        # Encoded delimiters can be normalized differently by proxies and
+        # origin servers. Reject them rather than authorize ambiguity.
+        lower_raw_path = raw_path.lower()
+        if any(token in lower_raw_path for token in ("%2f", "%5c", "%2e")):
+            return None
         path = unquote(raw_path, errors="strict")
         if "\\" in path or "//" in path:
             return None
