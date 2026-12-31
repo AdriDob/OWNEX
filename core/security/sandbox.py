@@ -32,6 +32,7 @@ class SandboxConfig:
     CPU_LIMIT: float = 2.0  # CPU cores
     MEMORY_LIMIT_MB: int = 512  # Maximum memory in MB
     TIME_LIMIT_S: int = 120  # Maximum execution time in seconds
+    TMPFS_SIZE_MB: int = 64  # Writable ephemeral scratch space inside the container
 
     # Container image used for isolation
     DOCKER_IMAGE: str = "python:3.12-slim"
@@ -229,7 +230,7 @@ class Sandbox:
         if self.config.READ_ONLY_ROOTFILESYSTEM:
             args.append("--read-only")
             # Writable scratch space for commands that need it, isolated per run.
-            args.extend(["--tmpfs", "/tmp:rw,noexec,nosuid,size=64m"])
+            args.extend(["--tmpfs", f"/tmp:rw,noexec,nosuid,size={self.config.TMPFS_SIZE_MB}m"])
 
         # The Docker socket is deliberately never mounted (PROHIBIT_DOCKER_SOCKET).
 
