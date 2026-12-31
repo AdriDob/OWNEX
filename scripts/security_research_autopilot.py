@@ -746,8 +746,19 @@ def _run_foundry_poc_tests(
             continue
 
         generated_dir = test_dir / "ownex_generated"
+        if generated_dir.is_symlink():
+            item["poc_execution_status"] = "blocked_generated_directory_symlink"
+            continue
         generated_dir.mkdir(parents=True, exist_ok=True)
+        resolved_generated_dir = generated_dir.resolve()
+        if resolved_generated_dir != test_dir and test_dir not in resolved_generated_dir.parents:
+            item["poc_execution_status"] = "blocked_generated_directory_escape"
+            continue
+
         test_file = generated_dir / f"OwnexCandidate_{finding_id}.t.sol"
+        if test_file.is_symlink():
+            item["poc_execution_status"] = "blocked_generated_file_symlink"
+            continue
         generated_content = "// OWNEX_GENERATED_TEST - isolated local PoC draft\n" + draft.rstrip() + "\n"
         if test_file.exists():
             existing_content = test_file.read_text(encoding="utf-8", errors="replace")
