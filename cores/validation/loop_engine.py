@@ -4,12 +4,7 @@ from typing import Any
 
 from cores.validation.challenger import HypothesisChallenger
 from cores.validation.confidence import ConfidenceScorer
-from cores.validation.contradiction_runner import (
-    INFO_GAIN_ORDER,
-    MIN_INFO_GAIN,
-    ContradictionResult,
-    ContradictionTestRunner,
-)
+from cores.validation.contradiction_runner import ContradictionResult, ContradictionTestRunner
 from cores.validation.gate import ReportGate, Verdict
 from cores.validation.llm_analyzer import LLMResponseAnalyzer
 from cores.validation.replayer import AuthContext, RequestReplayer, RequestSpec
@@ -107,6 +102,7 @@ class ValidationLoopEngine:
         )
         return []
 
+    @staticmethod
     def _record_contradiction(
         vulnerability_type: str,
         endpoint_url: str,
