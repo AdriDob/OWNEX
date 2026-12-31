@@ -1,0 +1,263 @@
+{
+  "schema_version": 1,
+  "catalog_updated_at": "2026-12-31",
+  "catalog_note": "Research shortlist, not a claim of guaranteed eligibility or payout. Revalidate official terms, source state, and deployments before every research run.",
+  "programs": [
+    {
+      "program_id": "flux-finance",
+      "name": "Flux Finance",
+      "platform": "Immunefi",
+      "program_url": "https://immunefi.com/bug-bounty/fluxfinance/information/",
+      "scope_url": "https://immunefi.com/bug-bounty/fluxfinance/scope/",
+      "program_last_updated": "2026-12-04",
+      "scope_public": true,
+      "source_access": "public",
+      "source_coverage": "public_repository",
+      "source_repositories": [
+        {
+          "url": "https://github.com/flux-finance/contracts",
+          "public": true,
+          "last_observed_updated_at": "2023-02-07",
+          "notes": "Public Solidity repository. README describes Flux as a Compound V2 fork and points to upstream Compound commits for inherited code."
+        }
+      ],
+      "private_dependency_detected": false,
+      "buildable_without_credentials": null,
+      "source_deployment_identity": "unverified",
+      "known_issues_registry_public": true,
+      "registration_required_before_research": false,
+      "credentials_required_before_research": false,
+      "local_fork_allowed": true,
+      "poc_required": true,
+      "kyc_required_for_payout": false,
+      "payout_asset": "USDC",
+      "payout_network": "Ethereum",
+      "stablecoin_payout_for_all_tiers": true,
+      "reward_bands": {
+        "critical": {
+          "minimum_usd": 25000,
+          "maximum_usd": 550000,
+          "fixed": false,
+          "basis": "10% of directly affected funds, capped at $550,000, with a $25,000 minimum."
+        },
+        "high": {
+          "minimum_usd": 25000,
+          "maximum_usd": 25000,
+          "fixed": true,
+          "basis": "Flat reward."
+        },
+        "medium": {
+          "minimum_usd": 10000,
+          "maximum_usd": 10000,
+          "fixed": true,
+          "basis": "Flat reward."
+        },
+        "low": {
+          "minimum_usd": 1000,
+          "maximum_usd": 1000,
+          "fixed": true,
+          "basis": "Flat reward."
+        }
+      },
+      "coverage_notes": [
+        "Nine smart-contract assets are listed in the program information.",
+        "The repository is public but the observed repository update is old relative to the current bounty terms.",
+        "Flux documents inherited Compound V2 code and explicitly excludes previously known Compound V2 issues.",
+        "Do not prepare a report until every in-scope deployment is mapped to the exact implementation/source revision."
+      ]
+    },
+    {
+      "program_id": "metric-omm",
+      "name": "Metric OMM",
+      "platform": "Immunefi",
+      "program_url": "https://immunefi.com/bug-bounty/metric/information/",
+      "scope_url": "https://immunefi.com/bug-bounty/metric/scope/",
+      "program_last_updated": "2026-12-11",
+      "scope_public": true,
+      "source_access": "partial",
+      "source_coverage": "partial_public_repositories",
+      "source_repositories": [
+        {
+          "url": "https://github.com/Metricxyz/pool-contracts",
+          "public": true,
+          "last_observed_updated_at": null,
+          "notes": "Public core-pool repository with Foundry tests and published audit tags."
+        },
+        {
+          "url": "https://github.com/Metricxyz/periphery-contracts",
+          "public": true,
+          "last_observed_updated_at": "2026-12-16",
+          "notes": "The README identifies lib/metric-core as a private submodule requiring read access; treat periphery build and coverage as incomplete until dependencies are available."
+        },
+        {
+          "url": "https://github.com/Metricxyz/oracle-contracts",
+          "public": true,
+          "last_observed_updated_at": null,
+          "notes": "Public oracle and price-provider repository."
+        },
+        {
+          "url": "https://github.com/Metricxyz/Known_issues",
+          "public": true,
+          "last_observed_updated_at": "2026-12-16",
+          "notes": "Public audit reports and known-issue register."
+        }
+      ],
+      "private_dependency_detected": true,
+      "buildable_without_credentials": false,
+      "source_deployment_identity": "unverified",
+      "known_issues_registry_public": true,
+      "registration_required_before_research": false,
+      "credentials_required_before_research": false,
+      "local_fork_allowed": true,
+      "poc_required": true,
+      "kyc_required_for_payout": false,
+      "payout_asset": "USDC",
+      "payout_network": "Ethereum",
+      "stablecoin_payout_for_all_tiers": true,
+      "reward_bands": {
+        "critical": {
+          "minimum_usd": 50000,
+          "maximum_usd": 500000,
+          "fixed": false,
+          "basis": "20% of directly affected funds, capped at $500,000, with a $50,000 minimum."
+        },
+        "high": {
+          "minimum_usd": 10000,
+          "maximum_usd": 50000,
+          "fixed": false,
+          "basis": "20% of directly affected funds, bounded by the published tier minimum and maximum."
+        },
+        "medium": {
+          "minimum_usd": 2500,
+          "maximum_usd": 10000,
+          "fixed": false,
+          "basis": "20% of directly affected funds, bounded by the published tier minimum and maximum."
+        },
+        "low": {
+          "minimum_usd": 1000,
+          "maximum_usd": 1000,
+          "fixed": true,
+          "basis": "Flat reward."
+        }
+      },
+      "coverage_notes": [
+        "The scope includes pool, periphery, oracle/price-provider, and authority/helper contract groups.",
+        "The periphery repository documents a private metric-core submodule. OWNEX may analyze independently accessible public components, but must not claim complete periphery coverage or successful full build without that dependency.",
+        "Known issues and multiple audit reports are publicly available and must be checked for root-cause overlap.",
+        "Critical requires at least $10,000 of funds directly at risk under the current program rules.",
+        "Do not prepare a report until each affected deployed asset is matched to an exact source revision."
+      ]
+    },
+    {
+      "program_id": "sushiswap",
+      "name": "SushiSwap",
+      "platform": "Immunefi",
+      "program_url": "https://immunefi.com/bug-bounty/sushiswap/information/",
+      "scope_url": "https://immunefi.com/bug-bounty/sushiswap/scope/",
+      "program_last_updated": "2026-12-06",
+      "scope_public": true,
+      "source_access": "unknown",
+      "source_coverage": "not_verified",
+      "source_repositories": [],
+      "private_dependency_detected": null,
+      "buildable_without_credentials": null,
+      "source_deployment_identity": "unverified",
+      "known_issues_registry_public": null,
+      "registration_required_before_research": false,
+      "credentials_required_before_research": false,
+      "local_fork_allowed": true,
+      "poc_required": true,
+      "kyc_required_for_payout": false,
+      "payout_asset": "USDC",
+      "payout_network": "Ethereum",
+      "stablecoin_payout_for_all_tiers": false,
+      "payout_notes": "The program states that rewards up to USD 100,000 are paid in USDC; amounts above that threshold may be paid in SUSHI.",
+      "reward_bands": {
+        "critical": {
+          "minimum_usd": 20000,
+          "maximum_usd": 200000,
+          "fixed": false,
+          "basis": "10% of directly affected funds, capped at $200,000, with a $20,000 minimum."
+        },
+        "high": {
+          "minimum_usd": 5000,
+          "maximum_usd": 20000,
+          "fixed": false,
+          "basis": "Reward range."
+        },
+        "medium": {
+          "minimum_usd": 1000,
+          "maximum_usd": 5000,
+          "fixed": false,
+          "basis": "Reward range."
+        },
+        "low": {
+          "minimum_usd": 1000,
+          "maximum_usd": 1000,
+          "fixed": true,
+          "basis": "Flat reward."
+        }
+      },
+      "coverage_notes": [
+        "Broad multi-chain scope requires explicit per-chain deployment/source mapping.",
+        "Source repository coverage has not yet been verified by this catalog; do not rank as autonomously researchable until a public, buildable source map is recorded."
+      ]
+    },
+    {
+      "program_id": "ichi",
+      "name": "ICHI",
+      "platform": "Immunefi",
+      "program_url": "https://immunefi.com/bug-bounty/ichi/information/",
+      "scope_url": "https://immunefi.com/bug-bounty/ichi/scope/",
+      "program_last_updated": "2026-12-04",
+      "scope_public": true,
+      "source_access": "unknown",
+      "source_coverage": "not_verified",
+      "source_repositories": [],
+      "private_dependency_detected": null,
+      "buildable_without_credentials": null,
+      "source_deployment_identity": "unverified",
+      "known_issues_registry_public": null,
+      "registration_required_before_research": false,
+      "credentials_required_before_research": false,
+      "local_fork_allowed": true,
+      "poc_required": true,
+      "kyc_required_for_payout": false,
+      "payout_asset": "xICHI",
+      "payout_network": "Ethereum",
+      "stablecoin_payout_for_all_tiers": false,
+      "payout_notes": "Rewards are denominated in USD. Payouts up to USD 10,000 are in USDC; higher rewards are paid in xICHI. Critical payouts are distributed over six months.",
+      "reward_bands": {
+        "critical": {
+          "minimum_usd": 50000,
+          "maximum_usd": 50000,
+          "fixed": true,
+          "basis": "Flat USD-denominated reward, paid in xICHI under the published payout rules."
+        },
+        "high": {
+          "minimum_usd": 20000,
+          "maximum_usd": 20000,
+          "fixed": true,
+          "basis": "Flat USD-denominated reward, paid in xICHI under the published payout rules."
+        },
+        "medium": {
+          "minimum_usd": 5000,
+          "maximum_usd": 5000,
+          "fixed": true,
+          "basis": "Flat USD-denominated reward."
+        },
+        "low": {
+          "minimum_usd": 1000,
+          "maximum_usd": 1000,
+          "fixed": true,
+          "basis": "Flat USD-denominated reward."
+        }
+      },
+      "coverage_notes": [
+        "The reward schedule is fixed by severity, but higher rewards use xICHI rather than USDC.",
+        "Critical payout timing is spread over six months.",
+        "Public source and deployment mapping have not yet been verified by this catalog."
+      ]
+    }
+  ]
+}
