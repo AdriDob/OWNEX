@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 from api.adapters.direct_work_bugbounty import (
     BugBountyDweAdapter,
@@ -50,7 +51,9 @@ def test_immunefi_reward_table_uses_floor_not_program_ceiling_as_payment() -> No
     assert opportunity.metadata["kyc_required"] is False
     assert opportunity.metadata["argentina_eligibility"] == "not_verified"
     assert opportunity.metadata["scope_status"] == "not_reviewed"
-    assert opportunity.international_payment is None
+    # The token rail is internationally usable in general; country eligibility
+    # remains separately unverified and must not be inferred from the rail.
+    assert opportunity.international_payment is True
     assert opportunity.eligibility_status == EligibilityStatus.UNKNOWN
 
 
@@ -103,3 +106,17 @@ def test_radar_reports_unknown_kyc_and_does_not_infer_no_kyc() -> None:
 def test_radar_uses_provider_kyc_boolean_when_available() -> None:
     assert _kyc_label(SimpleNamespace(metadata={"kyc_required": False}, description="")) == "not_required"
     assert _kyc_label(SimpleNamespace(metadata={"kyc_required": True}, description="")) == "required"
+
+
+
+def test_immunefi_fetch_excludes_expired_and_paused_programs() -> None:
+    adapter = BugBountyDweAdapter()
+    payload = [
+        {"project": "Expired", "slug": "expired", "endDate": "2020-01-01T00:00:00Z", "rewards": [{"severity": "high", "assetType": "smart_contract", "fixedReward": 1000}]},
+        {"project": "Open", "slug": "open", "endDate": None, "rewards": [{"severity": "high", "assetType": "smart_contract", "fixedReward": 1000}]},
+        {"project": "Paused", "slug": "paused", "isPaused": True, "rewards": [{"severity": "high", "assetType": "smart_contract", "fixedReward": 1000}]},
+    ]
+    with patch.object(adapter, "_load_json", new=AsyncMock(return_value=payload)):
+        opportunities = asyncio.run(adapter._fetch_immunefi())
+
+    assert [op.id for op in opportunities] == ["immunefi_open"]
