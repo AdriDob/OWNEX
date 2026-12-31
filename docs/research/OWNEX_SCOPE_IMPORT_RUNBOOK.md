@@ -6,7 +6,7 @@ OWNEX puede recuperar, con credenciales de investigador y operaciones de lectura
 
 - **HackerOne:** listado de programas, detalle, structured_scopes y scope_exclusions.
 - **Bugcrowd:** programas, engagements y la última versión publicada de sus engagement briefs; el scope se toma del bloque scope.target_groups del brief publicado.
-- **Intigriti:** no habilitado en esta fase. La API oficial documentada que se pudo verificar es la API de administración de compañías y requiere el rol Company Admin. No se presupone que una cuenta de investigador tenga acceso a esa API ni se usa un endpoint researcher no documentado. El endpoint de OWNEX devuelve HTTP 501 para esta plataforma.
+- **Intigriti:** API Researcher v1 beta habilitada. Usa un Personal Access Token de investigador con Bearer auth, obtiene programas accesibles, detalle, la versión actual de domains y las reglas de engagement. No reutiliza la Company API.
 
 La importación **no** envía peticiones a los activos de los programas, no registra reglas en ScopeEnforcer, no activa Assets y no presenta reportes.
 
@@ -21,7 +21,7 @@ Configurar en el archivo de entorno local protegido que utiliza OWNEX (no pegar 
 
 HackerOne utiliza HTTP Basic con username y token de API. Bugcrowd utiliza el formato de autorización Token USERNAME:TOKEN.
 
-Las credenciales anteriores HACKERONE_API_KEY y BUGCROWD_API_KEY no se aceptan como sustituto de estas credenciales de investigador para la importación de scope. La integración legacy de Intigriti conserva su configuración INTIGRITI_API_KEY, pero esta no habilita la nueva importación.
+Las credenciales anteriores HACKERONE_API_KEY y BUGCROWD_API_KEY no se aceptan como sustituto de estas credenciales de investigador para la importación de scope. Intigriti conserva INTIGRITI_API_KEY para integraciones legacy; el Researcher API requiere INTIGRITI_RESEARCHER_TOKEN separado.
 
 ## Ejecutar una sincronización
 
@@ -56,7 +56,7 @@ Los límites y el ritmo de llamadas se aplican dentro de los adaptadores. Los er
 | Asset.eligible_for_submission | true / false / null | Elegibilidad de envío reportada por el proveedor, separada del scope. |
 | Asset.authorization_state | pending_review, import_incomplete, superseded_by_new_snapshot, legacy_unverified, discovery_only | Estado de revisión/actualidad del activo. |
 
-Todos los Assets creados por esta importación permanecen:
+En Intigriti, la colección versionada `domains` del programa se importa como la lista publicada de dominios en scope; la API Researcher v1 no expone un flag `is_in_scope` ni una lista estructurada de exclusiones de activos por dominio. Las reglas de engagement se conservan como política; por eso un programa sin versión de domains o sin reglas de engagement queda incompleto.\n\nTodos los Assets creados por esta importación permanecen:
 
 - is_in_scope = false
 - is_active = false
@@ -84,6 +84,6 @@ Un import idéntico no duplica el snapshot. Las respuestas incompletas también 
 - Conversión de un scope revisado a una política versionada de ScopeEnforcer.
 - Comprobación fail-closed antes de cada request, incluyendo redirects.
 - Autorización renovable y caducidad del scope.
-- Importación de Intigriti mediante un contrato oficial aplicable a una cuenta de investigador.
+- Historial de versiones anteriores de domains/Rules of Engagement y feed de actividades para detectar cambios entre snapshots.
 
 No habilitar escaneos ni quitar la contención P0 por tener un snapshot imported_unverified. El bloque 2 debe implementar el ciclo de revisión y una política persistente antes de conectar estos datos a los motores activos.
