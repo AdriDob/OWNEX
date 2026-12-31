@@ -83,3 +83,25 @@ def test_intigriti_scope_sync_returns_not_implemented_without_researcher_api_con
 
     assert exc.value.status_code == 501
     assert "Company Admin credentials" in exc.value.detail
+
+
+
+def test_hackerone_scope_sync_requires_researcher_credentials(monkeypatch) -> None:
+    import asyncio
+
+    import pytest
+    from fastapi import HTTPException
+
+    from core.scope_import.service import get_platform_credentials
+    from api.routers.scope_import import sync_program_scopes
+
+    monkeypatch.setattr(
+        "core.scope_import.service.get_platform_credentials",
+        lambda platform: {},
+    )
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(sync_program_scopes("hackerone", limit=10))
+
+    assert exc.value.status_code == 400
+    assert "HACKERONE_API_USERNAME" in exc.value.detail
+    assert "HACKERONE_API_TOKEN" in exc.value.detail
