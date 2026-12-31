@@ -133,7 +133,7 @@ async function fetchAll() {
       getEVRankedTargets(100),
       getPlatformsStatus(),
       api.get('/connection-manager/portfolio/detail'),
-      api.get('/api/capital/budget'),
+      api.get<any>('/api/capital/budget'),
     ])
     capitalData.value = capital.status === 'fulfilled' ? capital.value : null
     revenueData.value = revenue.status === 'fulfilled' ? revenue.value : null
@@ -494,7 +494,7 @@ async function saveCapitalBudget() {
   }
   budgetSaving.value = true
   try {
-    const saved = await api.put('/api/capital/budget', capitalBudget.value)
+    const saved = await api.put<{ configured?: boolean }>('/api/capital/budget', capitalBudget.value)
     capitalBudgetConfigured.value = Boolean(saved?.configured)
     toast.success('Presupuesto guardado', 'Los análisis usarán estos importes declarados por vos.')
     await fetchCapitalEngines()
