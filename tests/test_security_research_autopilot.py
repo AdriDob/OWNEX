@@ -268,6 +268,31 @@ def test_research_job_persists_snapshot_analysis_and_handoff_without_promoting_h
 
     monkeypatch.setattr(autopilot, "_clone_scoped_repository", fake_clone)
     monkeypatch.setattr(autopilot, "_run_slither", lambda _root, _files: ([_slither_result()], []))
+    monkeypatch.setattr(
+        autopilot,
+        "_run_ai_triage",
+        lambda _root, _program, _asset, findings: {
+            "status": "completed",
+            "provider": "opencode",
+            "model": "deepseek-v4-flash-free",
+            "cost_usd": 0.0,
+            "triage": [
+                {
+                    "finding_id": findings[0]["id"],
+                    "assessment": "likely_true",
+                    "root_cause": "Potential external call before state update.",
+                    "attacker_preconditions": ["Attacker can invoke withdraw."],
+                    "false_positive_checks": ["Check all reentrancy guards."],
+                    "potential_impact": "Potential unauthorized repeated withdrawal.",
+                    "local_poc_plan": ["Use a local malicious receiver contract."],
+                    "required_local_fixtures": ["Vault", "MaliciousReceiver"],
+                    "missing_context": [],
+                    "known_issue_search_terms": ["reentrancy"],
+                    "verification_status": "model_assessment_unverified",
+                }
+            ],
+        },
+    )
 
     program = {
         "slug": "sample-protocol",
@@ -295,6 +320,9 @@ def test_research_job_persists_snapshot_analysis_and_handoff_without_promoting_h
     assert persisted_state["commit"] == "b" * 40
     assert findings[0]["classification"] == "hypothesis"
     assert findings[0]["poc_verified"] is False
+    ai_triage = json.loads((job_dir / "artifacts" / "ai_triage.json").read_text(encoding="utf-8"))
+    assert ai_triage["status"] == "completed"
+    assert ai_triage["triage"][0]["verification_status"] == "model_assessment_unverified"
     assert (job_dir / "FINDINGS.md").is_file()
     assert (job_dir / "SUBMISSION_NOTES.md").is_file()
     source_manifest = json.loads((job_dir / "artifacts" / "source_manifest.json").read_text(encoding="utf-8"))
@@ -303,6 +331,8 @@ def test_research_job_persists_snapshot_analysis_and_handoff_without_promoting_h
     checksums = (job_dir / "artifacts" / "SHA256SUMS").read_text(encoding="utf-8")
     assert "FINDINGS.md" in checksums
     assert "source_manifest.json" in checksums
+    assert "ai_triage.json" in checksums
     report = (job_dir / "FINDINGS.md").read_text(encoding="utf-8")
     assert "NOT_READY_FOR_MANUAL_SUBMISSION" in report
+    assert "AI source triage (unverified)" in report
     assert "hypotheses, not confirmed vulnerabilities" in report
