@@ -44,6 +44,9 @@ def test_program_output_exposes_scope_state_separately_from_platform_status() ->
     assert result.provider_exclusions_text.startswith("HackerOne report/category exclusions")
 
 def test_scope_document_output_exposes_source_and_completeness() -> None:
+    from types import SimpleNamespace
+
+    from api.routers.economic import _scope_to_out
     doc = SimpleNamespace(
         id=22,
         program_id=1,
