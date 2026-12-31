@@ -268,20 +268,20 @@ def test_incomplete_provider_snapshot_is_retained_but_not_usable(tmp_path, monke
         engine.dispose()
 
 
-def test_intigriti_import_refuses_undocumented_researcher_credentials_before_db() -> None:
+def test_intigriti_import_requires_researcher_token_before_opening_database() -> None:
     def forbidden_session_factory():
-        raise AssertionError("database must not be opened for unsupported Intigriti researcher API")
+        raise AssertionError("database must not be opened without the researcher PAT")
 
     try:
         asyncio.run(sync_scope_provider(
             "intigriti",
-            credentials={"api_token": "not-an-official-researcher-credential"},
+            credentials={"api_key": "legacy-company-key"},
             session_factory=forbidden_session_factory,
         ))
     except Exception as exc:
-        assert "Company Admin credentials" in str(exc)
+        assert "INTIGRITI_RESEARCHER_TOKEN" in str(exc)
     else:
-        raise AssertionError("expected unsupported Intigriti scope-import error")
+        raise AssertionError("expected missing researcher PAT")
 
 
 def test_missing_credentials_fail_before_opening_database() -> None:
