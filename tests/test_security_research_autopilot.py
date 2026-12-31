@@ -360,6 +360,23 @@ class TestPocSelfRepair:
         assert result["poc_test_draft"] == ""
 
 
+class TestFoundryDockerInvocation:
+    def test_foundry_command_uses_shell_entrypoint_without_interpolation(self) -> None:
+        from scripts.security_research_autopilot import _foundry_test_command
+
+        relative_path = "tests/ownex_generated/test ; $(touch /tmp/pwned).t.sol"
+        command = _foundry_test_command(relative_path)
+
+        assert command[0] == 'exec "$@"'
+        assert command[1] == "ownex-poc"
+        assert command[2] == "env"
+        assert command[5] == "forge"
+        assert command[6] == "test"
+        assert command[-2] == relative_path
+        assert "--offline" in command
+        assert command[-1] == "-vvv"
+
+
 class TestFoundryPocExecution:
     def test_foundry_runner_records_pass_only_from_isolated_executor(
         self,
