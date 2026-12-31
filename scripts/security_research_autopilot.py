@@ -79,6 +79,14 @@ def _save_json(path: Path, data: Any) -> None:
     _atomic_write_text(path, json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def _slug_from_url(url: str) -> str:
     return url.rstrip("/").rsplit("/", 1)[-1].strip().lower()
 
@@ -612,6 +620,18 @@ def _save_job(
         "analyzed_at": _now(),
     }
     _save_json(artifacts_dir / "repository.json", repo_metadata)
+    source_manifest = {
+        "repository_commit": commit,
+        "files": [
+            {
+                "path": str(path.relative_to(repo_dir).as_posix()),
+                "size_bytes": path.stat().st_size,
+                "sha256": _sha256_file(path),
+            }
+            for path in source_files
+        ],
+    }
+    _save_json(artifacts_dir / "source_manifest.json", source_manifest)
     _atomic_write_text(
         job_dir / "FINDINGS.md",
         _render_findings_markdown(program, {**repo_asset, "commit": commit}, findings, tool_errors),
@@ -620,6 +640,23 @@ def _save_job(
         job_dir / "SUBMISSION_NOTES.md",
         _render_submission_notes(program, {**repo_asset, "commit": commit}, len(findings)),
     )
+    checksum_paths = [
+        artifacts_dir / "program_snapshot.json",
+        artifacts_dir / "reward_schedule.json",
+        artifacts_dir / "scope.json",
+        artifacts_dir / "findings.json",
+        artifacts_dir / "analysis.json",
+        artifacts_dir / "repository.json",
+        artifacts_dir / "source_manifest.json",
+        job_dir / "FINDINGS.md",
+        job_dir / "SUBMISSION_NOTES.md",
+    ]
+    checksum_lines = [
+        f"{_sha256_file(path)}  {path.relative_to(job_dir).as_posix()}"
+        for path in checksum_paths
+        if path.is_file()
+    ]
+    _atomic_write_text(artifacts_dir / "SHA256SUMS", "\n".join(checksum_lines) + "\n")
     state["finding_count"] = len(findings)
     state["status"] = "needs_local_poc" if findings else ("analyzed_no_candidates" if not tool_errors else "analyzer_incomplete")
     state["completed_at"] = _now()
@@ -697,10 +734,10 @@ def tick(
     programs = eligible_programs(catalog, radar)
     stats["catalog_programs"] = len(catalog)
     stats["eligible_programs"] = len(programs)
-    processed_programs = 0
+    processed_repositories = 0
 
     for program in programs:
-        if processed_programs >= max_programs:
+        if processed_repositories >= max_programs:
             break
         repo_assets = program["repositories"]
         for repo_asset in repo_assets:
@@ -736,8 +773,8 @@ def tick(
             if result.get("status") in {"blocked_clone_failed", "blocked_scope_path", "blocked_no_solidity_source"}:
                 stats["blocked"] += 1
             stats["candidates"] += int(result.get("finding_count") or 0)
-            processed_programs += 1
-            if processed_programs >= max_programs:
+            processed_repositories += 1
+            if processed_repositories >= max_programs:
                 break
 
     state["jobs"] = jobs
