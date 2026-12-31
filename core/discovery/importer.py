@@ -164,6 +164,14 @@ def _mark_public_discovery_asset(existing: Asset, source: str) -> None:
 
 
 def _import_assets(
+    session: Any,
+    program_id: Any,
+    domains: list[str],
+    wildcards: list[str],
+    scope_url: str = "",
+    source: str = "",
+    confidence: float = 0.8,
+) -> int:
     # Public catalogs cannot confer authorization. Revoke any legacy Asset
     # without an authenticated provider snapshot, even when it disappeared
     # from the current feed or an old boolean flag was set to True.
@@ -185,14 +193,6 @@ def _import_assets(
         )
     )
 
-    session: Any,
-    program_id: Any,
-    domains: list[str],
-    wildcards: list[str],
-    scope_url: str = "",
-    source: str = "",
-    confidence: float = 0.8,
-) -> int:
     """Extract and persist scope assets for a program.
 
     Returns count of new assets created.
