@@ -1686,8 +1686,10 @@ def _save_job(
     ]
     _atomic_write_text(artifacts_dir / "SHA256SUMS", "\n".join(checksum_lines) + "\n")
     state["finding_count"] = len(findings)
-    if not findings:
-        state["status"] = "analyzed_no_candidates" if not tool_errors else "analyzer_incomplete"
+    if tool_errors:
+        state["status"] = "analyzer_incomplete"
+    elif not findings:
+        state["status"] = "analyzed_no_candidates"
     elif ai_triage.get("status") not in {"completed", "skipped_no_candidates"}:
         state["status"] = "ai_triage_retry"
     elif poc_execution.get("status") == "poc_tests_passed_unverified":
@@ -1809,7 +1811,6 @@ def tick(
             if existing and existing.get("status") in {
                 "needs_local_poc",
                 "analyzed_no_candidates",
-                "analyzer_incomplete",
                 "poc_passed_needs_independent_review",
                 "ready_for_manual_submission",
                 "legacy_agent_job_quarantined",
