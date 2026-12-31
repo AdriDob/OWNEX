@@ -334,6 +334,7 @@ class TestAiSourceReview:
         assert chunks[0]["line_end"] == 6
         assert coverage["source_files_seen"] == 1
         assert coverage["chunks_selected"] == 1
+        assert coverage["files_truncated"] == 0
 
     def test_source_review_parser_requires_known_chunk_and_valid_line_range(self) -> None:
         chunk = {
