@@ -29,10 +29,11 @@ class VerdictHandler:
                 verdict.hot_path_id,
             )
             verdict.status = "inconclusive"
+            prior_reason = str(getattr(verdict, "reason", "") or "")
             verdict.reason = (
-                f"{verdict.reason} | Promotion blocked: verified scope and "
+                f"{prior_reason} | Promotion blocked: verified scope and "
                 "experimental evidence provenance are unavailable."
-            )
+            ).strip(" |")
 
         db_verdict = self._save_verdict(verdict, endpoint_id, comparison_summary)
         self._save_evidence(db_verdict.id, evidence_records)
