@@ -121,6 +121,39 @@ class TestExplicitScopeSelection:
         assert eligible[0]["best_reward_floor_usd"] == 5000
 
 
+class TestAiTriage:
+    def test_model_triage_only_accepts_known_candidate_ids_and_never_confirms(self) -> None:
+        output = json.dumps({
+            "triage": [
+                {
+                    "finding_id": "known-id",
+                    "assessment": "likely_true",
+                    "root_cause": "Unchecked external call before state update.",
+                    "local_poc_plan": ["Build a local malicious receiver and assert the balance delta."],
+                },
+                {
+                    "finding_id": "invented-id",
+                    "assessment": "likely_true",
+                    "root_cause": "Made-up candidate.",
+                },
+            ]
+        })
+
+        parsed = autopilot._parse_ai_triage_output(output, ["known-id"])
+
+        assert parsed["status"] == "completed"
+        assert len(parsed["triage"]) == 1
+        assert parsed["triage"][0]["finding_id"] == "known-id"
+        assert parsed["triage"][0]["verification_status"] == "model_assessment_unverified"
+        assert "confirmed" not in parsed["triage"][0]
+
+    def test_invalid_model_output_is_not_promoted(self) -> None:
+        parsed = autopilot._parse_ai_triage_output("not json", ["known-id"])
+
+        assert parsed["status"] == "invalid_output"
+        assert parsed["triage"] == []
+
+
 class TestSourceBoundary:
     def test_source_discovery_skips_vendor_build_output_and_symlinks(self, tmp_path: Path) -> None:
         (tmp_path / "contracts").mkdir()
