@@ -394,3 +394,73 @@ def test_incomplete_snapshot_is_visible_but_cannot_be_reviewed(tmp_path):
     finally:
         session.close()
         engine.dispose()
+
+
+
+def test_new_human_decision_invalidates_compiled_policy_until_refinalized():
+    factory, engine = _database()
+    values = _review_fixture(factory)
+    try:
+        session = factory()
+        try:
+            user = session.query(User).filter_by(id=values["user_id"]).one()
+            record_asset_review(
+                session,
+                program_id=values["program_id"],
+                scope_document_id=values["document_id"],
+                asset_id=values["first_asset_id"],
+                snapshot_hash=values["snapshot_hash"],
+                decision="include",
+                reason="Provider explicitly marked this domain in scope.",
+                reviewer=user,
+            )
+            record_asset_review(
+                session,
+                program_id=values["program_id"],
+                scope_document_id=values["document_id"],
+                asset_id=values["second_asset_id"],
+                snapshot_hash=values["snapshot_hash"],
+                decision="exclude",
+                reason="This URL is excluded by the human reviewer.",
+                reviewer=user,
+            )
+            first_policy = finalize_scope_policy(
+                session,
+                program_id=values["program_id"],
+                scope_document_id=values["document_id"],
+                snapshot_hash=values["snapshot_hash"],
+                reviewer=user,
+            )
+            assert first_policy.status == "approved_not_enforced"
+
+            record_asset_review(
+                session,
+                program_id=values["program_id"],
+                scope_document_id=values["document_id"],
+                asset_id=values["first_asset_id"],
+                snapshot_hash=values["snapshot_hash"],
+                decision="exclude",
+                reason="Re-review withdrew the previous inclusion decision.",
+                reviewer=user,
+            )
+            session.refresh(first_policy)
+            assert first_policy.status == "invalidated"
+            assert first_policy.invalidated_at is not None
+            program = session.query(Program).filter_by(id=values["program_id"]).one()
+            assert program.scope_state == "review_in_progress"
+
+            replacement_policy = finalize_scope_policy(
+                session,
+                program_id=values["program_id"],
+                scope_document_id=values["document_id"],
+                snapshot_hash=values["snapshot_hash"],
+                reviewer=user,
+            )
+            assert replacement_policy.version == 2
+            assert replacement_policy.status == "approved_not_enforced"
+            session.refresh(first_policy)
+            assert first_policy.status == "invalidated"
+        finally:
+            session.close()
+    finally:
+        engine.dispose()
