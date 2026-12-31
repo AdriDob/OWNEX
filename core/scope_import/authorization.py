@@ -196,7 +196,14 @@ def evaluate_request_preflight(
         separators=(",", ":"),
     )
     request_fingerprint = hashlib.sha256(canonical_request.encode("utf-8")).hexdigest()
+    stored_redirect_parent_id = None
+    if redirect_from_audit_id is not None:
+        parent_record = session.query(ScopeRequestAudit).filter_by(id=redirect_from_audit_id).one_or_none()
+        if parent_record is not None:
+            stored_redirect_parent_id = parent_record.id
     audit = ScopeRequestAudit(
+        requested_program_id=program_id,
+        requested_policy_version_id=policy_version_id,
         program_id=program_id if program is not None else None,
         scope_document_id=policy_record.scope_document_id if policy_record else None,
         policy_version_id=policy_record.id if policy_record else None,
@@ -206,7 +213,7 @@ def evaluate_request_preflight(
         method=normalized_method or "INVALID",
         decision=decision,
         reason=reason or "Current reviewed policy matches the intended target; no network permission is granted.",
-        redirect_from_audit_id=redirect_from_audit_id,
+        redirect_from_audit_id=stored_redirect_parent_id,
         request_fingerprint=request_fingerprint,
     )
     session.add(audit)
