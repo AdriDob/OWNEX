@@ -324,17 +324,25 @@ class OpenAICompatibleAdapter(AIProviderProtocol):
         pricing: tuple[float, float] = (0.0, 0.0),
         capabilities: set[Capability] | None = None,
         max_context: int = 128000,
+        allow_anonymous: bool = False,
     ):
         self._provider_id = provider_id
         self._name = name
-        self._api_key = api_key or os.getenv(env_key, "") if env_key else ""
-        self._base_url = (base_url or os.getenv(env_base, "")).rstrip("/") if base_url or env_base else ""
-        self._model = model or os.getenv(env_model, "") if env_model else ""
+        self._api_key = api_key or (os.getenv(env_key, "") if env_key else "")
+        self._base_url = (base_url or (os.getenv(env_base, "") if env_base else "")).rstrip("/")
+        self._model = model or (os.getenv(env_model, "") if env_model else "")
         self._pricing = pricing
         self._capabilities = capabilities or {Capability.CHAT}
         self._max_context = max_context
+        self._allow_anonymous = allow_anonymous
         self._available: bool | None = None
         self._start_time = time.monotonic()
+
+    def _auth_headers(self) -> dict[str, str]:
+        headers = {"Content-Type": "application/json"}
+        if self._api_key:
+            headers["Authorization"] = f"Bearer {self._api_key}"
+        return headers
 
     @property
     def provider_id(self) -> str:
@@ -360,7 +368,7 @@ class OpenAICompatibleAdapter(AIProviderProtocol):
 
     async def check_health(self) -> ProviderHealth:
         start = time.monotonic()
-        if not self._api_key or not self._base_url:
+        if not self._base_url or (not self._api_key and not self._allow_anonymous):
             return ProviderHealth(
                 provider_id=self.provider_id,
                 status=HealthStatus.AUTH_FAILED,
@@ -372,7 +380,7 @@ class OpenAICompatibleAdapter(AIProviderProtocol):
             async with httpx.AsyncClient(timeout=10) as client:
                 resp = await client.get(
                     f"{self._base_url}/models",
-                    headers={"Authorization": f"Bearer {self._api_key}"},
+                    headers=self._auth_headers(),
                 )
             latency = (time.monotonic() - start) * 1000
             return ProviderHealth(
@@ -392,7 +400,7 @@ class OpenAICompatibleAdapter(AIProviderProtocol):
 
     async def chat(self, request: AIRequest) -> AIResponse:
         start = time.monotonic()
-        if not self._api_key or not self._base_url:
+        if not self._base_url or (not self._api_key and not self._allow_anonymous):
             return AIResponse(
                 content="",
                 provider_id=self.provider_id,
@@ -417,10 +425,7 @@ class OpenAICompatibleAdapter(AIProviderProtocol):
             if request.response_format:
                 payload["response_format"] = request.response_format
 
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self._api_key}",
-            }
+            headers = self._auth_headers()
 
             async with httpx.AsyncClient(timeout=120) as client:
                 resp = await client.post(
@@ -477,7 +482,7 @@ class OpenAICompatibleAdapter(AIProviderProtocol):
             )
 
     async def chat_stream(self, request: AIRequest) -> AsyncGenerator[str, None]:
-        if not self._api_key or not self._base_url:
+        if not self._base_url or (not self._api_key and not self._allow_anonymous):
             return
 
         payload = {
@@ -491,10 +496,7 @@ class OpenAICompatibleAdapter(AIProviderProtocol):
             payload["tools"] = request.tools
             payload["tool_choice"] = request.tool_choice or "auto"
 
-        headers = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {self._api_key}",
-        }
+        headers = self._auth_headers()
 
         try:
             async with (
@@ -519,10 +521,12 @@ class OpenAICompatibleAdapter(AIProviderProtocol):
 
     async def embed(self, texts: list[str], model: str | None = None) -> list[list[float]]:
         # Most OpenAI-compatible providers support embeddings at /embeddings
+        if not self._base_url or (not self._api_key and not self._allow_anonymous):
+            return [[] for _ in texts]
         try:
             embed_model = model or "text-embedding-3-small"
             payload = {"model": embed_model, "input": texts}
-            headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self._api_key}"}
+            headers = self._auth_headers()
 
             async with httpx.AsyncClient(timeout=60) as client:
                 resp = await client.post(f"{self._base_url}/embeddings", json=payload, headers=headers)
@@ -688,16 +692,22 @@ def create_fcc_adapter(api_key: str | None = None, model: str = "claude-sonnet-4
     )
 
 
-def create_opencode_adapter(model: str = "deepseek-v4-flash-free") -> OpenAICompatibleAdapter:
+def create_opencode_adapter(model: str | None = None) -> OpenAICompatibleAdapter:
+    """Create the free OpenCode adapter using the user's configured endpoint/model.
+
+    An anonymous request is allowed only when OPENCODE_API_KEY is absent. When
+    OmniRoute or another compatible gateway is configured, its API key is sent.
+    """
     return OpenAICompatibleAdapter(
         provider_id="opencode",
         name="OpenCode Free",
-        api_key="",  # No key needed for free models
-        base_url="https://api.opencode.ai/v1",
-        model=model,
+        api_key=os.getenv("OPENCODE_API_KEY", ""),
+        base_url=os.getenv("OPENCODE_BASE_URL", "https://api.opencode.ai/v1"),
+        model=model or os.getenv("OPENCODE_MODEL", "deepseek-v4-flash-free"),
         pricing=(0.0, 0.0),
         capabilities={Capability.CHAT, Capability.CODE, Capability.REASONING},
         max_context=128000,
+        allow_anonymous=True,
     )
 
 
