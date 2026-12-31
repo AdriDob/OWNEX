@@ -330,9 +330,16 @@ class WorkBank:
             else:
                 item.status = "needs_access"
 
-            if item.id not in self._items:
+            existing_item = self._items.get(item.id)
+            if existing_item is None:
                 self._items[item.id] = item
                 new_count += 1
+            elif is_program_catalog:
+                # Reconcile stale program-catalog rows from older adapter versions.
+                # Preserve the original creation timestamp but revoke any stale
+                # delivery-ready state and replace the misleading ceiling amount.
+                item.created_at = existing_item.created_at
+                self._items[item.id] = item
 
         self._save()
 
