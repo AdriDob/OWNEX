@@ -144,6 +144,7 @@ from api.routers import (
     roi,
     sandbox,
     scans,
+    scope_import,
     screenshots,
     security_cycle,
     self_improvement,
@@ -586,6 +587,7 @@ app.include_router(webhooks.router)
 app.include_router(orion.router)
 app.include_router(orion_cli.router)
 app.include_router(economic.router)
+app.include_router(scope_import.router)
 app.include_router(agents_router.router)
 app.include_router(zap.router)
 app.include_router(connections.router)
