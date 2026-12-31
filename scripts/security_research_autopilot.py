@@ -1119,7 +1119,6 @@ def _build_source_review_batches(
             continue
 
         relative_path = resolved.relative_to(repo_root).as_posix()
-        risk_score = len(SOURCE_REVIEW_RISK_PATTERN.findall(source))
         declaration_pattern = re.compile(
             r"\b(?:contract|interface|library|function|modifier|constructor|receive|fallback|"
             r"struct|enum|impl|trait|pub\s+fn|fn|uncheckedaccount|accountinfo)\b|#\[(?:derive|account)",
@@ -1164,7 +1163,7 @@ def _build_source_review_batches(
             end_line = end
             excerpt_hash = hashlib.sha256(excerpt.encode("utf-8")).hexdigest()
             chunk_id = hashlib.sha256(
-                f"{relative_path}:{start_line}:{end_line}:{excerpt_hash}".encode("utf-8")
+                f"{relative_path}:{start_line}:{end_line}:{excerpt_hash}".encode()
             ).hexdigest()[:16]
             chunk_risk = len(SOURCE_REVIEW_RISK_PATTERN.findall(excerpt))
             candidates.append({
