@@ -429,3 +429,72 @@ def test_import_revokes_legacy_assets_without_provider_snapshot_provenance(tmp_p
             session.close()
     finally:
         engine.dispose()
+
+
+
+def test_intigriti_researcher_scope_persists_as_pending_review(tmp_path, monkeypatch) -> None:
+    from datetime import UTC, datetime
+    from core.scope_import.providers import ProgramScopeData, ScopeAssetData
+
+    factory, engine = _session_factory(tmp_path)
+    data = ProgramScopeData(
+        platform="intigriti",
+        platform_program_id="f2f7c29e-1d01-4f09-9e1d-3458c3a2a111",
+        name="Acme",
+        handle="acme",
+        program_url="https://app.intigriti.com/programs/acme",
+        description="",
+        platform_status="Open",
+        private=False,
+        source_version="intigriti-researcher-api-v1.0-beta",
+        source_updated_at=datetime.now(UTC),
+        policy_text="Only use researcher accounts.",
+        assets=[
+            ScopeAssetData(
+                source_id="domain-1",
+                asset_type="domain",
+                value="api.acme.example",
+                provider_in_scope=True,
+                instruction="Intigriti bounty tier: High",
+            )
+        ],
+        raw_program={"id": "f2f7c29e-1d01-4f09-9e1d-3458c3a2a111"},
+        raw_scope={"domains_version": {"id": "domains-v1"}, "rules_version": {"id": "rules-v1"}},
+        complete=True,
+    )
+
+    class FakeProvider:
+        async def fetch_programs(self, limit: int):
+            return [data]
+
+    monkeypatch.setattr(
+        "core.scope_import.service.make_scope_provider",
+        lambda platform, credentials, client=None: FakeProvider(),
+    )
+    try:
+        result = asyncio.run(sync_scope_provider(
+            "intigriti",
+            credentials={"researcher_token": "researcher-pat"},
+            session_factory=factory,
+        ))
+        assert result["imported"] == 1
+        assert result["authorization_enabled"] is False
+
+        session = factory()
+        try:
+            program = session.query(Program).filter_by(platform_program_id=data.platform_program_id).one()
+            asset = session.query(Asset).filter_by(program_id=program.id).one()
+            snapshot = session.query(ScopeDocument).filter_by(program_id=program.id).one()
+            assert program.scope_state == "imported_unverified"
+            assert program.scope_source == "intigriti_authenticated_api"
+            assert snapshot.source_version == "intigriti-researcher-api-v1.0-beta"
+            assert asset.value == "api.acme.example"
+            assert asset.provider_in_scope is True
+            assert asset.eligible_for_bounty is None
+            assert asset.is_in_scope is False
+            assert asset.is_active is False
+            assert asset.authorization_state == "pending_review"
+        finally:
+            session.close()
+    finally:
+        engine.dispose()
