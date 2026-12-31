@@ -165,6 +165,18 @@ def test_repeated_identical_import_is_idempotent_and_changed_scope_is_snapshotte
         assert first["imported"] == 1
         assert second["unchanged"] == 1
 
+        session = factory()
+        try:
+            previous_asset = session.query(Asset).filter_by(value="https://api.example.test").one()
+            # Simulate a previously reviewed row; a newer provider snapshot
+            # must invalidate it until reviewed again.
+            previous_asset.is_active = True
+            previous_asset.is_in_scope = True
+            previous_asset.authorization_state = "authorized"
+            session.commit()
+        finally:
+            session.close()
+
         client.asset_value = "https://new-api.example.test"
         third = asyncio.run(sync_scope_provider(
             "hackerone",
@@ -185,6 +197,14 @@ def test_repeated_identical_import_is_idempotent_and_changed_scope_is_snapshotte
             assert diff["has_asset_changes"] is True
             assert any(item["value"] == "https://new-api.example.test" for item in diff["added"])
             assert any(item["value"] == "https://api.example.test" for item in diff["removed"])
+            previous_asset = session.query(Asset).filter_by(value="https://api.example.test").one()
+            new_asset = session.query(Asset).filter_by(value="https://new-api.example.test").one()
+            assert previous_asset.is_active is False
+            assert previous_asset.is_in_scope is False
+            assert previous_asset.authorization_state == "superseded_by_new_snapshot"
+            assert new_asset.is_active is False
+            assert new_asset.is_in_scope is False
+            assert new_asset.authorization_state == "pending_review"
         finally:
             session.close()
     finally:
