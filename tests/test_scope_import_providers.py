@@ -10,6 +10,7 @@ import pytest
 from core.scope_import.providers import (
     BugcrowdScopeProvider,
     HackerOneScopeProvider,
+    IntigritiResearcherScopeProvider,
     ScopeProviderError,
 )
 
@@ -297,11 +298,11 @@ def test_bugcrowd_missing_target_scope_flag_is_imported_incomplete() -> None:
     assert program.completeness_notes
 
 
-def test_intigriti_scope_import_is_disabled_until_researcher_contract_is_verified() -> None:
+def test_intigriti_scope_import_uses_researcher_personal_access_token() -> None:
     from core.scope_import.providers import make_scope_provider
 
-    with pytest.raises(ScopeProviderError, match="Company Admin credentials"):
-        make_scope_provider("intigriti", {"api_token": "not-a-company-token"})
+    provider = make_scope_provider("intigriti", {"researcher_token": "researcher-pat"})
+    assert isinstance(provider, IntigritiResearcherScopeProvider)
 
 
 def test_provider_http_errors_do_not_return_empty_success() -> None:
@@ -518,3 +519,116 @@ def test_bugcrowd_missing_redacted_flag_is_incomplete() -> None:
     )[0]
     assert program.complete is False
     assert any("redacted flag" in note for note in program.completeness_notes)
+
+
+
+def test_intigriti_researcher_api_parses_versioned_domains_and_rules() -> None:
+    def handler(call):
+        if call["path"] == "/external/researcher/v1/programs":
+            assert call["headers"]["Authorization"] == "Bearer researcher-token"
+            assert call["params"] == {"limit": 10, "offset": 0}
+            return FakeResponse({
+                "maxCount": 1,
+                "records": [{
+                    "id": "f2f7c29e-1d01-4f09-9e1d-3458c3a2a111",
+                    "handle": "acme",
+                    "name": "Acme",
+                    "following": True,
+                    "confidentialityLevel": {"id": 1, "value": "Public"},
+                    "status": {"id": 1, "value": "Open"},
+                    "type": {"id": 1, "value": "Bug Bounty"},
+                    "webLinks": {"detail": "https://app.intigriti.com/programs/acme"},
+                    "industry": "Technology",
+                }],
+            })
+        if call["path"].endswith("/v1/programs/f2f7c29e-1d01-4f09-9e1d-3458c3a2a111"):
+            return FakeResponse({
+                "id": "f2f7c29e-1d01-4f09-9e1d-3458c3a2a111",
+                "handle": "acme",
+                "name": "Acme",
+                "following": True,
+                "confidentialityLevel": {"id": 1, "value": "Public"},
+                "status": {"id": 1, "value": "Open"},
+                "type": {"id": 1, "value": "Bug Bounty"},
+                "webLinks": {"detail": "https://app.intigriti.com/programs/acme"},
+                "industry": "Technology",
+                "domains": {
+                    "id": "domains-version-1",
+                    "createdAt": 1798761600000,
+                    "content": [{
+                        "id": "domain-1",
+                        "type": {"id": 1, "value": "Domain"},
+                        "endpoint": "api.acme.example",
+                        "tier": {"id": 2, "value": "High"},
+                        "description": "Production API",
+                        "requiredSkills": [{"id": "skill-1", "name": "API Testing"}],
+                    }],
+                },
+                "rulesOfEngagement": {
+                    "id": "rules-version-1",
+                    "createdAt": 1798761600000,
+                    "content": {
+                        "description": "Only use researcher accounts.",
+                        "testingRequirements": {
+                            "intigritiMe": False,
+                            "automatedTooling": 1,
+                            "userAgent": "Researcher UA",
+                            "requestHeader": "X-Researcher: true",
+                        },
+                        "safeHarbour": True,
+                    },
+                    "attachments": [],
+                },
+            })
+        raise AssertionError(f"Unexpected GET path: {call['path']}")
+
+    client = FakeClient(handler)
+    provider = IntigritiResearcherScopeProvider("researcher-token", client)
+    programs = asyncio.run(provider.fetch_programs(limit=10))
+
+    assert len(programs) == 1
+    program = programs[0]
+    assert program.platform_program_id == "f2f7c29e-1d01-4f09-9e1d-3458c3a2a111"
+    assert program.platform_status == "Open"
+    assert program.program_url == "https://app.intigriti.com/programs/acme"
+    assert program.complete is True
+    assert "Only use researcher accounts." in program.policy_text
+    assert "Safe harbour: yes" in program.policy_text
+    assert len(program.assets) == 1
+    assert program.assets[0].value == "api.acme.example"
+    assert program.assets[0].asset_type == "domain"
+    assert program.assets[0].provider_in_scope is True
+    assert program.assets[0].eligible_for_bounty is None
+    assert "High" in program.assets[0].instruction
+    assert all(call["method"] == "GET" for call in client.calls)
+    assert all(call["headers"]["Authorization"] == "Bearer researcher-token" for call in client.calls)
+
+
+def test_intigriti_incomplete_when_rules_or_domain_version_is_missing() -> None:
+    def handler(call):
+        if call["path"] == "/external/researcher/v1/programs":
+            return FakeResponse({
+                "maxCount": 1,
+                "records": [{
+                    "id": "f2f7c29e-1d01-4f09-9e1d-3458c3a2a112",
+                    "handle": "partial",
+                    "name": "Partial",
+                    "webLinks": {"detail": "https://app.intigriti.com/programs/partial"},
+                    "status": {"id": 1, "value": "Open"},
+                }],
+            })
+        return FakeResponse({
+            "id": "f2f7c29e-1d01-4f09-9e1d-3458c3a2a112",
+            "handle": "partial",
+            "name": "Partial",
+            "domains": {"id": "domains-v2", "createdAt": 1798761600000, "content": []},
+            "rulesOfEngagement": None,
+        })
+
+    program = asyncio.run(
+        IntigritiResearcherScopeProvider("token", FakeClient(handler)).fetch_programs(1)
+    )[0]
+    assert program.complete is False
+    assert program.assets == []
+    assert any("domains" in note.lower() for note in program.completeness_notes)
+    assert any("rules-of-engagement" in note.lower() for note in program.completeness_notes)
