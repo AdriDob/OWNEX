@@ -444,6 +444,45 @@ class TestFoundryPocExecution:
         generated = repo / "tests" / "ownex_generated" / "OwnexCandidate_a1b2c3d4e5f6a7b8.t.sol"
         assert generated.read_text(encoding="utf-8") == "// OWNEX_GENERATED_TEST - isolated local PoC draft\n" + draft + "\n"
 
+    def test_generated_test_directory_symlink_cannot_escape_repository(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        repo = tmp_path / "repository"
+        test_dir = repo / "tests"
+        test_dir.mkdir(parents=True)
+        (repo / "foundry.toml").write_text('[profile.default]\ntest = "tests"\n', encoding="utf-8")
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (test_dir / "ownex_generated").symlink_to(outside, target_is_directory=True)
+
+        artifacts = tmp_path / "artifacts"
+        draft_dir = artifacts / "poc_drafts"
+        draft_dir.mkdir(parents=True)
+        draft = (
+            "pragma solidity ^0.8.20; "
+            "contract Target { function update(uint256 value) public {} } "
+            "contract PoCTest { function testLocal() public { Target target = new Target(); target.update(1); assert(address(target) != address(0)); } }"
+        )
+        draft_path = draft_dir / "a1b2c3d4e5f6a7b8.t.sol"
+        draft_path.write_text(draft, encoding="utf-8")
+        finding = {
+            "finding_id": "a1b2c3d4e5f6a7b8",
+            "poc_draft_path": "poc_drafts/a1b2c3d4e5f6a7b8.t.sol",
+            "poc_draft_sha256": hashlib.sha256(draft_path.read_bytes()).hexdigest(),
+        }
+
+        result = autopilot._run_foundry_poc_tests(
+            repo,
+            {"scope_subpath": ""},
+            artifacts,
+            {"triage": [finding]},
+        )
+
+        assert result["status"] == "no_test_executed"
+        assert finding["poc_execution_status"] == "blocked_generated_directory_symlink"
+        assert list(outside.iterdir()) == []
+
     def test_foundry_ffi_configuration_is_blocked(self, tmp_path: Path) -> None:
         (tmp_path / "foundry.toml").write_text('[profile.default]\nffi = true\n', encoding="utf-8")
 
