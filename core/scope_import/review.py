@@ -54,7 +54,13 @@ def _canonical_json(value: Any) -> str:
     )
 
 
-def _latest_scope_document(session: Session, program_id: int, scope_document_id: int) -> tuple[Program, ScopeDocument]:
+def _latest_scope_document(
+    session: Session,
+    program_id: int,
+    scope_document_id: int,
+    *,
+    require_complete: bool = True,
+) -> tuple[Program, ScopeDocument]:
     program = session.query(Program).filter(Program.id == program_id).first()
     if program is None:
         raise ScopeReviewError("Program not found.", 404)
@@ -82,7 +88,7 @@ def _latest_scope_document(session: Session, program_id: int, scope_document_id:
         raise ScopeReviewError("Program and snapshot hashes do not match; re-import the provider scope.", 409)
     if document.source_type != "authenticated_api":
         raise ScopeReviewError("Only authenticated provider snapshots can be reviewed for authorization.", 409)
-    if not document.is_complete or document.scope_state != "imported_unverified":
+    if require_complete and (not document.is_complete or document.scope_state != "imported_unverified"):
         raise ScopeReviewError("The provider snapshot is incomplete or not in a reviewable state.", 409)
     return program, document
 
@@ -92,7 +98,12 @@ def get_scope_review_state(
     program_id: int,
     scope_document_id: int,
 ) -> dict[str, Any]:
-    program, document = _latest_scope_document(session, program_id, scope_document_id)
+    program, document = _latest_scope_document(
+        session,
+        program_id,
+        scope_document_id,
+        require_complete=False,
+    )
     assets = (
         session.query(Asset)
         .filter(
@@ -148,19 +159,49 @@ def get_scope_review_state(
             }
         )
 
+    latest_policy = (
+        session.query(ScopePolicyVersion)
+        .filter(ScopePolicyVersion.program_id == program.id)
+        .order_by(ScopePolicyVersion.version.desc(), ScopePolicyVersion.id.desc())
+        .first()
+    )
+    platform_data: dict[str, Any] = {}
+    try:
+        parsed_platform_data = json.loads(program.platform_data or "{}")
+        if isinstance(parsed_platform_data, dict):
+            platform_data = parsed_platform_data
+    except (TypeError, json.JSONDecodeError):
+        platform_data = {}
+
+    reviewable = bool(document.is_complete) and document.scope_state == "imported_unverified"
     return {
         "program_id": program.id,
         "program_name": program.name,
         "platform": program.platform,
+        "program_scope_state": program.scope_state,
         "scope_document_id": document.id,
         "snapshot_hash": document.hash,
         "source_version": document.source_version,
         "source_updated_at": document.source_updated_at.isoformat() if document.source_updated_at else None,
         "is_complete": bool(document.is_complete),
+        "completeness_notes": platform_data.get("completeness_notes", []),
+        "reviewable": reviewable,
         "asset_count": len(assets),
         "reviewed_count": reviewed,
         "pending_count": len(assets) - reviewed,
-        "finalizable": bool(assets) and reviewed == len(assets),
+        "finalizable": reviewable and bool(assets) and reviewed == len(assets),
+        "latest_policy": (
+            {
+                "id": latest_policy.id,
+                "version": latest_policy.version,
+                "status": latest_policy.status,
+                "policy_hash": latest_policy.policy_hash,
+                "created_at": latest_policy.created_at.isoformat() if latest_policy.created_at else None,
+                "enforcement_loaded": False,
+            }
+            if latest_policy
+            else None
+        ),
         "authorization_enabled": False,
         "assets": result_assets,
     }
