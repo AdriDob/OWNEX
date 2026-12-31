@@ -463,6 +463,12 @@ def _build_ai_triage_prompt(
     return prompt, allowed_ids
 
 
+def _bounded_strings(value: Any, max_items: int, max_chars: int) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [str(item)[:max_chars] for item in value[:max_items] if item is not None]
+
+
 def _parse_ai_triage_output(content: str, allowed_ids: list[str]) -> dict[str, Any]:
     """Accept only bounded schema entries, marked as unverified model assessments."""
     raw = content.strip()
@@ -486,13 +492,13 @@ def _parse_ai_triage_output(content: str, allowed_ids: list[str]) -> dict[str, A
             "finding_id": item["finding_id"],
             "assessment": item["assessment"],
             "root_cause": str(item.get("root_cause") or "")[:5000],
-            "attacker_preconditions": [str(v)[:500] for v in item.get("attacker_preconditions", [])[:12]],
-            "false_positive_checks": [str(v)[:500] for v in item.get("false_positive_checks", [])[:12]],
+            "attacker_preconditions": _bounded_strings(item.get("attacker_preconditions"), 12, 500),
+            "false_positive_checks": _bounded_strings(item.get("false_positive_checks"), 12, 500),
             "potential_impact": str(item.get("potential_impact") or "")[:2000],
-            "local_poc_plan": [str(v)[:800] for v in item.get("local_poc_plan", [])[:12]],
-            "required_local_fixtures": [str(v)[:500] for v in item.get("required_local_fixtures", [])[:12]],
-            "missing_context": [str(v)[:500] for v in item.get("missing_context", [])[:12]],
-            "known_issue_search_terms": [str(v)[:200] for v in item.get("known_issue_search_terms", [])[:12]],
+            "local_poc_plan": _bounded_strings(item.get("local_poc_plan"), 12, 800),
+            "required_local_fixtures": _bounded_strings(item.get("required_local_fixtures"), 12, 500),
+            "missing_context": _bounded_strings(item.get("missing_context"), 12, 500),
+            "known_issue_search_terms": _bounded_strings(item.get("known_issue_search_terms"), 12, 200),
             "verification_status": "model_assessment_unverified",
         })
     return {"status": "completed", "triage": accepted} if accepted else {
