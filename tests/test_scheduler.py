@@ -272,126 +272,41 @@ class _FakeLearner:
 
 
 class TestScanSchedulerAdaptive:
-    """SELF-3 — adaptive scheduler behavior (KNOWN_DEBT #3).
+    """Regression coverage for the intentionally disabled legacy recon stage."""
 
-    Behavioral coverage for `_stage_recon` on top of the existing unit tests:
-      - per-target cooldown actually skips `_recon_target` (no re-scan < 1h)
-      - targets are scanned in RewardLearner-prioritized order (high first)
-      - a scan stamps the target cooldown so the next cycle skips it
-      - RewardLearner adjustments are passed to TargetPrioritizer
-      - stale cooldown entries are purged at the end of a pipeline cycle
-    """
-
-    def _setup(self, monkeypatch, targets, priorities, adjustments=None):
+    def test_recon_stage_is_noop_without_database_or_target_execution(self, monkeypatch):
+        import asyncio
 
         from api import scheduler as sched_mod
 
         sched = sched_mod.ScanScheduler(interval_minutes=30)
-        sched._running = True
-        prioritizer = _FakePrioritizer(priorities)
 
-        monkeypatch.setattr(sched_mod, "RewardLearner", lambda: _FakeLearner(adjustments))
-        monkeypatch.setattr(sched_mod, "TargetPrioritizer", lambda: prioritizer)
-        monkeypatch.setattr(sched_mod, "db", type("DB", (), {"SessionLocal": lambda self: _FakeSession(targets)})())
-        monkeypatch.setattr(sched_mod, "get_config", lambda: type("Cfg", (), {"scan_mode": "passive"})())
+        def fail_database_access():
+            raise AssertionError("disabled recon stage must not open the database")
 
-        order: list[int] = []
+        async def fail_target_execution(*args, **kwargs):
+            raise AssertionError("disabled recon stage must not execute targets")
 
-        async def recorder(target, mode, session):
-            order.append(target.id)
+        monkeypatch.setattr(sched_mod.db, "SessionLocal", fail_database_access)
+        monkeypatch.setattr(sched, "_recon_target", fail_target_execution)
 
-        sched._recon_target = recorder
-        return sched, prioritizer, order
+        asyncio.run(sched._stage_recon())
 
-    def test_recon_skips_target_in_cooldown(self, monkeypatch):
+        assert "recon" in sched._last_run
+
+    def test_direct_recon_target_is_noop(self):
         import asyncio
-        import time
-
-        targets = [_FakeTarget(1, "hot", "example.com")]
-        sched, _, order = self._setup(monkeypatch, targets, {1: 5.0})
-        sched._target_cooldowns[1] = time.time()  # scanned just now
-
-        loop = asyncio.new_event_loop()
-        try:
-            loop.run_until_complete(sched._stage_recon())
-        finally:
-            loop.close()
-        assert order == [], "target in cooldown must not be re-scanned"
-
-    def test_recon_scans_when_cooldown_expired(self, monkeypatch):
-        import asyncio
-        import time
 
         from api import scheduler as sched_mod
 
-        targets = [_FakeTarget(1, "hot", "example.com")]
-        sched, _, order = self._setup(monkeypatch, targets, {1: 5.0})
-        sched._target_cooldowns[1] = time.time() - sched_mod.TARGET_COOLDOWN - 10
+        sched = sched_mod.ScanScheduler(interval_minutes=30)
+        target = _FakeTarget(1, "example", "example.test")
 
-        loop = asyncio.new_event_loop()
-        try:
-            loop.run_until_complete(sched._stage_recon())
-        finally:
-            loop.close()
-        assert order == [1]
-
-    def test_recon_priority_order_high_first(self, monkeypatch):
-        import asyncio
-
-        targets = [
-            _FakeTarget(1, "low", "low.example.com"),
-            _FakeTarget(2, "high", "high.example.com"),
-        ]
-        sched, _, order = self._setup(monkeypatch, targets, {1: 1.0, 2: 8.0})
-
-        loop = asyncio.new_event_loop()
-        try:
-            loop.run_until_complete(sched._stage_recon())
-        finally:
-            loop.close()
-        assert order == [2, 1], "highest-priority target must be scanned first"
-
-    def test_scan_stamps_cooldown(self, monkeypatch):
-        import asyncio
-        import time
-
-        targets = [_FakeTarget(1, "hot", "example.com")]
-        sched, _, order = self._setup(monkeypatch, targets, {1: 5.0})
-
-        loop = asyncio.new_event_loop()
-        try:
-            loop.run_until_complete(sched._stage_recon())
-        finally:
-            loop.close()
-        assert order == [1]
-        assert time.time() - sched._target_cooldowns[1] < 30
-
-    def test_no_rescan_within_hour(self, monkeypatch):
-        import asyncio
-
-        targets = [_FakeTarget(1, "hot", "example.com")]
-        sched, _, order = self._setup(monkeypatch, targets, {1: 5.0})
-
-        loop = asyncio.new_event_loop()
-        try:
-            loop.run_until_complete(sched._stage_recon())
-            loop.run_until_complete(sched._stage_recon())
-        finally:
-            loop.close()
-        assert order == [1], "second cycle must skip the just-scanned target"
-
-    def test_reward_learner_adjustments_reach_prioritizer(self, monkeypatch):
-        import asyncio
-
-        targets = [_FakeTarget(1, "hot", "example.com")]
-        sched, prioritizer, _ = self._setup(monkeypatch, targets, {1: 5.0}, adjustments={"idor": 1.5})
-
-        loop = asyncio.new_event_loop()
-        try:
-            loop.run_until_complete(sched._stage_recon())
-        finally:
-            loop.close()
-        assert prioritizer.last_adjustments == {"idor": 1.5}
+        # The private method is still a callable Python symbol, but its body
+        # must return before importing or invoking the scan transport.
+        result = asyncio.run(sched._recon_target(target, "passive", _FakeSession([target])))
+        assert result is None
+        assert sched._target_pipelines == {}
 
     def test_cycle_purges_stale_cooldowns(self, monkeypatch):
         import asyncio
@@ -399,15 +314,15 @@ class TestScanSchedulerAdaptive:
 
         from api import scheduler as sched_mod
 
-        targets = [_FakeTarget(1, "a", "a.example.com"), _FakeTarget(2, "b", "b.example.com")]
-        sched, _, _ = self._setup(monkeypatch, targets, {1: 5.0, 2: 4.0})
-
+        sched = sched_mod.ScanScheduler(interval_minutes=30)
+        monkeypatch.setattr(sched_mod.db, "SessionLocal", lambda: _FakeSession([]))
         now = time.time()
         for stage in sched_mod.STAGE_INTERVALS:
             sched._last_run[stage] = now
+        sched._last_run["pipeline"] = now
         sched._cycle_started = now
-        sched._target_cooldowns[1] = now  # fresh → kept
-        sched._target_cooldowns[2] = now - sched_mod.TARGET_COOLDOWN * 2 - 10  # stale → purged
+        sched._target_cooldowns[1] = now
+        sched._target_cooldowns[2] = now - sched_mod.TARGET_COOLDOWN * 2 - 10
 
         async def noop():
             return None
@@ -419,5 +334,6 @@ class TestScanSchedulerAdaptive:
             loop.run_until_complete(sched._run_pipeline())
         finally:
             loop.close()
+
         assert 1 in sched._target_cooldowns
         assert 2 not in sched._target_cooldowns

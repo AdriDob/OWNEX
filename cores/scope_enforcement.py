@@ -459,7 +459,7 @@ class ScopeEnforcer:
                     add_target(target)
 
         return ProgramScopePolicy(
-            program_id=str(program_attrs.get("id") or program_attrs.get("code") or ""),
+            program_id=str(program_data.get("id") or program_attrs.get("id") or program_attrs.get("code") or ""),
             program_name=str(program_attrs.get("name") or program_attrs.get("code") or ""),
             platform="bugcrowd",
             rules=rules,

@@ -20,14 +20,11 @@ import asyncio
 import logging
 import re
 import time
-import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
-from cores.agents.types import EventType  # AÑADIR PipelineState
-from cores.events.event_bus import get_event_bus  # AÑADIR
 from cores.intelligence.reward_learning import RewardLearner
 from cores.targets.models import TargetIntel
 from database import db, models
@@ -521,50 +518,11 @@ class ScanScheduler:
         self._last_run["recon"] = datetime.now(UTC).timestamp()
 
     async def _recon_target(self, target: models.Target, mode: str, session):
-        from cores.orchestrator.scan_service import launch_scan
-
-        domain = target.domain or target.name
-        pipeline_id = str(uuid.uuid4())  # Generar un pipeline_id único por target
-        target._pipeline_id = pipeline_id  # Guardar para usar en hooks posteriores
-
-        logger.info("[RECON] Starting pipeline %s for %s (mode=%s)", pipeline_id[:8], target.name, mode)
-
-        # Asociar pipeline_id con target_id para futuras etapas
-        self._target_pipelines[target.id] = pipeline_id
-
-        # Emitir evento de inicio de pipeline para este target
-        try:
-            bus = get_event_bus()
-            bus.publish(
-                EventType.PIPELINE_START.value,
-                pipeline_id=pipeline_id,
-                target_id=target.id,
-                target_name=target.name,
-                timestamp=datetime.now(UTC).timestamp(),
-                source="ScanScheduler",
-            )
-            logger.info(
-                "[SCHEDULER->EVENTBUS] Emitted %s for pipeline %s (target %s)",
-                EventType.PIPELINE_START.value,
-                pipeline_id[:8],
-                target.name,
-            )
-        except Exception:
-            logger.exception("Failed to publish pipeline:start event for target %s", target.name)
-
-        try:
-            await launch_scan(
-                target_name=target.name,
-                target_domain=domain,
-                target_mode=mode,
-                session=session,
-            )
-            # Emitir evento de etapa completada para 'discover' (que el scraper ya hizo)
-            self._copilot_hook("discover", "completed", pipeline_id=pipeline_id)
-            self._copilot_hook("recon", "completed", pipeline_id=pipeline_id)
-        except Exception as e:
-            logger.warning("[RECON] launch_scan failed for %s: %s", target.name, e)
-            self._copilot_hook("recon", "failed", pipeline_id=pipeline_id, error_message=str(e))
+        """Fail closed for direct callers as well as the disabled scheduler stage."""
+        logger.warning(
+            "[RECON] Direct target execution blocked: persistent per-request scope authorization is not integrated."
+        )
+        return
 
     async def _resolve_auth_pair(self, session, target_id: int) -> tuple[dict | None, dict | None]:
         from cores.target_auth.session_resolver import get_session_resolver

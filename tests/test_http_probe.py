@@ -330,7 +330,7 @@ class TestAnalyzer:
         pr1 = _make_probe_result(status="confirmed", confidence=0.7, name="probe1")
         pr2 = _make_probe_result(status="rejected", confidence=0.0, name="probe2", probe_body="nothing interesting")
         result = analyzer.analyze([pr1, pr2])
-        assert result.status == "confirmed"
+        assert result.status == "unknown"
         assert result.confidence >= 0.5
 
     def test_analyze_produces_poc_data(self) -> None:
@@ -497,7 +497,9 @@ class TestProbeEngine:
             vulnerability_type="sqli",
             params={"id": "1"},
         )
-        assert result.status == "confirmed"
+        assert result.status == "unknown"
+        assert result.confidence == 0.0
+        mock_send.assert_not_called()
 
     def test_probe_handles_connection_error(self) -> None:
         engine, mock_client = self._mock_engine()

@@ -450,17 +450,19 @@ def test_new_human_decision_invalidates_compiled_policy_until_refinalized():
             program = session.query(Program).filter_by(id=values["program_id"]).one()
             assert program.scope_state == "review_in_progress"
 
-            replacement_policy = finalize_scope_policy(
-                session,
-                program_id=values["program_id"],
-                scope_document_id=values["document_id"],
-                snapshot_hash=values["snapshot_hash"],
-                reviewer=user,
-            )
-            assert replacement_policy.version == 2
-            assert replacement_policy.status == "approved_not_enforced"
+            # The latest decision excluded the only provider-in-scope asset.
+            # A policy with zero inclusions must remain non-finalizable.
+            with pytest.raises(ScopeReviewError, match="At least one provider-in-scope asset"):
+                finalize_scope_policy(
+                    session,
+                    program_id=values["program_id"],
+                    scope_document_id=values["document_id"],
+                    snapshot_hash=values["snapshot_hash"],
+                    reviewer=user,
+                )
             session.refresh(first_policy)
             assert first_policy.status == "invalidated"
+            assert program.scope_state == "review_in_progress"
         finally:
             session.close()
     finally:

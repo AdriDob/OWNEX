@@ -313,8 +313,11 @@ def _persist_program_snapshot(session: Any, data: ProgramScopeData) -> dict[str,
         program.policy_text = data.policy_text[:20000]
     if data.platform == "hackerone":
         # These are HackerOne report/category exclusions, not asset-scope
-        # exclusions. Keep them separate from user-maintained exclusions_text.
-        program.provider_exclusions_text = data.exclusions_text[:20000] if data.exclusions_text else ""
+        # exclusions. Keep the provenance label even when the provider
+        # returned an empty exclusions collection.
+        program.provider_exclusions_text = data.exclusions_text[:20000] if data.exclusions_text else (
+            "HackerOne report/category exclusions (not out-of-scope assets):"
+        )
     program.platform_data = _canonical_json(
         {
             "platform_status": data.platform_status,
