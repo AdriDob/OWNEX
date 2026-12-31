@@ -246,10 +246,19 @@ class WorkBank:
         new_count = 0
         for opp, barrier in selected:
             platform_key = opp.platform.value if hasattr(opp.platform, "value") else str(opp.platform)
+            opp_meta = getattr(opp, "metadata", None) or {}
+            is_program_catalog = opp_meta.get("source_kind") == "bounty_program"
             access_status, requirement = _PLATFORM_ACCESS_OVERRIDE.get(
                 platform_key,
                 PLATFORM_ACCESS.get(platform_key, ("needs_manual_setup", "Configurar el acceso a la plataforma.")),
             )
+            if is_program_catalog:
+                access_status = "needs_manual_setup"
+                requirement = (
+                    "Programa descubierto, no una tarea lista para entregar: revisar scope vigente, "
+                    "recompensas mínimas por severidad, KYC/elegibilidad desde Argentina y reglas "
+                    "antes de seleccionar un activo o preparar un PoC."
+                )
 
             # Recommend payout method for this platform
             payout_method = ""
@@ -275,7 +284,6 @@ class WorkBank:
 
             # Preserve compensation/eligibility/provenance semantics through
             # persistence — a monthly salary must survive as salary, not reward.
-            opp_meta = getattr(opp, "metadata", None) or {}
             comp_type = getattr(opp, "compensation_type", "UNKNOWN")
             elig = getattr(opp, "eligibility_status", "UNKNOWN")
 
@@ -310,6 +318,12 @@ class WorkBank:
                 # Employment: application flow, NOT deliverable submission.
                 # ready_to_deliver stays False — jobs never enter bounty delivery.
                 item.status = "ready_to_apply"
+            elif is_program_catalog:
+                # Public program listings do not identify a specific issue,
+                # authorized target, severity floor or user eligibility.
+                # Keep the program in the bank, but never label it deliverable.
+                item.status = "needs_access"
+                item.ready_to_deliver = False
             elif access_status == "public" and item.deliverables:
                 item.status = "ready_to_deliver"
                 item.ready_to_deliver = True
@@ -435,6 +449,16 @@ class WorkBank:
     @staticmethod
     def _prepare_deliverables(opp: Opportunity) -> list[str]:
         """Describe the preparation state without asserting unverified facts."""
+        metadata = getattr(opp, "metadata", None) or {}
+        if metadata.get("source_kind") == "bounty_program":
+            return [
+                f"program_discovery: {opp.title[:80]} (not a specific bounty task)",
+                "scope_review_pending: verify the current official scope and exclusions",
+                "reward_review_pending: verify minimum reward for the relevant severity and asset type",
+                "eligibility_review_pending: verify KYC, participant restrictions and Argentina eligibility",
+                "target_selection_pending: select one exact authorized asset before technical work",
+                "human_submission_required: prepare a truthful report only after reproducible evidence",
+            ]
         deliverables = [
             f"submission_draft: {opp.title[:80]}",
             "terms_check_pending: revisar términos actuales y elegibilidad antes de enviar",
