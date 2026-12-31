@@ -35,9 +35,9 @@ OWNEX is designed to identify and prioritize real, claimable opportunities acros
 
 The intended workflow is:
 
-`discover → verify → check eligibility → estimate value and effort → prepare → execute authorized work → review → deliver → acceptance → payout → verify receipt`
+`discover → verify → check eligibility → estimate value and effort → prepare → execute authorized work → review → deliver → acceptance → platform payout status`
 
-OWNEX distinguishes between a listed reward, an eligible task, a submitted deliverable, an accepted reward, a processed payout and money actually received. A displayed maximum or estimated reward is never treated as earned income.
+OWNEX distinguishes opportunity rewards, eligible work, submitted deliverables, accepted rewards and platform payout status. It does not inspect bank or wallet receipts, determine whether personal funds arrived, or infer available capital. Personal financial planning uses only a budget and investable-capital amounts explicitly declared by the user; those values are planning inputs, not system-verified account balances.
 
 ### 2. Opportunity intelligence and WorkBank
 
@@ -116,7 +116,7 @@ The product direction is a unified control center for:
 - Today's recommended actions and priorities.
 - Opportunity and work queues.
 - Active projects, agents and workflows.
-- Income evidence, payout status and financial records.
+- Earning-opportunity progress and user-declared budgets and investable capital.
 - Investment research, portfolios and risk.
 - System health, integrations, credentials and approvals.
 - A contextual assistant for coordinating work.
