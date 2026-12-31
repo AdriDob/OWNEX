@@ -660,6 +660,194 @@ class BugcrowdScopeProvider:
             return await self._fetch(client, limit)
 
 
+class IntigritiResearcherScopeProvider:
+    """Read-only adapter for Intigriti's documented Researcher API v1 beta."""
+
+    platform = "intigriti"
+    api_base = "https://api.intigriti.com/external/researcher"
+
+    def __init__(self, token: str, client: Any | None = None):
+        self.token = token
+        self.client = client
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}
+
+    @staticmethod
+    def _enum_value(value: Any) -> str:
+        if isinstance(value, dict):
+            return str(value.get("value") or value.get("id") or "")
+        return str(value or "")
+
+    @staticmethod
+    def _timestamp(value: Any) -> datetime | None:
+        if isinstance(value, (int, float)):
+            try:
+                number = float(value)
+                seconds = number / 1000.0 if abs(number) >= 1_000_000_000_000 else number
+                return datetime.fromtimestamp(seconds, tz=UTC)
+            except (OverflowError, OSError, ValueError):
+                return None
+        return _parse_datetime(value)
+
+    def _normalise_program(
+        self,
+        overview: dict[str, Any],
+        detail: dict[str, Any],
+    ) -> ProgramScopeData:
+        program_id = str(detail.get("id") or overview.get("id") or "").strip()
+        if not program_id:
+            raise ScopeProviderError("Intigriti researcher program detail omitted its stable UUID")
+
+        domains_version = _as_dict(detail.get("domains"))
+        domains_content = domains_version.get("content")
+        domains_present = isinstance(domains_content, list) and bool(domains_version.get("id"))
+        domains = _as_list(domains_content)
+
+        rules_version = _as_dict(detail.get("rulesOfEngagement"))
+        rules_content = _as_dict(rules_version.get("content"))
+        # Program detail returns the version's content directly. Accept the
+        # wrapper form as well for compatibility with the dedicated endpoint.
+        rules = _as_dict(rules_content.get("rulesOfEngagement")) or rules_content
+        rules_present = bool(rules_version.get("id")) and bool(rules) and bool(rules.get("description"))
+
+        assets: list[ScopeAssetData] = []
+        notes: list[str] = []
+        complete = domains_present and rules_present
+        if not domains_present:
+            notes.append("Intigriti response did not expose a versioned domains collection.")
+        elif not domains:
+            complete = False
+            notes.append("Intigriti current domains version contains no domain records.")
+        if not rules_present:
+            notes.append("Intigriti response did not expose a versioned rules-of-engagement document.")
+
+        for domain in domains:
+            domain = _as_dict(domain)
+            endpoint = str(domain.get("endpoint") or "").strip()
+            domain_id = str(domain.get("id") or "").strip()
+            domain_type = self._enum_value(domain.get("type"))
+            if not endpoint or not domain_id or not domain_type:
+                complete = False
+                notes.append("An Intigriti domain row is missing endpoint, ID or type.")
+                continue
+            description = str(domain.get("description") or "")
+            tier = self._enum_value(domain.get("tier"))
+            skills = [
+                str(_as_dict(skill).get("name") or "")
+                for skill in _as_list(domain.get("requiredSkills"))
+                if _as_dict(skill).get("name")
+            ]
+            instruction_parts = [description] if description else []
+            if tier:
+                instruction_parts.append(f"Intigriti bounty tier: {tier}")
+            if skills:
+                instruction_parts.append("Required skills: " + ", ".join(skills))
+            assets.append(
+                ScopeAssetData(
+                    source_id=domain_id,
+                    asset_type=_asset_type(domain_type),
+                    value=endpoint,
+                    # The Researcher API's current domains version is the
+                    # program's published domain scope. It has no separate
+                    # structured out-of-scope flag on DomainViewModel.
+                    provider_in_scope=True,
+                    eligible_for_bounty=None,
+                    eligible_for_submission=None,
+                    instruction="\n".join(instruction_parts),
+                    source_updated_at=self._timestamp(domains_version.get("createdAt")),
+                    raw={"domain": domain, "domains_version": domains_version},
+                )
+            )
+
+        roe_description = str(rules.get("description") or "")
+        testing = _as_dict(rules.get("testingRequirements"))
+        policy_parts = [roe_description] if roe_description else []
+        if testing:
+            import json
+            policy_parts.append(
+                "Testing requirements: "
+                + json.dumps(testing, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
+            )
+        if rules:
+            policy_parts.append(
+                "Safe harbour: " + ("yes" if rules.get("safeHarbour") is True else "no/unspecified")
+            )
+
+        status = self._enum_value(detail.get("status") or overview.get("status"))
+        confidentiality = self._enum_value(
+            detail.get("confidentialityLevel") or overview.get("confidentialityLevel")
+        )
+        web_links = _as_dict(detail.get("webLinks")) or _as_dict(overview.get("webLinks"))
+        program_url = str(web_links.get("detail") or "").strip()
+        name = str(detail.get("name") or overview.get("name") or program_id)
+        handle = str(detail.get("handle") or overview.get("handle") or "")
+        timestamps = [
+            self._timestamp(domains_version.get("createdAt")),
+            self._timestamp(rules_version.get("createdAt")),
+        ]
+        timestamps = [value for value in timestamps if value is not None]
+
+        return ProgramScopeData(
+            platform=self.platform,
+            platform_program_id=program_id,
+            name=name,
+            handle=handle,
+            program_url=program_url,
+            description="",
+            platform_status=status or "unknown",
+            private="invite" in confidentiality.lower() or "private" in confidentiality.lower(),
+            source_version="intigriti-researcher-api-v1.0-beta",
+            source_updated_at=max(timestamps) if timestamps else None,
+            policy_text="\n\n".join(policy_parts),
+            assets=assets,
+            raw_program=overview,
+            raw_scope={
+                "program_detail": detail,
+                "domains_version": domains_version,
+                "rules_of_engagement_version": rules_version,
+            },
+            complete=complete,
+            completeness_notes=tuple(dict.fromkeys(notes)),
+        )
+
+    async def _fetch(self, client: Any, limit: int) -> list[ProgramScopeData]:
+        safe_limit = max(1, min(int(limit), 25))
+        payload = await _get_json(
+            client,
+            f"{self.api_base}/v1/programs",
+            params={"limit": safe_limit, "offset": 0},
+            headers=self._headers(),
+        )
+        records = _as_list(payload.get("records"))
+        max_count = payload.get("maxCount")
+        if not isinstance(max_count, int):
+            raise ScopeProviderError("Intigriti researcher API omitted pagination maxCount")
+
+        programs: list[ProgramScopeData] = []
+        for overview in records[:safe_limit]:
+            overview = _as_dict(overview)
+            program_id = str(overview.get("id") or "").strip()
+            if not program_id:
+                raise ScopeProviderError("Intigriti program overview omitted its UUID")
+            detail_payload = await _get_json(
+                client,
+                f"{self.api_base}/v1/programs/{quote(program_id, safe='')}",
+                headers=self._headers(),
+            )
+            detail = _as_dict(detail_payload.get("program")) or _as_dict(detail_payload.get("record")) or detail_payload
+            programs.append(self._normalise_program(overview, detail))
+        return programs
+
+    async def fetch_programs(self, limit: int = 100) -> list[ProgramScopeData]:
+        if not self.token:
+            raise ScopeProviderError("Intigriti requires INTIGRITI_RESEARCHER_TOKEN")
+        if self.client is not None:
+            return await self._fetch(self.client, limit)
+        async with httpx.AsyncClient(timeout=25.0) as client:
+            return await self._fetch(client, limit)
+
+
 def make_scope_provider(platform: str, credentials: dict[str, str], client: Any | None = None) -> Any:
     name = platform.strip().lower()
     if name == "hackerone":
@@ -678,8 +866,8 @@ def make_scope_provider(platform: str, credentials: dict[str, str], client: Any 
             client=client,
         )
     if name == "intigriti":
-        raise ScopeProviderError(
-            "Intigriti scope import is disabled: the currently documented API "
-            "requires Company Admin credentials, and no official researcher-scope API contract is verified."
+        return IntigritiResearcherScopeProvider(
+            token=credentials.get("researcher_token", ""),
+            client=client,
         )
     raise ScopeProviderError(f"Unsupported scope provider: {name}")
