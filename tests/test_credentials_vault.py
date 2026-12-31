@@ -13,6 +13,7 @@ from core.credentials.vault import (
     get_credentials,
     get_platform_credentials,
     validate_credentials,
+    validate_scope_import_credentials,
 )
 
 
@@ -202,11 +203,12 @@ class TestReadOnlyBountyScopeCredentials:
         creds = get_platform_credentials("hackerone")
         assert creds["api_username"] == "researcher"
         assert creds["api_token"] == "h1-token"
-        assert validate_credentials("hackerone") == (True, [])
+        assert validate_scope_import_credentials("hackerone") == (True, [])
+        assert validate_credentials("hackerone") == (False, ["api_key"])
 
     def test_hackerone_missing_username_is_incomplete(self, monkeypatch):
         monkeypatch.setenv("HACKERONE_API_TOKEN", "h1-token")
-        assert validate_credentials("hackerone") == (False, ["api_username"])
+        assert validate_scope_import_credentials("hackerone") == (False, ["api_username"])
 
     def test_bugcrowd_requires_token_username_and_token(self, monkeypatch):
         monkeypatch.setenv("BUGCROWD_API_USERNAME", "researcher")
@@ -214,16 +216,23 @@ class TestReadOnlyBountyScopeCredentials:
         creds = get_platform_credentials("bugcrowd")
         assert creds["api_username"] == "researcher"
         assert creds["api_token"] == "bc-token"
-        assert validate_credentials("bugcrowd") == (True, [])
+        assert validate_scope_import_credentials("bugcrowd") == (True, [])
+        assert validate_credentials("bugcrowd") == (False, ["api_key"])
 
     def test_intigriti_legacy_key_is_still_recognized_by_existing_integrations(self, monkeypatch):
         monkeypatch.setenv("INTIGRITI_API_KEY", "legacy-api-key")
         creds = get_platform_credentials("intigriti")
         assert creds["api_key"] == "legacy-api-key"
         assert validate_credentials("intigriti") == (True, [])
+        assert validate_scope_import_credentials("intigriti") == (
+            False,
+            ["official_researcher_scope_api_not_supported"],
+        )
 
     def test_legacy_api_keys_do_not_claim_researcher_scope_access(self, monkeypatch):
         monkeypatch.setenv("HACKERONE_API_KEY", "legacy-h1-key")
         monkeypatch.setenv("BUGCROWD_API_KEY", "legacy-bc-key")
-        assert validate_credentials("hackerone")[0] is False
-        assert validate_credentials("bugcrowd")[0] is False
+        assert validate_credentials("hackerone") == (True, [])
+        assert validate_credentials("bugcrowd") == (True, [])
+        assert validate_scope_import_credentials("hackerone")[0] is False
+        assert validate_scope_import_credentials("bugcrowd")[0] is False
