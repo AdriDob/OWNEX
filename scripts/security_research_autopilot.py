@@ -275,9 +275,7 @@ def _program_is_current(program: dict[str, Any], now: datetime | None = None) ->
         return False
     if launch_date and launch_date > checked_at:
         return False
-    if end_date and end_date <= checked_at:
-        return False
-    return True
+    return not (end_date and end_date <= checked_at)
 
 
 def eligible_programs(
