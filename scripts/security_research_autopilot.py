@@ -1124,6 +1124,7 @@ def _build_source_review_batches(
             candidate_chunk_count += 1
             file_chunks += 1
             if end >= len(lines):
+                cursor = len(lines)
                 break
             cursor = max(first + 1, end - SOURCE_REVIEW_OVERLAP_LINES)
 
