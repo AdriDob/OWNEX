@@ -353,20 +353,18 @@ def finalize_scope_policy(
         review = latest_by_asset[asset.id]
         is_in_scope = review.decision == "include"
         asset_type = _ASSET_TYPE_MAP.get(asset.asset_type)
+        if asset_type is None:
+            raise ScopeReviewError(
+                f"Asset {asset.id} has unsupported type '{asset.asset_type}'; every decision must be representable by the policy engine.",
+                409,
+            )
         if is_in_scope:
             if asset.provider_in_scope is not True:
                 raise ScopeReviewError(
                     f"Asset {asset.id} cannot be included because the provider did not explicitly mark it in scope.",
                     409,
                 )
-            if asset_type is None:
-                raise ScopeReviewError(
-                    f"Asset {asset.id} has unsupported type '{asset.asset_type}' and cannot be included.",
-                    409,
-                )
             included_count += 1
-        elif asset_type is None:
-            continue
 
         rules.append(
             {
