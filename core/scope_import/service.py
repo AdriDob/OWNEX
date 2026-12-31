@@ -113,7 +113,7 @@ def _upsert_program(session: Any, data: ProgramScopeData) -> Program:
     if program is None:
         # Reuse a legacy discovery row only when its exact provider URL matches.
         # Never merge records by name: multiple programs can share a display name.
-        if data.program_url:
+        if data.program_url and program is None:
             program = (
                 session.query(Program)
                 .filter(
