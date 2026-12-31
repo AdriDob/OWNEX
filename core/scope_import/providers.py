@@ -117,6 +117,19 @@ def _asset_type(value: Any) -> str:
     return aliases.get(normalized, "other")
 
 
+def _provider_asset_type(raw_type: Any, identifier: str) -> str:
+    """Normalize host-only URL entries to domains; reject ambiguous relative URLs."""
+    asset_type = _asset_type(raw_type)
+    value = identifier.strip()
+    if asset_type != "url" or not value or "://" in value:
+        return asset_type
+    if value.startswith("*.") and "/" not in value:
+        return "wildcard"
+    if not any(character in value for character in ("/", "?", "#", ":")):
+        return "domain"
+    return "other"
+
+
 async def _get_json(
     client: Any,
     url: str,
@@ -251,10 +264,14 @@ class HackerOneScopeProvider:
             updated = _parse_datetime(item_attrs.get("updated_at"))
             if updated and (latest_update is None or updated > latest_update):
                 latest_update = updated
+            normalized_asset_type = _provider_asset_type(item_attrs.get("asset_type"), value)
+            if normalized_asset_type == "other":
+                scope_complete = False
+                scope_notes.append("A structured-scope URL is relative or ambiguous and cannot be normalized safely.")
             assets.append(
                 ScopeAssetData(
                     source_id=str(row.get("id") or ""),
-                    asset_type=_asset_type(item_attrs.get("asset_type")),
+                    asset_type=normalized_asset_type,
                     value=value,
                     # Membership in structured_scopes is kept separately from
                     # bounty/submission eligibility. No scan authorization is set here.
@@ -451,10 +468,17 @@ class BugcrowdScopeProvider:
                 target_id = str(target.get("id") or target_attrs.get("id") or "")
                 group_id = str(group.get("id") or group_attrs.get("id") or "")
                 source_id = ":".join(part for part in (engagement_id, group_id, target_id) if part)
+                normalized_asset_type = _provider_asset_type(
+                    target_attrs.get("category") or target_attrs.get("type"),
+                    value,
+                )
+                if normalized_asset_type == "other":
+                    complete = False
+                    notes.append(f"Target '{value}' is a relative or ambiguous URL.")
                 assets.append(
                     ScopeAssetData(
                         source_id=source_id,
-                        asset_type=_asset_type(target_attrs.get("category") or target_attrs.get("type")),
+                        asset_type=normalized_asset_type,
                         value=value,
                         provider_in_scope=provider_in_scope,
                         eligible_for_bounty=bounty_eligible,
@@ -743,10 +767,14 @@ class IntigritiResearcherScopeProvider:
                 instruction_parts.append(f"Intigriti bounty tier: {tier}")
             if skills:
                 instruction_parts.append("Required skills: " + ", ".join(skills))
+            normalized_asset_type = _provider_asset_type(domain_type, endpoint)
+            if normalized_asset_type == "other":
+                complete = False
+                notes.append(f"Intigriti domain '{endpoint}' is a relative or ambiguous URL.")
             assets.append(
                 ScopeAssetData(
                     source_id=domain_id,
-                    asset_type=_asset_type(domain_type),
+                    asset_type=normalized_asset_type,
                     value=endpoint,
                     # The Researcher API's current domains version is the
                     # program's published domain scope. It has no separate
