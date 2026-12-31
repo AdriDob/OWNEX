@@ -1542,6 +1542,54 @@ def _save_job(
     state["poc_tests_passed_unverified"] = sum(1 for result in poc_execution.get("tests", []) if result.get("success"))
     checkpoint()
 
+    report_dir = job_dir / "reports"
+    report_dir.mkdir(parents=True, exist_ok=True)
+    triage_by_id = {item["finding_id"]: item for item in ai_triage.get("triage", [])}
+    report_entries: list[dict[str, Any]] = []
+    report_files: list[Path] = []
+    for finding in findings:
+        finding_id = finding["id"]
+        matching_tests = [
+            result for result in poc_execution.get("tests", [])
+            if result.get("finding_id") == finding_id
+        ]
+        selected_test = next(
+            (result for result in reversed(matching_tests) if result.get("success")),
+            matching_tests[-1] if matching_tests else None,
+        )
+        candidate_report_dir = report_dir / finding_id
+        candidate_report_dir.mkdir(parents=True, exist_ok=True)
+        report_path = candidate_report_dir / "REPORT_DRAFT.md"
+        report = _render_report_draft(
+            program,
+            repo_asset,
+            commit,
+            finding,
+            triage_by_id.get(finding_id),
+            selected_test,
+            repo_dir,
+        )
+        _atomic_write_text(report_path, report)
+        report_files.append(report_path)
+        report_entries.append({
+            "finding_id": finding_id,
+            "path": report_path.relative_to(job_dir).as_posix(),
+            "status": "LOCAL_POC_PASSED_UNVERIFIED" if selected_test and selected_test.get("success") else "NOT_READY_FOR_SUBMISSION",
+            "sha256": _sha256_file(report_path),
+        })
+    _save_json(artifacts_dir / "report_manifest.json", report_entries)
+    report_index = [
+        "# Manual report drafts",
+        "",
+        "These are per-finding drafts. A passing local test remains unverified against deployed state.",
+        "",
+    ]
+    report_index.extend(
+        f"- {entry['path']} — {entry['status']} — SHA-256: {entry['sha256']}"
+        for entry in report_entries
+    )
+    _atomic_write_text(job_dir / "REPORTS_INDEX.md", "\n".join(report_index) + "\n")
+
     _atomic_write_text(
         job_dir / "FINDINGS.md",
         _render_findings_markdown(program, {**repo_asset, "commit": commit}, findings, tool_errors, ai_triage),
@@ -1560,8 +1608,11 @@ def _save_job(
         artifacts_dir / "source_manifest.json",
         artifacts_dir / "ai_triage.json",
         artifacts_dir / "poc_execution.json",
+        artifacts_dir / "report_manifest.json",
         *artifacts_dir.glob("poc_repair_attempt_*.json"),
         *poc_draft_paths,
+        *report_files,
+        job_dir / "REPORTS_INDEX.md",
         *[
             repo_dir / item["poc_test_path"]
             for item in ai_triage.get("triage", [])
