@@ -16,7 +16,7 @@ from database.models_economic import Program, ScopeDocument
 
 logger = logging.getLogger("ownex.scope_import")
 
-MAX_IMPORT_PROGRAMS = 500
+MAX_IMPORT_PROGRAMS = 25
 
 
 def _json_default(value: Any) -> str:
@@ -202,6 +202,25 @@ def _persist_program_snapshot(session: Any, data: ProgramScopeData) -> dict[str,
     )
     session.add(doc)
     session.flush()
+
+    # A changed provider snapshot invalidates all older imported assets.
+    # They must be reviewed again against the newest source version.
+    (
+        session.query(Asset)
+        .filter(
+            Asset.program_id == program.id,
+            Asset.scope_document_id.isnot(None),
+            Asset.scope_document_id != doc.id,
+        )
+        .update(
+            {
+                Asset.is_active: False,
+                Asset.is_in_scope: False,
+                Asset.authorization_state: "superseded_by_new_snapshot",
+            },
+            synchronize_session=False,
+        )
+    )
 
     for item in data.assets:
         # Imported data is stored as evidence for review, never as an allow rule.
