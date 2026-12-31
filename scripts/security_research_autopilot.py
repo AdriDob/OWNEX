@@ -626,6 +626,23 @@ def _is_safe_poc_draft(draft: str) -> bool:
     return has_target_interaction is not None
 
 
+def _foundry_test_command(test_relative_path: str) -> list[str]:
+    """Pass Foundry arguments through the official image's /bin/sh -c entrypoint literally."""
+    return [
+        'exec "$@"',
+        "ownex-poc",
+        "env",
+        "HOME=/tmp",
+        "XDG_CACHE_HOME=/tmp/.cache",
+        "forge",
+        "test",
+        "--offline",
+        "--match-path",
+        test_relative_path,
+        "-vvv",
+    ]
+
+
 async def _execute_foundry_test(
     project_root: Path,
     test_relative_path: str,
@@ -644,19 +661,7 @@ async def _execute_foundry_test(
     sandbox = Sandbox(config)
     result = await sandbox.execute(
         project_root,
-        [
-            'exec "$@"',
-            "ownex-poc",
-            "env",
-            "HOME=/tmp",
-            "XDG_CACHE_HOME=/tmp/.cache",
-            "forge",
-            "test",
-            "--offline",
-            "--match-path",
-            test_relative_path,
-            "-vvv",
-        ],
+        _foundry_test_command(test_relative_path),
         timeout=timeout,
         writable=True,
         network=False,
