@@ -8,7 +8,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from core.credentials.vault import get_platform_credentials
+from core.credentials.vault import get_platform_credentials, validate_scope_import_credentials
 from core.scope_import.providers import ProgramScopeData, ScopeAssetData, ScopeProviderError, make_scope_provider
 from database.db import SessionLocal
 from database.models_assets import Asset
@@ -301,6 +301,20 @@ async def sync_scope_provider(
         raise ScopeProviderError(f"Unsupported scope import platform: {normalized_platform}")
     safe_limit = max(1, min(int(limit), MAX_IMPORT_PROGRAMS))
     creds = credentials if credentials is not None else get_platform_credentials(normalized_platform)
+    credentials_valid, missing_credentials = validate_scope_import_credentials(
+        normalized_platform,
+        creds,
+    )
+    if not credentials_valid:
+        if normalized_platform == "intigriti":
+            raise ScopeProviderError(
+                "Intigriti scope import is disabled: the documented API requires Company Admin credentials, "
+                "and no official researcher-scope API contract is verified."
+            )
+        missing = ", ".join(missing_credentials)
+        raise ScopeProviderError(
+            f"{normalized_platform.title()} scope import requires researcher credentials: {missing}"
+        )
     provider = make_scope_provider(normalized_platform, creds, client=client)
 
     # Finish provider retrieval before opening a DB transaction. API failures
