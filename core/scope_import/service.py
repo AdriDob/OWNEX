@@ -163,6 +163,26 @@ def _persist_program_snapshot(session: Any, data: ProgramScopeData) -> dict[str,
     raw_text = _canonical_json(raw_snapshot)
     snapshot_hash = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
 
+    # Legacy/manual/public-catalog Assets without a source snapshot cannot
+    # inherit authorization from a newly imported provider scope. Retain them
+    # for history, but explicitly revoke their old implicit in-scope flags.
+    (
+        session.query(Asset)
+        .filter(
+            Asset.program_id == program.id,
+            Asset.scope_document_id.is_(None),
+        )
+        .update(
+            {
+                Asset.is_active: False,
+                Asset.is_in_scope: False,
+                Asset.provider_in_scope: None,
+                Asset.authorization_state: "legacy_unverified",
+            },
+            synchronize_session=False,
+        )
+    )
+
     if program.last_scope_hash == snapshot_hash:
         return {
             "program_id": program.id,
