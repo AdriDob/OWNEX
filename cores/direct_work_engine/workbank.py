@@ -213,12 +213,45 @@ class WorkBank:
         floor_rejected: dict[str, list[str]] = {}
         scanned_total = len(opportunities)
         if profile is not None and success_floor > 0.0:
+            # Program catalogs are leads for manual review, not delivery tasks;
+            # their zero/unknown per-finding amount must not be treated as a
+            # zero acceptance rate by the delivery success filter.
+            program_catalogs = [
+                opp for opp in opportunities
+                if (getattr(opp, "metadata", None) or {}).get("source_kind") == "bounty_program"
+            ]
+            delivery_candidates = [opp for opp in opportunities if opp not in program_catalogs]
             success_filter = IntelligentRecommender(config=MAX_SUCCESS_RECOMMENDER_CONFIG)
-            kept = success_filter.filter_by_success_floor(opportunities, profile)
+            kept = success_filter.filter_by_success_floor(delivery_candidates, profile)
             passed_ids = {o.id for o in kept}
-            floor_rejected = {opp.id: [f"below_success_floor_{int(success_floor * 100)}%"] for opp in opportunities if opp.id not in passed_ids}
-            opportunities = kept
+            floor_rejected = {
+                opp.id: [f"below_success_floor_{int(success_floor * 100)}%"]
+                for opp in delivery_candidates
+                if opp.id not in passed_ids
+            }
+            opportunities = [*kept, *program_catalogs]
+
         for opp in opportunities:
+            opp_meta = getattr(opp, "metadata", None) or {}
+            is_program_catalog = opp_meta.get("source_kind") == "bounty_program"
+            if is_program_catalog:
+                existing = self._items.get(opp.id)
+                if existing is not None:
+                    # New provider facts can invalidate an earlier promotion.
+                    # Revoke stale delivery-ready state before scoring/selection.
+                    existing.reward = 0.0
+                    existing.status = "needs_access"
+                    existing.ready_to_deliver = False
+                    existing.access_status = "needs_manual_setup"
+                    existing.access_requirement = (
+                        "Programa descubierto, no una tarea lista para entregar: revisar scope vigente, "
+                        "recompensas mínimas por severidad, KYC/elegibilidad desde Argentina y reglas "
+                        "antes de seleccionar un activo o preparar un PoC."
+                    )
+                    existing.deliverables = self._prepare_deliverables(opp)
+                    existing.description = opp.description or ""
+                    existing.url = opp.url or ""
+                    self._items[opp.id] = existing
             # El modelo tolera category como string (router serializa enums);
             # normalizar antes de comparar (fix contrato roto, E2E 2026-08-25).
             opp_category = getattr(opp.category, "value", opp.category)
@@ -237,7 +270,9 @@ class WorkBank:
                 rejected[opp.id] = reasons
                 continue
             score = scorer.score(opp)
-            if score.total >= _MIN_BARRIER_SCORE:
+            if score.total >= _MIN_BARRIER_SCORE or is_program_catalog:
+                # Keep provider program listings as manual-review leads even
+                # when their per-finding reward is unknown.
                 eligible.append((opp, score.total))
 
         eligible.sort(key=lambda pair: pair[0].payment, reverse=True)
