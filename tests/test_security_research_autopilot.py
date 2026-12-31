@@ -181,6 +181,7 @@ class TestPocDraftPersistence:
         findings = [
             {
                 "finding_id": "a1b2c3d4e5f6a7b8",
+                "assessment": "likely_true",
                 "poc_test_draft": (
                     "pragma solidity ^0.8.20; "
                     "contract VaultPoCTest { function testLocalInvariant() public pure { assert(true); } }"
@@ -188,9 +189,10 @@ class TestPocDraftPersistence:
             },
             {
                 "finding_id": "b1b2c3d4e5f6a7b8",
+                "assessment": "likely_true",
                 "poc_test_draft": (
                     "pragma solidity ^0.8.20; "
-                    "contract UnsafePoCTest { function testBad() public { vm.createSelectFork(\\"https://rpc.invalid\\"); } }"
+                    "contract UnsafePoCTest { function testBad() public { vm.createSelectFork(\"https://rpc.invalid\"); } }"
                 ),
             },
         ]
@@ -282,7 +284,7 @@ class TestFoundryPocExecution:
         assert result["status"] == "poc_tests_passed_unverified"
         assert finding["poc_execution_status"] == "passed_unverified"
         generated = repo / "tests" / "ownex_generated" / "OwnexCandidate_a1b2c3d4e5f6a7b8.t.sol"
-        assert generated.read_text(encoding="utf-8") == draft + "\n"
+        assert generated.read_text(encoding="utf-8") == "// OWNEX_GENERATED_TEST - isolated local PoC draft\n" + draft + "\n"
 
     def test_foundry_ffi_configuration_is_blocked(self, tmp_path: Path) -> None:
         (tmp_path / "foundry.toml").write_text('[profile.default]\nffi = true\n', encoding="utf-8")
