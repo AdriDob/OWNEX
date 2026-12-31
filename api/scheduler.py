@@ -20,14 +20,11 @@ import asyncio
 import logging
 import re
 import time
-import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
-from cores.agents.types import EventType  # AÑADIR PipelineState
-from cores.events.event_bus import get_event_bus  # AÑADIR
 from cores.intelligence.reward_learning import RewardLearner
 from cores.targets.models import TargetIntel
 from database import db, models
