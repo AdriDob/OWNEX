@@ -304,11 +304,12 @@ class ScopeEnforcer:
         structured_scope = data.get("structured_scope", [])
         for item in structured_scope:
             asset_type = ScopeEnforcer._map_h1_asset_type(item.get("asset_type", ""))
-            if asset_type:
+            identifier = item.get("asset_identifier", "")
+            if asset_type and isinstance(identifier, str) and identifier.strip():
                 rules.append(
                     ScopeRule(
                         asset_type=asset_type,
-                        pattern=item.get("asset_identifier", ""),
+                        pattern=identifier.strip(),
                         # Membership in structured_scopes establishes provider
                         # scope; bounty/report eligibility is a separate fact.
                         is_in_scope=True,
@@ -326,26 +327,71 @@ class ScopeEnforcer:
 
     @staticmethod
     def _parse_bugcrowd(data: dict) -> ProgramScopePolicy:
-        """Parsea scope desde estructura Bugcrowd."""
-        rules = []
-        targets = data.get("targets", [])
-        for target in targets:
-            asset_type = ScopeEnforcer._map_bc_asset_type(target.get("category", ""))
-            if asset_type:
-                rules.append(
-                    ScopeRule(
-                        asset_type=asset_type,
-                        pattern=target.get("name", ""),
-                        is_in_scope=target.get("in_scope", True),
-                        description=target.get("description", ""),
-                    )
+        """Parse the current published Engagement Brief shape or an explicit legacy target list."""
+        rules: list[ScopeRule] = []
+
+        def add_target(target: dict, group_flag: bool | None = None) -> None:
+            target_flag = target.get("in_scope")
+            if not isinstance(target_flag, bool):
+                target_flag = target.get("is_in_scope")
+            if not isinstance(target_flag, bool):
+                target_flag = group_flag
+            if not isinstance(target_flag, bool):
+                return
+
+            value = (
+                target.get("url_location")
+                or target.get("uri")
+                or target.get("ip_address")
+                or target.get("url")
+                or target.get("target")
+                or target.get("name")
+                or ""
+            )
+            if not isinstance(value, str) or not value.strip():
+                return
+            category = str(target.get("category") or target.get("type") or "")
+            asset_type = ScopeEnforcer._map_bc_asset_type(category)
+            if category.lower() in {"website", "api"} and not value.strip().lower().startswith(("http://", "https://")):
+                asset_type = AssetType.DOMAIN
+            if asset_type is None:
+                return
+            rules.append(
+                ScopeRule(
+                    asset_type=asset_type,
+                    pattern=value.strip(),
+                    is_in_scope=target_flag,
+                    description=str(target.get("description") or ""),
                 )
+            )
+
+        published_briefs = data.get("published_briefs", [])
+        for brief in published_briefs if isinstance(published_briefs, list) else []:
+            brief = brief if isinstance(brief, dict) else {}
+            attrs = brief.get("attributes", brief)
+            scope = attrs.get("scope", {}) if isinstance(attrs, dict) else {}
+            groups = scope.get("target_groups", []) if isinstance(scope, dict) else []
+            for group in groups if isinstance(groups, list) else []:
+                group = group if isinstance(group, dict) else {}
+                group_attrs = group.get("attributes", group)
+                group_flag = group_attrs.get("in_scope") if isinstance(group_attrs, dict) else None
+                targets = group_attrs.get("targets", []) if isinstance(group_attrs, dict) else []
+                for target in targets if isinstance(targets, list) else []:
+                    add_target(target if isinstance(target, dict) else {}, group_flag if isinstance(group_flag, bool) else None)
+
+        # Backward compatibility for archived normalized target arrays.
+        targets = data.get("targets", [])
+        if not rules and isinstance(targets, list):
+            for target in targets:
+                if isinstance(target, dict):
+                    add_target(target)
+
         return ProgramScopePolicy(
             program_id=str(data.get("id", "")),
             program_name=data.get("name", ""),
             platform="bugcrowd",
             rules=rules,
-            raw_policy_text=data.get("brief", ""),
+            raw_policy_text=str(data.get("brief", data.get("description", "")) or ""),
         )
 
     @staticmethod
