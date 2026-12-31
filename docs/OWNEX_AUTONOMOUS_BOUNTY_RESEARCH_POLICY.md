@@ -24,7 +24,7 @@ A program can be fully autonomous only when all of these are verified:
 6. Every reportable asset can be mapped to an exact deployed implementation and source revision.
 7. Audit reports, known issues, prior disclosures, and exclusions can be reviewed before report preparation.
 
-Unknown values are not treated as false, safe, or eligible. Unknown access or scope blocks autonomous intake; unknown buildability or partial source coverage limits the research status.
+Unknown values are not treated as false, safe, or eligible. Unknown access or scope blocks autonomous intake; unknown buildability or partial source coverage limits the research status. Only `research_ready` counts as fully autonomous. `research_partial` permits analysis of accessible components but must never be presented as a complete autonomous finding/report pipeline.
 
 ## Candidate snapshot
 
