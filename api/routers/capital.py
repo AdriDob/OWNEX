@@ -13,6 +13,7 @@ from cores.capital.diversification import get_diversification_engine
 from cores.capital.forecasting import get_forecasting_engine
 from cores.capital.risk import get_risk_engine
 from cores.capital.runway import get_runway_engine
+from cores.capital.user_budget import get_user_capital_budget, save_user_capital_budget
 
 logger = logging.getLogger("ownex.api.capital")
 
@@ -23,6 +24,7 @@ class RunwayRequest(BaseModel):
     work_income_usd_per_month: float = 0
     savings_usd_per_month: float = 0
     start_capital_usd: float = 0
+    monthly_expenses_usd: float = 0
     annual_return_rate: float = 0.10
     target_monthly_usd: float = 100000
 
@@ -31,6 +33,12 @@ class RiskAssessmentRequest(BaseModel):
     capital_usd: float = 0
     income_sources: list[dict] = []
     platform_exposure: dict[str, float] = {}
+
+
+class CapitalBudgetRequest(BaseModel):
+    available_capital_usd: float = 0
+    investable_capital_usd: float = 0
+    monthly_budget_usd: float = 0
 
 
 class AllocationRequest(BaseModel):
@@ -55,14 +63,42 @@ class DiversificationRequest(BaseModel):
     platform_exposure: dict[str, float] = {}
 
 
+@router.get("/budget")
+def read_capital_budget() -> dict[str, Any]:
+    """Return only the budget explicitly declared by the user."""
+    return get_user_capital_budget()
+
+
+@router.put("/budget")
+def update_capital_budget(req: CapitalBudgetRequest) -> dict[str, Any]:
+    """Save the user's available capital, investable amount and monthly budget."""
+    try:
+        return save_user_capital_budget(
+            available_capital_usd=req.available_capital_usd,
+            investable_capital_usd=req.investable_capital_usd,
+            monthly_budget_usd=req.monthly_budget_usd,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @router.get("/runway")
 def get_runway() -> dict[str, Any]:
-    """Get runway analysis based on current capital state."""
+    """Calculate runway from user-declared capital and budget only."""
     try:
+        budget = get_user_capital_budget()
+        if not budget["configured"]:
+            return {
+                "status": "needs_user_budget",
+                "message": "Ingresá tu capital disponible y tu presupuesto mensual para calcular runway.",
+                "capital_source": "user_declared",
+            }
         engine = get_runway_engine()
-        # For now, use defaults - in production would use request params
-        result = engine.calculate_runway()
-        return result
+        result = engine.calculate_runway(
+            start_capital_usd=budget["available_capital_usd"],
+            monthly_expenses_usd=budget["monthly_budget_usd"],
+        )
+        return {**result, "capital_source": "user_declared"}
     except Exception as e:
         logger.exception("Runway calculation failed")
         raise HTTPException(status_code=500, detail=str(e)) from e
@@ -77,6 +113,7 @@ def calculate_runway(req: RunwayRequest) -> dict[str, Any]:
             work_income_usd_per_month=req.work_income_usd_per_month,
             savings_usd_per_month=req.savings_usd_per_month,
             start_capital_usd=req.start_capital_usd,
+            monthly_expenses_usd=req.monthly_expenses_usd,
             annual_return_rate=req.annual_return_rate,
             target_monthly_usd=req.target_monthly_usd,
         )
@@ -88,10 +125,18 @@ def calculate_runway(req: RunwayRequest) -> dict[str, Any]:
 
 @router.get("/risk")
 def get_risk() -> dict[str, Any]:
-    """Get current risk assessment."""
+    """Assess risk using the amount the user declares for investment."""
     try:
+        budget = get_user_capital_budget()
+        if not budget["configured"]:
+            return {
+                "status": "needs_user_budget",
+                "message": "Ingresá cuánto tenés disponible para invertir.",
+                "capital_source": "user_declared",
+            }
         engine = get_risk_engine()
-        result = engine.assess_risk()
+        result = engine.assess_risk(capital_usd=budget["investable_capital_usd"])
+        result["capital_source"] = "user_declared"
         return result
     except Exception as e:
         logger.exception("Risk assessment failed")
@@ -116,10 +161,23 @@ def assess_risk(req: RiskAssessmentRequest) -> dict[str, Any]:
 
 @router.get("/allocation")
 def get_allocation() -> dict[str, Any]:
-    """Get capital allocation recommendations."""
+    """Recommend allocations from the user's manually declared capital."""
     try:
+        budget = get_user_capital_budget()
+        if not budget["configured"]:
+            return {
+                "status": "needs_user_budget",
+                "message": "Ingresá tu capital disponible para recibir recomendaciones.",
+                "capital_source": "user_declared",
+            }
+        monthly_budget = budget["monthly_budget_usd"]
+        runway_months = budget["available_capital_usd"] / monthly_budget if monthly_budget > 0 else float("inf")
         engine = get_allocation_engine()
-        result = engine.recommend_allocation()
+        result = engine.recommend_allocation(
+            available_capital=budget["available_capital_usd"],
+            runway_months=runway_months,
+        )
+        result["capital_source"] = "user_declared"
         return result
     except Exception as e:
         logger.exception("Allocation recommendation failed")
@@ -146,10 +204,18 @@ def recommend_allocation(req: AllocationRequest) -> dict[str, Any]:
 
 @router.get("/forecasting")
 def get_forecasting() -> dict[str, Any]:
-    """Get capital forecasting (P10/P50/P90)."""
+    """Forecast from the amount the user explicitly sets aside to invest."""
     try:
+        budget = get_user_capital_budget()
+        if not budget["configured"]:
+            return {
+                "status": "needs_user_budget",
+                "message": "Ingresá cuánto tenés destinado a inversión para proyectar escenarios.",
+                "capital_source": "user_declared",
+            }
         engine = get_forecasting_engine()
-        result = engine.forecast()
+        result = engine.forecast(start_capital_usd=budget["investable_capital_usd"])
+        result["capital_source"] = "user_declared"
         return result
     except Exception as e:
         logger.exception("Forecasting failed")
