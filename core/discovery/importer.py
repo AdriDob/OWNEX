@@ -150,6 +150,20 @@ def bulk_import(programs: list[dict[str, Any]], kg: Any | None = None) -> list[d
     return results
 
 
+def _mark_public_discovery_asset(existing: Asset, source: str) -> None:
+    """Do not let public catalog refreshes preserve legacy implicit authorization."""
+    # Keep assets linked to authenticated snapshots intact. A public feed must
+    # not rewrite provider provenance or a later, explicit authorization state.
+    if existing.scope_document_id is not None:
+        return
+    if existing.authorization_state not in {"authorized", "human_approved"}:
+        existing.is_active = False
+        existing.is_in_scope = False
+        existing.provider_in_scope = None
+        existing.authorization_state = "discovery_only"
+        existing.source = source or "discovery"
+
+
 def _import_assets(
     session: Any,
     program_id: Any,
@@ -179,7 +193,9 @@ def _import_assets(
             )
             .first()
         )
-        if not existing:
+        if existing:
+            _mark_public_discovery_asset(existing, source)
+        else:
             session.add(
                 Asset(
                     program_id=program_id,
@@ -210,7 +226,9 @@ def _import_assets(
             )
             .first()
         )
-        if not existing:
+        if existing:
+            _mark_public_discovery_asset(existing, source)
+        else:
             session.add(
                 Asset(
                     program_id=program_id,
@@ -238,7 +256,9 @@ def _import_assets(
             )
             .first()
         )
-        if not existing:
+        if existing:
+            _mark_public_discovery_asset(existing, source)
+        else:
             session.add(
                 Asset(
                     program_id=program_id,
