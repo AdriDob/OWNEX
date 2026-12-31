@@ -241,6 +241,105 @@ class TestSourceBoundary:
             autopilot._source_files(tmp_path, "../outside")
 
 
+class TestPocSelfRepair:
+    def test_repair_model_response_is_bound_to_the_same_finding(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        finding_id = "a1b2c3d4e5f6a7b8"
+        corrected = (
+            "pragma solidity ^0.8.20; "
+            "contract PoCTest { function testInvariant() public pure { assert(uint256(3) > 2); } }"
+        )
+
+        async def fake_request(prompt: str) -> dict[str, Any]:
+            assert finding_id in prompt
+            return {
+                "status": "response_received",
+                "provider": "opencode",
+                "model": "deepseek-v4-flash-free",
+                "cost_usd": 0.0,
+                "content": json.dumps({
+                    "finding_id": finding_id,
+                    "assessment": "likely_true",
+                    "explanation": "The assertion now checks the stated invariant.",
+                    "poc_test_draft": corrected,
+                }),
+            }
+
+        monkeypatch.setattr(autopilot, "_request_opencode_triage", fake_request)
+        finding = {
+            "id": finding_id,
+            "title": "Potential invariant violation",
+            "description": "A state invariant may be violated.",
+            "severity": "high",
+            "locations": [],
+            "poc_test_draft": "old failing test",
+        }
+        program = {
+            "title": "Sample Protocol",
+            "program_url": "https://immunefi.com/bug-bounty/sample-protocol/information/",
+        }
+        scope = {
+            "repo_url": "https://github.com/sample-org/sample-contracts.git",
+            "scope_asset_url": "https://github.com/sample-org/sample-contracts",
+            "scope_subpath": "",
+        }
+
+        result = autopilot._repair_failed_poc(
+            tmp_path,
+            program,
+            scope,
+            finding,
+            "CompilerError: expected uint256.",
+            attempt=1,
+        )
+
+        assert result["status"] == "completed"
+        assert result["assessment"] == "likely_true"
+        assert result["poc_test_draft"] == corrected
+        assert result["verification_status"] == "model_repair_unverified"
+
+    def test_repair_can_quarantine_a_false_positive(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        finding_id = "a1b2c3d4e5f6a7b8"
+
+        async def fake_request(_prompt: str) -> dict[str, Any]:
+            return {
+                "status": "response_received",
+                "content": json.dumps({
+                    "finding_id": finding_id,
+                    "assessment": "likely_false",
+                    "explanation": "The state update is protected by an earlier guard.",
+                    "poc_test_draft": "",
+                }),
+            }
+
+        monkeypatch.setattr(autopilot, "_request_opencode_triage", fake_request)
+        result = autopilot._repair_failed_poc(
+            tmp_path,
+            {"program_url": "https://immunefi.com/bug-bounty/sample-protocol/information/"},
+            {
+                "scope_asset_url": "https://github.com/sample-org/sample-contracts",
+                "repo_url": "https://github.com/sample-org/sample-contracts.git",
+                "scope_subpath": "",
+            },
+            {
+                "id": finding_id,
+                "title": "Static candidate",
+                "description": "Potential issue",
+                "severity": "medium",
+                "locations": [],
+            },
+            "Foundry failed: assertion did not match.",
+            attempt=1,
+        )
+
+        assert result["status"] == "completed"
+        assert result["assessment"] == "likely_false"
+        assert result["poc_test_draft"] == ""
+
+
 class TestFoundryPocExecution:
     def test_foundry_runner_records_pass_only_from_isolated_executor(
         self,
