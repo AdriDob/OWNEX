@@ -537,6 +537,9 @@ def _persist_poc_drafts(
     for item in ai_triage.get("triage", []):
         if not isinstance(item, dict):
             continue
+        # A failed repair must never fall back to a stale draft from a prior attempt.
+        item.pop("poc_draft_path", None)
+        item.pop("poc_draft_sha256", None)
         draft = item.get("poc_test_draft")
         if item.get("assessment") != "likely_true":
             item["poc_draft_status"] = "skipped_not_likely_true"
