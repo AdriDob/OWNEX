@@ -201,7 +201,6 @@ def test_bugcrowd_v141_imports_latest_published_engagement_scope() -> None:
                             "target_groups": [{
                                 "id": "group-1",
                                 "name": "Web",
-                                "in_scope": True,
                                 "targets": [
                                     {
                                         "id": "target-1",
@@ -437,3 +436,83 @@ def test_bugcrowd_redacted_latest_published_brief_is_incomplete() -> None:
     assert program.complete is False
     assert len(program.assets) == 1
     assert program.assets[0].provider_in_scope is True
+
+
+
+def test_bugcrowd_partial_engagement_relationship_is_incomplete() -> None:
+    def handler(call):
+        return FakeResponse({
+            "data": [{
+                "type": "program",
+                "id": "program-4",
+                "attributes": {"code": "partial", "name": "Partial"},
+                "relationships": {
+                    "engagements": {
+                        "data": [{"type": "engagement", "id": "e4"}],
+                        "links": {
+                            "related": {
+                                "href": "https://api.bugcrowd.com/programs/program-4/engagements",
+                                "meta": {"count": 1, "total_hits": 2},
+                            }
+                        },
+                    }
+                },
+            }],
+            "included": [{
+                "type": "engagement",
+                "id": "e4",
+                "attributes": {"state": "active"},
+            }],
+        }) if call["path"] == "/programs" else FakeResponse({"data": []})
+
+    program = asyncio.run(
+        BugcrowdScopeProvider("u", "t", FakeClient(handler), request_delay=0.0).fetch_programs(1)
+    )[0]
+    assert program.complete is False
+    assert program.assets == []
+    assert any("partially included" in note for note in program.completeness_notes)
+
+
+def test_bugcrowd_missing_redacted_flag_is_incomplete() -> None:
+    def handler(call):
+        if call["path"] == "/programs":
+            return FakeResponse({
+                "data": [{
+                    "type": "program",
+                    "id": "program-5",
+                    "attributes": {"code": "unknown", "name": "Unknown"},
+                    "relationships": {
+                        "engagements": {"data": [{"type": "engagement", "id": "e5"}]}
+                    },
+                }],
+                "included": [{
+                    "type": "engagement",
+                    "id": "e5",
+                    "attributes": {"state": "active"},
+                }],
+            })
+        return FakeResponse({
+            "data": [{
+                "id": "brief-5",
+                "attributes": {
+                    "scope": {
+                        "target_groups": [{
+                            "id": "g5",
+                            "in_scope": True,
+                            "targets": [{
+                                "id": "t5",
+                                "name": "api.unknown.example",
+                                "category": "website",
+                                "url_location": "https://api.unknown.example",
+                            }],
+                        }]
+                    }
+                },
+            }]
+        })
+
+    program = asyncio.run(
+        BugcrowdScopeProvider("u", "t", FakeClient(handler), request_delay=0.0).fetch_programs(1)
+    )[0]
+    assert program.complete is False
+    assert any("redacted flag" in note for note in program.completeness_notes)
