@@ -1,6 +1,6 @@
 from typing import Any
 
-from cores.validation.gate import Verdict
+from cores.validation.gate import ReportGate, Verdict
 
 
 class ValidationError(Exception):
@@ -20,11 +20,18 @@ class ReportGenerator:
     ) -> dict[str, str]:
         severity = findings.get("severity", "medium")
 
-        if verdict and verdict.confidence < 0.6:
+        if verdict is None:
+            raise ValidationError("Cannot generate report without a validated verdict and evidence provenance")
+
+        if verdict.confidence < 0.6:
             raise ConfidenceThresholdError(f"Confidence {verdict.confidence:.2f} below 0.6 threshold")
 
-        if verdict and verdict.status != "confirmed":
+        if verdict.status != "confirmed":
             raise ValidationError(f"Cannot generate report: verdict status is '{verdict.status}', not 'confirmed'")
+
+        if not ReportGate().admit(verdict):
+            reason = ReportGate().reject_reason(verdict)
+            raise ValidationError(f"Cannot generate report: evidence is not submission-ready ({reason})")
 
         passed_rules = ""
         if verdict and verdict.validation.passed_rules:
