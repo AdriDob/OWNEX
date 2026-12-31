@@ -163,101 +163,137 @@ def test_hackerone_paginates_structured_scopes_until_last_page() -> None:
     assert [asset.value for asset in result[0].assets] == ["one.example"]
 
 
-def test_bugcrowd_uses_jsonapi_program_brief_and_explicit_group_scope() -> None:
+def test_bugcrowd_v141_imports_latest_published_engagement_scope() -> None:
     def handler(call):
         assert call["headers"]["Accept"] == "application/vnd.bugcrowd+json"
         assert call["headers"]["Authorization"] == "Token researcher:bc-token"
-        assert call["params"]["include"] == "current_brief.target_groups.targets"
-        return FakeResponse({
-            "data": [{
-                "type": "program",
-                "id": "program-uuid",
-                "attributes": {
-                    "code": "acme",
-                    "name": "Acme",
-                    "url": "https://bugcrowd.com/engagements/acme",
-                },
-                "relationships": {
-                    "current_brief": {
-                        "data": {"type": "program_brief", "id": "brief-1"}
-                    }
-                },
-            }],
-            "included": [
-                {
-                    "type": "program_brief",
-                    "id": "brief-1",
-                    "attributes": {"description": "Research rules"},
+        if call["path"] == "/programs":
+            assert call["params"]["include"] == "engagements"
+            return FakeResponse({
+                "data": [{
+                    "type": "program",
+                    "id": "program-uuid",
+                    "attributes": {"code": "acme", "name": "Acme"},
                     "relationships": {
-                        "target_groups": {
-                            "data": [{"type": "target_group", "id": "group-1"}]
+                        "engagements": {
+                            "data": [{"type": "engagement", "id": "engagement-1"}]
                         }
                     },
-                },
-                {
-                    "type": "target_group",
-                    "id": "group-1",
-                    "attributes": {"name": "Web targets", "in_scope": True},
-                    "relationships": {
-                        "targets": {"data": [{"type": "target", "id": "target-1"}]}
-                    },
-                },
-                {
-                    "type": "target",
-                    "id": "target-1",
+                }],
+                "included": [{
+                    "type": "engagement",
+                    "id": "engagement-1",
+                    "attributes": {"code": "acme-bounty", "state": "active"},
+                }],
+            })
+        if call["path"] == "/engagements/engagement-1/engagement_briefs":
+            assert call["params"] == {"page[limit]": 1, "page[offset]": 0}
+            return FakeResponse({
+                "data": [{
+                    "type": "engagement_brief",
+                    "id": "brief-1",
                     "attributes": {
-                        "name": "api.acme.example",
-                        "category": "Website",
-                        "uri": "https://api.acme.example",
-                        "description": "Test account only",
+                        "description": "Program policy",
+                        "additional_information": "Use the designated test accounts.",
+                        "published_at": "2026-12-20T00:00:00Z",
+                        "redacted": False,
+                        "scope": {
+                            "target_groups": [{
+                                "id": "group-1",
+                                "name": "Web",
+                                "in_scope": True,
+                                "targets": [
+                                    {
+                                        "id": "target-1",
+                                        "name": "Acme API",
+                                        "category": "website",
+                                        "url_location": "https://api.acme.example",
+                                        "eligible_for_bounty": True,
+                                    },
+                                    {
+                                        "id": "target-2",
+                                        "name": "Legacy site",
+                                        "category": "website",
+                                        "url_location": "https://legacy.acme.example",
+                                        "in_scope": False,
+                                    },
+                                ],
+                            }]
+                        },
                     },
-                },
-            ],
-        })
+                }]
+            })
+        raise AssertionError(f"Unexpected GET path: {call['path']}")
 
     client = FakeClient(handler)
-    programs = asyncio.run(BugcrowdScopeProvider("researcher", "bc-token", client).fetch_programs(10))
+    provider = BugcrowdScopeProvider("researcher", "bc-token", client, request_delay=0.0)
+    programs = asyncio.run(provider.fetch_programs(limit=10))
+
     assert len(programs) == 1
     program = programs[0]
     assert program.platform_program_id == "program-uuid"
+    assert program.handle == "acme"
+    assert program.platform_status == "active"
     assert program.complete is True
-    assert program.policy_text == "Research rules"
-    assert len(program.assets) == 1
+    assert "Program policy" in program.policy_text
+    assert "designated test accounts" in program.policy_text
+    assert len(program.assets) == 2
+    assert program.assets[0].value == "https://api.acme.example"
     assert program.assets[0].provider_in_scope is True
-    assert program.assets[0].instruction == "Test account only"
-    assert client.calls[0]["method"] == "GET"
-    assert client.calls[0]["path"] == "/programs"
+    assert program.assets[0].eligible_for_bounty is True
+    assert program.assets[1].provider_in_scope is False
+    assert len(program.raw_scope["published_briefs"]) == 1
+    assert all(call["method"] == "GET" for call in client.calls)
 
 
-def test_bugcrowd_without_explicit_scope_flag_is_imported_as_incomplete() -> None:
+def test_bugcrowd_missing_target_scope_flag_is_imported_incomplete() -> None:
     def handler(call):
+        if call["path"] == "/programs":
+            return FakeResponse({
+                "data": [{
+                    "type": "program",
+                    "id": "program-2",
+                    "attributes": {"code": "partial", "name": "Partial"},
+                    "relationships": {
+                        "engagements": {"data": [{"type": "engagement", "id": "e2"}]}
+                    },
+                }],
+                "included": [{
+                    "type": "engagement",
+                    "id": "e2",
+                    "attributes": {"state": "active"},
+                }],
+            })
         return FakeResponse({
             "data": [{
-                "type": "program",
-                "id": "p1",
-                "attributes": {"code": "acme", "name": "Acme"},
-                "relationships": {"current_brief": {"data": {"id": "b1"}}},
-            }],
-            "included": [
-                {
-                    "type": "program_brief", "id": "b1",
-                    "relationships": {"target_groups": {"data": [{"id": "g1"}]}},
+                "id": "brief-2",
+                "type": "engagement_brief",
+                "attributes": {
+                    "published_at": "2026-12-20T00:00:00Z",
+                    "redacted": False,
+                    "scope": {
+                        "target_groups": [{
+                            "id": "g2",
+                            "name": "Web",
+                            "targets": [{
+                                "id": "t2",
+                                "name": "api.partial.example",
+                                "category": "website",
+                                "url_location": "https://api.partial.example",
+                            }],
+                        }]
+                    },
                 },
-                {
-                    "type": "target_group", "id": "g1",
-                    "attributes": {"name": "Target group"},
-                    "relationships": {"targets": {"data": [{"id": "t1"}]}},
-                },
-                {
-                    "type": "target", "id": "t1",
-                    "attributes": {"name": "api.acme.example", "category": "Website"},
-                },
-            ],
+            }]
         })
 
-    program = asyncio.run(BugcrowdScopeProvider("u", "t", FakeClient(handler)).fetch_programs(1))[0]
+    program = asyncio.run(
+        BugcrowdScopeProvider("u", "t", FakeClient(handler), request_delay=0.0).fetch_programs(1)
+    )[0]
     assert program.complete is False
+    assert len(program.assets) == 1
     assert program.assets[0].provider_in_scope is None
+    assert program.completeness_notes
 
 
 def test_intigriti_scope_import_is_disabled_until_researcher_contract_is_verified() -> None:
@@ -317,7 +353,56 @@ def test_hackerone_scope_missing_asset_identifier_is_incomplete() -> None:
     assert program.completeness_notes
 
 
-def test_bugcrowd_partial_target_relationship_is_marked_incomplete() -> None:
+def test_bugcrowd_redacted_latest_published_brief_is_incomplete() -> None:
+    def handler(call):
+        if call["path"] == "/programs":
+            return FakeResponse({
+                "data": [{
+                    "type": "program",
+                    "id": "program-3",
+                    "attributes": {"code": "redacted", "name": "Redacted"},
+                    "relationships": {
+                        "engagements": {"data": [{"type": "engagement", "id": "e3"}]}
+                    },
+                }],
+                "included": [{
+                    "type": "engagement",
+                    "id": "e3",
+                    "attributes": {"state": "active"},
+                }],
+            })
+        return FakeResponse({
+            "data": [{
+                "id": "brief-3",
+                "type": "engagement_brief",
+                "attributes": {
+                    "redacted": True,
+                    "scope": {
+                        "target_groups": [{
+                            "id": "g3",
+                            "name": "Web",
+                            "in_scope": True,
+                            "targets": [{
+                                "id": "t3",
+                                "name": "api.redacted.example",
+                                "category": "website",
+                                "url_location": "https://api.redacted.example",
+                                "in_scope": True,
+                            }],
+                        }]
+                    },
+                },
+            }]
+        })
+
+    program = asyncio.run(
+        BugcrowdScopeProvider("u", "t", FakeClient(handler), request_delay=0.0).fetch_programs(1)
+    )[0]
+    assert program.complete is False
+    assert len(program.assets) == 1
+    assert program.assets[0].provider_in_scope is True
+    assert any("redacted" in note.lower() for note in program.completeness_notes)
+
     def handler(call):
         return FakeResponse({
             "data": [{
