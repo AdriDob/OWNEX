@@ -1,0 +1,242 @@
+"""No-network tests for the autonomous local security research runner."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from scripts import security_research_autopilot as autopilot
+
+
+def _program(**overrides: Any) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "slug": "sample-protocol",
+        "project": "Sample Protocol",
+        "isPaused": False,
+        "inviteOnly": False,
+        "maxBounty": 100000,
+        "rewards": [
+            {
+                "severity": "high",
+                "assetType": "smart_contract",
+                "minReward": 5000,
+                "maxReward": 25000,
+                "rewardModel": "range",
+            }
+        ],
+        "assets": [
+            {
+                "type": "smart_contract",
+                "url": "https://github.com/sample-org/sample-contracts",
+            }
+        ],
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _slither_result() -> SimpleNamespace:
+    return SimpleNamespace(
+        evidence={
+            "detector": "reentrancy-eth",
+            "elements": [
+                {
+                    "source_mapping": {
+                        "filename_relative": "contracts/Vault.sol",
+                        "start": 120,
+                        "lines": [12, 13, 14],
+                    }
+                }
+            ],
+        },
+        target="contracts/Vault.sol:Vault.withdraw",
+        name="reentrancy-eth: external call before state update",
+        result_type="reentrancy",
+        severity="high",
+        confidence=0.9,
+        description="The external call is reached before the withdrawal balance is reduced.",
+    )
+
+
+class TestExplicitScopeSelection:
+    def test_exact_github_repository_asset_is_accepted(self) -> None:
+        result = autopilot._github_scope_asset(
+            {"type": "smart_contract", "url": "https://github.com/sample-org/sample-contracts"}
+        )
+
+        assert result is not None
+        assert result["repo_url"] == "https://github.com/sample-org/sample-contracts.git"
+        assert result["scope_subpath"] == ""
+
+    def test_tree_url_is_limited_to_declared_subdirectory(self) -> None:
+        result = autopilot._github_scope_asset(
+            {"type": "smart_contract", "url": "https://github.com/sample-org/sample-contracts/tree/main/contracts/vault"}
+        )
+
+        assert result is not None
+        assert result["scope_subpath"] == "contracts/vault"
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://github.com/sample-org/sample-contracts",
+            "https://github.com.evil.example/sample-org/sample-contracts",
+            "https://user:token@github.com/sample-org/sample-contracts",
+            "https://github.com:8443/sample-org/sample-contracts",
+            "https://github.com/sample-org/sample-contracts/issues/1",
+            "https://github.com/sample-org/sample-contracts?tab=readme",
+            " https://github.com/sample-org/sample-contracts",
+            "https://github.com/sample-org/%2e%2e",
+        ],
+    )
+    def test_ambiguous_or_untrusted_github_urls_are_rejected(self, url: str) -> None:
+        assert autopilot._github_scope_asset({"type": "smart_contract", "url": url}) is None
+
+    def test_project_github_url_does_not_substitute_for_scope_asset(self) -> None:
+        program = _program(
+            githubUrl="https://github.com/sample-org/sample-contracts",
+            assets=[{"type": "smart_contract", "url": "0x1234"}],
+        )
+
+        assert autopilot.explicit_in_scope_repositories(program) == []
+
+    def test_program_requires_explicit_repository_and_reward_floor(self) -> None:
+        without_repo = _program(assets=[{"type": "smart_contract", "url": "0x1234"}])
+        without_reward_floor = _program(
+            rewards=[{"severity": "high", "minReward": None, "maxReward": 25000}]
+        )
+        paused = _program(isPaused=True)
+        invite_only = _program(inviteOnly=True)
+
+        eligible = autopilot.eligible_programs(
+            [without_repo, without_reward_floor, paused, invite_only, _program()]
+        )
+
+        assert [item["slug"] for item in eligible] == ["sample-protocol"]
+        assert eligible[0]["best_reward_floor_usd"] == 5000
+
+
+class TestSourceBoundary:
+    def test_source_discovery_skips_vendor_build_output_and_symlinks(self, tmp_path: Path) -> None:
+        (tmp_path / "contracts").mkdir()
+        (tmp_path / "vendor").mkdir()
+        (tmp_path / "out").mkdir()
+        (tmp_path / "contracts" / "Vault.sol").write_text("contract Vault {}", encoding="utf-8")
+        (tmp_path / "vendor" / "Dependency.sol").write_text("contract Dependency {}", encoding="utf-8")
+        (tmp_path / "out" / "Generated.sol").write_text("contract Generated {}", encoding="utf-8")
+        external = tmp_path.parent / "external.sol"
+        external.write_text("contract External {}", encoding="utf-8")
+        try:
+            (tmp_path / "contracts" / "External.sol").symlink_to(external)
+        except OSError:
+            pytest.skip("Symlinks are unavailable in this test environment")
+
+        paths = autopilot._source_files(tmp_path)
+
+        assert [path.relative_to(tmp_path).as_posix() for path in paths] == ["contracts/Vault.sol"]
+
+    def test_scope_subdirectory_cannot_escape_cloned_repository(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="escaped"):
+            autopilot._source_files(tmp_path, "../outside")
+
+
+class TestFindingEvidenceAndReadiness:
+    def test_static_analyzer_result_is_only_a_hypothesis(self, tmp_path: Path) -> None:
+        finding = autopilot._result_to_finding(
+            _slither_result(),
+            tmp_path,
+            "sample-protocol",
+            "a" * 40,
+        )
+
+        assert finding["classification"] == "hypothesis"
+        assert finding["validation_status"] == "not_reproduced"
+        assert finding["submission_status"] == "not_ready"
+        assert finding["poc_verified"] is False
+        assert finding["locations"][0]["file"] == "contracts/Vault.sol"
+
+    def test_submission_readiness_requires_verified_local_poc_scope_and_impact(self, tmp_path: Path) -> None:
+        evidence_dir = tmp_path / "evidence"
+        evidence_dir.mkdir()
+        (evidence_dir / "reproduction.txt").write_text("local PoC passed", encoding="utf-8")
+        valid = {
+            "classification": "confirmed",
+            "validation_status": "reproduced_locally",
+            "poc_verified": True,
+            "poc_artifact": "reproduction.txt",
+            "impact_demonstrated": True,
+            "scope_verified": True,
+        }
+
+        assert autopilot.finding_ready_for_manual_submission(valid, evidence_dir) is True
+        assert autopilot.finding_ready_for_manual_submission(
+            {**valid, "poc_artifact": "../outside.txt"}, evidence_dir
+        ) is False
+        assert autopilot.finding_ready_for_manual_submission(
+            {**valid, "impact_demonstrated": False}, evidence_dir
+        ) is False
+        assert autopilot.finding_ready_for_manual_submission(
+            {**valid, "validation_status": "not_reproduced"}, evidence_dir
+        ) is False
+
+    def test_legacy_detached_agent_jobs_are_quarantined(self, tmp_path: Path) -> None:
+        state_path = tmp_path / "STATE.json"
+        state_path.write_text(
+            json.dumps({"jobs": [{"id": "old-job", "status": "building", "pid": 12345}]}),
+            encoding="utf-8",
+        )
+
+        state = autopilot._load_state(state_path)
+
+        assert state["jobs"]["old-job"]["status"] == "legacy_agent_job_quarantined"
+        assert "not resumed" in state["jobs"]["old-job"]["note"]
+
+
+def test_research_job_persists_snapshot_analysis_and_handoff_without_promoting_hypotheses(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_clone(_url: str, destination: Path) -> str:
+        contracts = destination / "contracts"
+        contracts.mkdir(parents=True)
+        (contracts / "Vault.sol").write_text("contract Vault {}", encoding="utf-8")
+        return "b" * 40
+
+    monkeypatch.setattr(autopilot, "_clone_scoped_repository", fake_clone)
+    monkeypatch.setattr(autopilot, "_run_slither", lambda _root, _files: ([_slither_result()], []))
+
+    program = {
+        "slug": "sample-protocol",
+        "title": "Sample Protocol",
+        "program_url": "https://immunefi.com/bug-bounty/sample-protocol/information/",
+        "program_snapshot": {"slug": "sample-protocol", "project": "Sample Protocol"},
+        "reward_schedule": [{"severity": "high", "min_reward_usd": 5000}],
+    }
+    repo_asset = {
+        "repo_url": "https://github.com/sample-org/sample-contracts.git",
+        "repo_name": "sample-org-sample-contracts",
+        "scope_subpath": "",
+        "scope_asset_url": "https://github.com/sample-org/sample-contracts",
+        "scope_asset_type": "smart_contract",
+    }
+
+    job = autopilot._save_job(tmp_path, "sample-job", program, repo_asset)
+
+    job_dir = tmp_path / "jobs" / "sample-job"
+    findings = json.loads((job_dir / "artifacts" / "findings.json").read_text(encoding="utf-8"))
+    persisted_state = json.loads((job_dir / "artifacts" / "job.json").read_text(encoding="utf-8"))
+
+    assert job["status"] == "needs_local_poc"
+    assert job["finding_count"] == 1
+    assert persisted_state["commit"] == "b" * 40
+    assert findings[0]["classification"] == "hypothesis"
+    assert findings[0]["poc_verified"] is False
+    assert (job_dir / "FINDINGS.md").is_file()
+    assert (job_dir / "SUBMISSION_NOTES.md").is_file()
+    report = (job_dir / "FINDINGS.md").read_text(encoding="utf-8")
+    assert "NOT_READY_FOR_MANUAL_SUBMISSION" in report
+    assert "hypotheses, not confirmed vulnerabilities" in report
