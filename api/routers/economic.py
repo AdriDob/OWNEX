@@ -6,8 +6,10 @@ import contextlib
 import json
 import logging
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import asc, desc
 from sqlalchemy import func as sa_func
 from sqlalchemy.orm import Session
@@ -1320,3 +1322,48 @@ def get_monthly_revenue():
         return {"months": [], "total": 0}
     finally:
         session.close()
+
+
+# ═══════════════════════════════════════════════════════════════════
+# USER-DECLARED PERSONAL FINANCES — no receipt or account monitoring
+# ═══════════════════════════════════════════════════════════════════
+
+
+class ManualFinancesRequest(BaseModel):
+    """Budget and investable capital entered directly by the user."""
+
+    budget: dict[str, Any] = Field(default_factory=dict)
+    budget_period: Literal["weekly", "monthly", "yearly"] = "monthly"
+    available_to_invest: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.get("/manual-finances")
+def read_manual_finances() -> dict[str, Any]:
+    """Read the user's own budget and investable-capital declarations."""
+    from cores.economy.manual_finances import ManualFinanceStoreError, get_manual_finances
+
+    try:
+        return get_manual_finances()
+    except ManualFinanceStoreError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.put("/manual-finances")
+def update_manual_finances(body: ManualFinancesRequest) -> dict[str, Any]:
+    """Replace the user's declared budget and investable capital.
+
+    This endpoint does not query banks, wallets, exchanges, payout records,
+    payment receipts or any external account.
+    """
+    from cores.economy.manual_finances import ManualFinanceStoreError, set_manual_finances
+
+    try:
+        return set_manual_finances(
+            budget=body.budget,
+            budget_period=body.budget_period,
+            available_to_invest=body.available_to_invest,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ManualFinanceStoreError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
