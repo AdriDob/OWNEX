@@ -328,9 +328,9 @@ class OpenAICompatibleAdapter(AIProviderProtocol):
     ):
         self._provider_id = provider_id
         self._name = name
-        self._api_key = api_key or os.getenv(env_key, "") if env_key else ""
-        self._base_url = (base_url or os.getenv(env_base, "")).rstrip("/") if base_url or env_base else ""
-        self._model = model or os.getenv(env_model, "") if env_model else ""
+        self._api_key = api_key or (os.getenv(env_key, "") if env_key else "")
+        self._base_url = (base_url or (os.getenv(env_base, "") if env_base else "")).rstrip("/")
+        self._model = model or (os.getenv(env_model, "") if env_model else "")
         self._pricing = pricing
         self._capabilities = capabilities or {Capability.CHAT}
         self._max_context = max_context
