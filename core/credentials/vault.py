@@ -195,8 +195,9 @@ def validate_credentials(platform: str) -> tuple[bool, list[str]]:
         "freelancer_micro": ["api_key"],
         "linkedin": ["client_id", "client_secret"],
         "opyre_micro": ["api_key"],
-        "hackerone": ["api_username", "api_token"],
-        "bugcrowd": ["api_username", "api_token"],
+        # Legacy connection checks remain separate from researcher scope sync.
+        "hackerone": ["api_key"],
+        "bugcrowd": ["api_key"],
         "intigriti": ["api_key"],
         "synack": ["api_key"],
         "yeswehack": ["api_key"],
@@ -782,3 +783,27 @@ def get_expiring_credentials(days_threshold: int = 7) -> dict[str, Any]:
         "credentials": expiring,
         "timestamp": datetime.now(UTC).isoformat(),
     }
+
+
+
+def validate_scope_import_credentials(
+    platform: str,
+    credentials: dict[str, str] | None = None,
+) -> tuple[bool, list[str]]:
+    """Validate credentials specifically for read-only program-scope imports.
+
+    This does not change the legacy credential contract used by existing
+    integrations and report submission adapters.
+    """
+    normalized = platform.strip().lower()
+    if normalized == "intigriti":
+        return False, ["official_researcher_scope_api_not_supported"]
+    required = {
+        "hackerone": ["api_username", "api_token"],
+        "bugcrowd": ["api_username", "api_token"],
+    }
+    if normalized not in required:
+        return False, ["unsupported_scope_provider"]
+    creds = credentials if credentials is not None else get_platform_credentials(normalized)
+    missing = [field for field in required[normalized] if not creds.get(field)]
+    return len(missing) == 0, missing
