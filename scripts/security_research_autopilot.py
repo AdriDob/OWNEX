@@ -1,175 +1,723 @@
 #!/usr/bin/env python3
-"""Security-research autopilot — Immunefi programs, local analysis only.
+"""Autonomous, local-only security research for explicitly in-scope source repositories.
 
-Reads the security radar output (~/.ownex/security_bounty_radar/latest.json),
-picks the top unattempted programs, and launches detached `devin -p`
-research sessions (scope extraction -> clone -> static analysis ->
-FINDINGS.md + SUBMISSION_NOTES.md for human verification).
+The runner reads the public Immunefi catalog, selects active programs with a
+published per-severity reward schedule, and clones only GitHub repositories
+whose exact repository URL is itself listed as a program scope asset.
 
-Hard rules baked into every prompt: in-scope assets only, no live/mainnet
-testing, no report submission — the human verifies and submits.
+It performs source-only Slither analysis. It never sends requests to program
+assets, executes target code, runs project build scripts, tests a live service,
+claims a bounty, opens a PR, or submits a report. Static detections remain
+hypotheses until a separate local PoC has reproduced impact.
 
-State: ~/.ownex/security_research/STATE.json + <program>/ dirs.
-Usage: python scripts/security_research_autopilot.py [--dry-run]
+Artifacts and resumable state are stored under ~/.ownex/security_research.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import logging
+import os
+import re
+import shutil
 import subprocess
+import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlsplit
 
-ROOT = Path.home() / ".ownex" / "security_research"
-STATE_PATH = ROOT / "STATE.json"
-RADAR_JSON = Path.home() / ".ownex" / "security_bounty_radar" / "latest.json"
-DEVIN_BIN = "/home/adriel/.local/bin/devin"
-MAX_ACTIVE = 3
-MIN_REWARD_USD = 50_000
-PROGRAM_PAGE = "https://immunefi.com/bug-bounty/{slug}/"
+logger = logging.getLogger("ownex.security_research.autopilot")
 
-PROMPT = """You are doing AUTHORIZED security research for a bug-bounty program. Work ONLY inside this directory.
-
-Program: {title} on Immunefi — {url} — see page for max reward.
-
-STRICT RULES (Immunefi policy — violation = ban):
-- ONLY analyze code/assets explicitly listed in the program's published scope. Fetch the Immunefi page first and record the exact in-scope repos/addresses/files in SCOPE.md.
-- NO testing against mainnet, public testnet, or any live service. NO traffic-generating scans against live endpoints.
-- Local/static analysis only: clone repos, read code, run local tools (cargo audit, semgrep, manual review of value-handling paths).
-- Do NOT submit anything. Output is a research report for human verification.
-
-Steps:
-1. Fetch the Immunefi program page; extract scope (repos, contracts, severity criteria, out-of-scope).
-2. Save scope to SCOPE.md.
-3. Clone in-scope public repos (shallow) into ./repos/.
-4. Run local analysis: dependency audits + targeted manual review of value-handling paths (swap/LP math, fee accounting, oracle use, access control, upgradeability).
-5. Write FINDINGS.md: for each candidate — file:line, vulnerability hypothesis, impact estimate vs program severity table, and a local PoC sketch the human can run. Clearly mark confidence and what needs human verification.
-6. Write SUBMISSION_NOTES.md: how the human submits on Immunefi if a finding verifies.
-
-Report at the end: repos analyzed, tools run, candidate count, top 3 hypotheses.
-"""
+IMMUNEFI_BOUNTIES_URL = "https://immunefi.com/public-api/bounties.json"
+DEFAULT_ROOT = Path.home() / ".ownex" / "security_research"
+DEFAULT_RADAR = Path.home() / ".ownex" / "security_bounty_radar" / "latest.json"
+MAX_PROGRAMS_PER_TICK = 3
+MAX_SOLIDITY_FILES = 250
+MAX_SOURCE_FILE_BYTES = 1_000_000
+SLITHER_TIMEOUT_SECONDS = 120
+GIT_TIMEOUT_SECONDS = 180
+EXCLUDED_DIRS = {
+    ".git",
+    ".cache",
+    ".venv",
+    "node_modules",
+    "vendor",
+    "lib",
+    "out",
+    "broadcast",
+    "artifacts",
+    "build",
+    "dist",
+}
+REPO_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 
 def _now() -> str:
-    return datetime.now(UTC).isoformat()
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def _load(path: Path, default):
+def _load_json(path: Path, default: Any) -> Any:
     try:
-        return json.loads(path.read_text())
-    except Exception:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, TypeError):
         return default
 
 
-def _save(path: Path, data) -> None:
+def _atomic_write_text(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=1))
+    temp_path = path.with_name(path.name + ".tmp")
+    temp_path.write_text(content, encoding="utf-8")
+    temp_path.replace(path)
 
 
-def _pid_alive(pid) -> bool:
-    try:
-        import os
-
-        os.kill(int(pid), 0)
-        return True
-    except Exception:
-        return False
+def _save_json(path: Path, data: Any) -> None:
+    _atomic_write_text(path, json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
 
 
 def _slug_from_url(url: str) -> str:
-    return url.rstrip("/").rsplit("/", 1)[-1] or "unknown"
+    return url.rstrip("/").rsplit("/", 1)[-1].strip().lower()
 
 
-def _candidates() -> list[dict]:
-    radar = _load(RADAR_JSON, {})
-    out = []
-    for item in radar.get("items", []):
-        if item.get("circuit") != "security" or item.get("platform") != "immunefi":
-            continue
-        url = item.get("url") or ""
-        if "/bug-bounty/" not in url:
-            continue
-        reward = item.get("reward_usd") or item.get("reward_max") or item.get("reward") or 0
-        try:
-            reward = float(reward)
-        except (TypeError, ValueError):
-            reward = 0.0
-        if reward and reward < MIN_REWARD_USD:
-            continue
-        out.append({"slug": _slug_from_url(url), "title": item.get("title") or "", "url": url, "reward": reward})
-    return out
+def _number(value: Any) -> float:
+    try:
+        return float(str(value).replace(",", "").replace("$", "").strip())
+    except (TypeError, ValueError):
+        return 0.0
 
 
-def tick(dry_run: bool = False) -> dict:
-    ROOT.mkdir(parents=True, exist_ok=True)
-    state = _load(STATE_PATH, {"jobs": []})
-    jobs = state.setdefault("jobs", [])
-    stats = {"candidates": 0, "launched": 0, "active": 0, "done": 0}
-
-    # reconcile
-    for job in jobs:
-        d = Path(job.get("dir") or ROOT / str(job.get("program") or job["id"]))
-        if job.get("status") == "building":
-            if (d / "FINDINGS.md").exists():
-                job["status"] = "done"
-                job["finished_at"] = _now()
-                stats["done"] += 1
-            elif not _pid_alive(job.get("pid")):
-                job["status"] = "failed"
-                job["finished_at"] = _now()
-        if job.get("status") == "building":
-            stats["active"] += 1
-    _save(STATE_PATH, state)
-
-    attempted = {j["id"] for j in jobs}
-    for cand in _candidates():
-        stats["candidates"] += 1
-        jid = f"security-{cand['slug']}"
-        if jid in attempted or stats["active"] >= MAX_ACTIVE:
+def _reward_schedule(program: dict[str, Any]) -> list[dict[str, Any]]:
+    """Keep only per-severity rewards with an explicit positive lower bound."""
+    rows: list[dict[str, Any]] = []
+    rewards = program.get("rewards")
+    if not isinstance(rewards, list):
+        return rows
+    for item in rewards:
+        if not isinstance(item, dict):
             continue
-        pdir = ROOT / cand["slug"]
-        if (pdir / "FINDINGS.md").exists():
+        minimum = _number(item.get("minReward"))
+        maximum = _number(item.get("maxReward"))
+        if minimum <= 0 or maximum < minimum:
             continue
-        if dry_run:
-            print(f"[dry] would research {jid} ({cand['title'][:60]})")
-            continue
-        pdir.mkdir(parents=True, exist_ok=True)
-        (pdir / "prompt.txt").write_text(
-            PROMPT.format(title=cand["title"], url=cand["url"])
+        rows.append(
+            {
+                "severity": str(item.get("severity") or "unknown").lower(),
+                "asset_type": str(item.get("assetType") or ""),
+                "min_reward_usd": minimum,
+                "max_reward_usd": maximum,
+                "fixed": minimum == maximum,
+                "reward_model": str(item.get("rewardModel") or ""),
+            }
         )
-        with open(pdir / "build.log", "ab") as log:
-            proc = subprocess.Popen(
-                [
-                    DEVIN_BIN, "-p", "--prompt-file", str(pdir / "prompt.txt"),
-                    "--permission-mode", "dangerous",
-                    "--respect-workspace-trust", "false", "--verbosity", "1",
-                ],
-                cwd=pdir,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-        jobs.append({
-            "id": jid, "status": "building", "pid": proc.pid,
-            "platform": "immunefi", "program": cand["slug"],
-            "max_reward_usd": cand["reward"], "dir": str(pdir),
-            "started_at": _now(),
-        })
-        stats["launched"] += 1
-        stats["active"] += 1
-        attempted.add(jid)
-    _save(STATE_PATH, state)
+    return rows
+
+
+def _github_scope_asset(asset: dict[str, Any]) -> dict[str, str] | None:
+    """Return a repo and optional subdirectory only when the asset URL is in scope.
+
+    A project-level githubUrl field is intentionally insufficient. The GitHub
+    URL must appear in the published assets list so the cloned repository is
+    directly covered by the program's own scope declaration.
+    """
+    raw_url = asset.get("url")
+    if not isinstance(raw_url, str):
+        return None
+    try:
+        parsed = urlsplit(raw_url.strip())
+        if (
+            parsed.scheme.lower() != "https"
+            or (parsed.hostname or "").lower() not in {"github.com", "www.github.com"}
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+        ):
+            return None
+        parts = [unquote(part) for part in parsed.path.strip("/").split("/") if part]
+    except (TypeError, ValueError):
+        return None
+    if len(parts) < 2 or not all(REPO_ID_RE.fullmatch(part) for part in parts[:2]):
+        return None
+    owner, name = parts[0], parts[1]
+    if name.endswith(".git"):
+        name = name[:-4]
+    if not owner or not name:
+        return None
+
+    subpath = ""
+    if len(parts) == 2:
+        pass
+    elif len(parts) >= 4 and parts[2] == "tree":
+        # A tree URL is scope-limited to the named repository subdirectory.
+        subpath = "/".join(parts[4:])
+    else:
+        return None
+
+    return {
+        "repo_url": f"https://github.com/{owner}/{name}.git",
+        "repo_name": f"{owner}-{name}",
+        "scope_subpath": subpath,
+        "scope_asset_url": raw_url,
+        "scope_asset_type": str(asset.get("type") or "unknown"),
+    }
+
+
+def explicit_in_scope_repositories(program: dict[str, Any]) -> list[dict[str, str]]:
+    assets = program.get("assets")
+    if not isinstance(assets, list):
+        return []
+    found: dict[str, dict[str, str]] = {}
+    for asset in assets:
+        if not isinstance(asset, dict):
+            continue
+        candidate = _github_scope_asset(asset)
+        if candidate:
+            found[candidate["repo_url"] + "::" + candidate["scope_subpath"]] = candidate
+    return list(found.values())
+
+
+def _load_catalog(timeout: int = 45) -> list[dict[str, Any]]:
+    request = urllib.request.Request(
+        IMMUNEFI_BOUNTIES_URL,
+        headers={"User-Agent": "OWNEX-Security-Research/1.0"},
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:  # public catalog only
+        payload = json.loads(response.read())
+    if not isinstance(payload, list):
+        raise ValueError("Immunefi public catalog returned an unexpected payload.")
+    return [item for item in payload if isinstance(item, dict)]
+
+
+def _load_radar(path: Path) -> dict[str, dict[str, Any]]:
+    payload = _load_json(path, {})
+    items = payload.get("items", []) if isinstance(payload, dict) else []
+    result: dict[str, dict[str, Any]] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "")
+        slug = _slug_from_url(url) if "/bug-bounty/" in url else ""
+        if slug and item.get("circuit") == "security":
+            result[slug] = item
+    return result
+
+
+def eligible_programs(
+    catalog: list[dict[str, Any]],
+    radar: dict[str, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Select active, public bounty programs with scoped source and reward floors."""
+    radar = radar or {}
+    candidates: list[dict[str, Any]] = []
+    for program in catalog:
+        slug = str(program.get("slug") or "").strip().lower()
+        if not slug or program.get("isPaused") or program.get("inviteOnly"):
+            continue
+        reward_rows = _reward_schedule(program)
+        repositories = explicit_in_scope_repositories(program)
+        if not reward_rows or not repositories:
+            continue
+        radar_item = radar.get(slug, {})
+        candidates.append(
+            {
+                "slug": slug,
+                "title": str(program.get("project") or program.get("name") or slug),
+                "program_url": f"https://immunefi.com/bug-bounty/{slug}/information/",
+                "max_reward_usd": _number(program.get("maxBounty")),
+                "best_reward_floor_usd": max(row["min_reward_usd"] for row in reward_rows),
+                "reward_schedule": reward_rows,
+                "repositories": repositories,
+                "program_snapshot": program,
+                "radar_score": _number(radar_item.get("score")),
+                "last_updated": str(program.get("updatedAt") or program.get("lastUpdated") or ""),
+            }
+        )
+    candidates.sort(
+        key=lambda item: (
+            -item["radar_score"],
+            -item["best_reward_floor_usd"],
+            item["slug"],
+        )
+    )
+    return candidates
+
+
+def _git(command: list[str], cwd: Path | None = None) -> str:
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    completed = subprocess.run(
+        command,
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=GIT_TIMEOUT_SECONDS,
+        check=False,
+    )
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "git command failed")[-3000:]
+        raise RuntimeError(detail)
+    return completed.stdout.strip()
+
+
+def _clone_scoped_repository(repo_url: str, destination: Path) -> str:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists():
+        shutil.rmtree(destination)
+    _git(["git", "clone", "--depth", "1", "--filter=blob:none", repo_url, str(destination)])
+    return _git(["git", "rev-parse", "HEAD"], cwd=destination)
+
+
+def _source_files(repo_path: Path, scope_subpath: str = "") -> list[Path]:
+    root = (repo_path / scope_subpath).resolve() if scope_subpath else repo_path.resolve()
+    repo_root = repo_path.resolve()
+    if root != repo_root and repo_root not in root.parents:
+        raise ValueError("Scope subdirectory escaped the cloned repository.")
+    if not root.is_dir():
+        return []
+
+    files: list[Path] = []
+    for path in root.rglob("*.sol"):
+        relative_parts = path.relative_to(root).parts
+        if any(part in EXCLUDED_DIRS or part.startswith(".") for part in relative_parts):
+            continue
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            resolved = path.resolve(strict=True)
+            if repo_root not in resolved.parents:
+                continue
+            if path.stat().st_size > MAX_SOURCE_FILE_BYTES:
+                continue
+        except OSError:
+            continue
+        files.append(path)
+        if len(files) >= MAX_SOLIDITY_FILES:
+            break
+    return sorted(files)
+
+
+def _result_to_finding(result: Any, repo_path: Path, program_slug: str, commit: str) -> dict[str, Any]:
+    evidence = getattr(result, "evidence", {}) or {}
+    elements = evidence.get("elements", []) if isinstance(evidence, dict) else []
+    locations: list[dict[str, Any]] = []
+    for element in elements:
+        if not isinstance(element, dict):
+            continue
+        mapping = element.get("source_mapping") or {}
+        if not isinstance(mapping, dict):
+            continue
+        filename = str(mapping.get("filename_relative") or "")
+        start = mapping.get("start")
+        lines = mapping.get("lines") or []
+        locations.append(
+            {
+                "file": filename,
+                "start": start,
+                "lines": [int(line) for line in lines if isinstance(line, int)],
+            }
+        )
+
+    detector = str(evidence.get("detector") or "") if isinstance(evidence, dict) else ""
+    target = str(getattr(result, "target", "") or "")
+    summary = str(getattr(result, "name", "") or "Static-analysis candidate")
+    fingerprint_data = {
+        "program": program_slug,
+        "commit": commit,
+        "detector": detector,
+        "target": target,
+        "summary": summary,
+    }
+    finding_id = hashlib.sha256(
+        json.dumps(fingerprint_data, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()[:16]
+    return {
+        "id": finding_id,
+        "program": program_slug,
+        "commit": commit,
+        "source": "slither",
+        "detector": detector,
+        "vulnerability_type": str(getattr(result, "result_type", "unknown")),
+        "title": summary[:240],
+        "description": str(getattr(result, "description", "") or ""),
+        "severity": str(getattr(result, "severity", "unknown")).lower(),
+        "confidence": float(getattr(result, "confidence", 0.0) or 0.0),
+        "target": target,
+        "locations": locations,
+        "evidence": evidence,
+        "classification": "hypothesis",
+        "validation_status": "not_reproduced",
+        "submission_status": "not_ready",
+        "poc_verified": False,
+        "repo_relative_path": str(Path(target).as_posix()) if target else "",
+    }
+
+
+def _render_findings_markdown(
+    program: dict[str, Any],
+    repo: dict[str, Any],
+    findings: list[dict[str, Any]],
+    tool_errors: list[str],
+) -> str:
+    lines = [
+        f"# Static security research — {program['title']}",
+        "",
+        f"- Program: {program['program_url']}",
+        f"- Repository: {repo['repo_url']}",
+        f"- Scope asset: {repo['scope_asset_url']}",
+        f"- Commit: {repo['commit']}",
+        "- Research mode: local source analysis only",
+        "- Submission: disabled",
+        "",
+        "## Result",
+        "",
+        f"Slither produced {len(findings)} candidate(s). These are hypotheses, not confirmed vulnerabilities.",
+        "No target endpoint, mainnet, public testnet, or live service was contacted.",
+        "",
+    ]
+    if not findings:
+        lines.append("No candidate was produced by the configured static analyzer.")
+        lines.append("")
+    for index, finding in enumerate(findings, start=1):
+        lines.extend(
+            [
+                f"## Candidate {index}: {finding['title']}",
+                "",
+                f"- ID: {finding['id']}",
+                f"- Detector: {finding['detector'] or 'unknown'}",
+                f"- Type: {finding['vulnerability_type']}",
+                f"- Severity signal: {finding['severity']}",
+                f"- Analyzer confidence: {finding['confidence']:.0%}",
+                "- State: HYPOTHESIS_NEEDS_LOCAL_POC",
+                "",
+                str(finding["description"]).strip(),
+                "",
+                "### Source locations",
+            ]
+        )
+        if finding["locations"]:
+            for location in finding["locations"][:10]:
+                line_numbers = ",".join(str(value) for value in location["lines"][:12])
+                lines.append(f"- {location['file']} (lines: {line_numbers or 'not supplied'})")
+        else:
+            lines.append(f"- {finding['target'] or 'Source location not supplied by analyzer'}")
+        lines.extend(
+            [
+                "",
+                "### Required autonomous validation",
+                "- Trace the complete state/value flow and rule out intended behavior.",
+                "- Check the program's known-issue list, exclusions, and prior audits.",
+                "- Build a deterministic PoC using only a local test environment or isolated fork permitted by the program.",
+                "- Demonstrate the impact without touching a live service.",
+                "- Preserve the exact test command, output, source commit, and evidence hashes.",
+                "",
+            ]
+        )
+    if tool_errors:
+        lines.extend(["## Analyzer limitations", ""])
+        lines.extend(f"- {error}" for error in tool_errors)
+        lines.append("")
+    lines.extend(
+        [
+            "## Readiness",
+            "",
+            "STATUS: NOT_READY_FOR_MANUAL_SUBMISSION",
+            "",
+            "A static detector result alone is never submission-ready. OWNEX must first reproduce an in-scope security impact in a local PoC and preserve the successful test evidence. No human input is requested by this workflow; incomplete items remain saved for later autonomous work.",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _render_submission_notes(program: dict[str, Any], repo: dict[str, Any], finding_count: int) -> str:
+    return "\n".join(
+        [
+            f"# Manual handoff — {program['title']}",
+            "",
+            f"- Program: {program['program_url']}",
+            f"- Scoped repository: {repo['repo_url']}",
+            f"- Scope asset: {repo['scope_asset_url']}",
+            f"- Source commit: {repo['commit']}",
+            f"- Static candidates: {finding_count}",
+            "- Current state: NOT_READY_FOR_MANUAL_SUBMISSION",
+            "",
+            "OWNEX never submits reports. Before a manual submission is appropriate, the autonomous pipeline must save:",
+            "",
+            "1. A locally reproducible PoC and successful test output.",
+            "2. Exact affected file, function, line range, and source commit.",
+            "3. A clear attacker precondition and demonstrated security impact.",
+            "4. Program-scope and exclusion checks, plus duplicate/known-issue review.",
+            "5. A complete report draft and hashes for all evidence files.",
+            "",
+            "This file is a handoff checklist, not a claim that the current candidate is valid.",
+            "",
+        ]
+    )
+
+
+def _run_slither(repo_path: Path, files: list[Path]) -> tuple[list[Any], list[str]]:
+    from cores.tools.slither import SlitherTool
+
+    tool = SlitherTool()
+    if not tool.is_available():
+        return [], ["Slither is not installed or is unavailable; no source was marked as audited."]
+    findings: list[Any] = []
+    errors: list[str] = []
+    for source_path in files:
+        try:
+            findings.extend(tool.scan_source(source_path, timeout=SLITHER_TIMEOUT_SECONDS))
+        except Exception as exc:  # continue the queue; preserve the blocker
+            errors.append(f"{source_path.relative_to(repo_path)}: {type(exc).__name__}: {exc}")
+    return findings, errors
+
+
+def _safe_job_id(slug: str, repo_name: str, scope_subpath: str) -> str:
+    raw = f"{slug}-{repo_name}-{scope_subpath}".lower()
+    safe = re.sub(r"[^a-z0-9_-]+", "-", raw).strip("-")[:90]
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:8]
+    return f"{safe}-{digest}"
+
+
+def _save_job(
+    root: Path,
+    job_id: str,
+    program: dict[str, Any],
+    repo_asset: dict[str, str],
+    *,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    job_dir = root / "jobs" / job_id
+    repo_dir = job_dir / "repository"
+    artifacts_dir = job_dir / "artifacts"
+    state: dict[str, Any] = {
+        "id": job_id,
+        "program": program["slug"],
+        "title": program["title"],
+        "repo_url": repo_asset["repo_url"],
+        "scope_asset_url": repo_asset["scope_asset_url"],
+        "scope_subpath": repo_asset["scope_subpath"],
+        "status": "queued",
+        "created_at": _now(),
+        "updated_at": _now(),
+        "finding_count": 0,
+    }
+    if dry_run:
+        state["status"] = "dry_run"
+        return state
+
+    job_dir.mkdir(parents=True, exist_ok=True)
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    _save_json(artifacts_dir / "program_snapshot.json", program["program_snapshot"])
+    _save_json(artifacts_dir / "reward_schedule.json", program["reward_schedule"])
+    _save_json(
+        artifacts_dir / "scope.json",
+        {
+            "program_url": program["program_url"],
+            "scope_asset_url": repo_asset["scope_asset_url"],
+            "repo_url": repo_asset["repo_url"],
+            "scope_subpath": repo_asset["scope_subpath"],
+            "scope_asset_type": repo_asset["scope_asset_type"],
+            "checked_at": _now(),
+        },
+    )
+
+    try:
+        state["status"] = "cloning"
+        commit = _clone_scoped_repository(repo_asset["repo_url"], repo_dir)
+        state["commit"] = commit
+        state["cloned_at"] = _now()
+    except Exception as exc:
+        state["status"] = "blocked_clone_failed"
+        state["error"] = f"{type(exc).__name__}: {exc}"
+        state["updated_at"] = _now()
+        _save_json(artifacts_dir / "job.json", state)
+        return state
+
+    try:
+        source_files = _source_files(repo_dir, repo_asset["scope_subpath"])
+    except Exception as exc:
+        state["status"] = "blocked_scope_path"
+        state["error"] = f"{type(exc).__name__}: {exc}"
+        state["updated_at"] = _now()
+        _save_json(artifacts_dir / "job.json", state)
+        return state
+
+    state["source_file_count"] = len(source_files)
+    if not source_files:
+        state["status"] = "blocked_no_solidity_source"
+        state["updated_at"] = _now()
+        _save_json(artifacts_dir / "job.json", state)
+        return state
+
+    state["status"] = "static_analysis"
+    raw_results, tool_errors = _run_slither(repo_dir, source_files)
+    findings = [
+        _result_to_finding(result, repo_dir, program["slug"], commit)
+        for result in raw_results
+    ]
+    # Stable de-duplication across overlapping source mappings.
+    unique_findings = {finding["id"]: finding for finding in findings}
+    findings = list(unique_findings.values())
+    _save_json(artifacts_dir / "findings.json", findings)
+    _save_json(
+        artifacts_dir / "analysis.json",
+        {
+            "tool": "slither",
+            "source_files": [str(path.relative_to(repo_dir)) for path in source_files],
+            "tool_errors": tool_errors,
+            "completed_at": _now(),
+            "mode": "source_only_no_target_traffic",
+        },
+    )
+
+    repo_metadata = {
+        "repo_url": repo_asset["repo_url"],
+        "scope_asset_url": repo_asset["scope_asset_url"],
+        "scope_subpath": repo_asset["scope_subpath"],
+        "commit": commit,
+        "source_file_count": len(source_files),
+        "analyzed_at": _now(),
+    }
+    _save_json(artifacts_dir / "repository.json", repo_metadata)
+    _atomic_write_text(
+        job_dir / "FINDINGS.md",
+        _render_findings_markdown(program, {**repo_asset, "commit": commit}, findings, tool_errors),
+    )
+    _atomic_write_text(
+        job_dir / "SUBMISSION_NOTES.md",
+        _render_submission_notes(program, {**repo_asset, "commit": commit}, len(findings)),
+    )
+    state["finding_count"] = len(findings)
+    state["status"] = "needs_local_poc" if findings else ("analyzed_no_candidates" if not tool_errors else "analyzer_incomplete")
+    state["tool_errors"] = tool_errors
+    state["completed_at"] = _now()
+    state["updated_at"] = _now()
+    _save_json(artifacts_dir / "job.json", state)
+    return state
+
+
+def finding_ready_for_manual_submission(finding: dict[str, Any], evidence_dir: Path) -> bool:
+    """A report can become ready only after a verified local PoC is saved."""
+    if finding.get("classification") != "confirmed":
+        return False
+    if finding.get("validation_status") != "reproduced_locally":
+        return False
+    if finding.get("poc_verified") is not True:
+        return False
+    poc_path = finding.get("poc_artifact")
+    if not isinstance(poc_path, str) or not poc_path:
+        return False
+    resolved = (evidence_dir / poc_path).resolve()
+    root = evidence_dir.resolve()
+    if root not in resolved.parents or not resolved.is_file():
+        return False
+    return bool(finding.get("impact_demonstrated") and finding.get("scope_verified"))
+
+
+def _load_state(path: Path) -> dict[str, Any]:
+    raw = _load_json(path, {"jobs": {}})
+    jobs = raw.get("jobs", {}) if isinstance(raw, dict) else {}
+    if isinstance(jobs, list):
+        # Retain earlier job history but do not resume detached agent sessions.
+        migrated: dict[str, dict[str, Any]] = {}
+        for job in jobs:
+            if not isinstance(job, dict) or not job.get("id"):
+                continue
+            migrated[str(job["id"])] = dict(job)
+            if job.get("status") == "building":
+                migrated[str(job["id"])]["status"] = "legacy_agent_job_quarantined"
+                migrated[str(job["id"])]["note"] = (
+                    "Legacy detached agent jobs are not resumed by the local-only runner."
+                )
+        jobs = migrated
+    return {"jobs": jobs if isinstance(jobs, dict) else {}, "updated_at": _now()}
+
+
+def tick(
+    *,
+    root: Path = DEFAULT_ROOT,
+    radar_path: Path = DEFAULT_RADAR,
+    dry_run: bool = False,
+    max_programs: int = MAX_PROGRAMS_PER_TICK,
+    catalog_loader: Any = _load_catalog,
+) -> dict[str, Any]:
+    root.mkdir(parents=True, exist_ok=True)
+    state_path = root / "STATE.json"
+    state = _load_state(state_path)
+    jobs: dict[str, dict[str, Any]] = state["jobs"]
+    stats = {
+        "catalog_programs": 0,
+        "eligible_programs": 0,
+        "scoped_repositories": 0,
+        "processed": 0,
+        "candidates": 0,
+        "blocked": 0,
+        "skipped_existing": 0,
+    }
+    try:
+        catalog = catalog_loader()
+    except Exception as exc:
+        stats["catalog_error"] = f"{type(exc).__name__}: {exc}"
+        state["updated_at"] = _now()
+        _save_json(state_path, state)
+        return stats
+
+    radar = _load_radar(radar_path)
+    programs = eligible_programs(catalog, radar)
+    stats["catalog_programs"] = len(catalog)
+    stats["eligible_programs"] = len(programs)
+    processed_programs = 0
+
+    for program in programs:
+        if processed_programs >= max_programs:
+            break
+        repo_assets = program["repositories"]
+        for repo_asset in repo_assets:
+            job_id = _safe_job_id(program["slug"], repo_asset["repo_name"], repo_asset["scope_subpath"])
+            existing = jobs.get(job_id)
+            if existing and existing.get("status") in {
+                "needs_local_poc",
+                "analyzed_no_candidates",
+                "analyzer_incomplete",
+                "ready_for_manual_submission",
+                "legacy_agent_job_quarantined",
+            }:
+                stats["skipped_existing"] += 1
+                continue
+            result = _save_job(root, job_id, program, repo_asset, dry_run=dry_run)
+            jobs[job_id] = result
+            stats["processed"] += 1
+            stats["scoped_repositories"] += 1
+            if result.get("status") in {"blocked_clone_failed", "blocked_scope_path", "blocked_no_solidity_source"}:
+                stats["blocked"] += 1
+            stats["candidates"] += int(result.get("finding_count") or 0)
+            processed_programs += 1
+            if processed_programs >= max_programs:
+                break
+
+    state["jobs"] = jobs
+    state["updated_at"] = _now()
+    _save_json(state_path, state)
     return stats
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--dry-run", action="store_true")
-    args = ap.parse_args()
-    stats = tick(dry_run=args.dry_run)
-    print(f"security_research tick: {stats}")
-    return 0
+    parser = argparse.ArgumentParser(description="Autonomous local-only Immunefi source research.")
+    parser.add_argument("--dry-run", action="store_true", help="List eligible scoped repositories without cloning.")
+    parser.add_argument("--root", type=Path, default=DEFAULT_ROOT, help="Persistent artifact directory.")
+    parser.add_argument("--radar", type=Path, default=DEFAULT_RADAR, help="Optional OWNEX security radar snapshot.")
+    parser.add_argument("--max-programs", type=int, default=MAX_PROGRAMS_PER_TICK)
+    args = parser.parse_args()
+    if args.max_programs < 1:
+        parser.error("--max-programs must be at least 1")
+    logging.basicConfig(level=logging.INFO)
+    stats = tick(root=args.root, radar_path=args.radar, dry_run=args.dry_run, max_programs=args.max_programs)
+    print(f"security_research_autopilot: {json.dumps(stats, sort_keys=True)}")
+    return 0 if "catalog_error" not in stats else 1
 
 
 if __name__ == "__main__":
