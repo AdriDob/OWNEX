@@ -105,7 +105,9 @@ class ProgramScopePolicy:
             return False
 
         if rule.asset_type in (AssetType.DOMAIN, AssetType.SUBDOMAIN):
-            return _normalise_host(rule.pattern) == _normalise_host(candidate)
+            rule_host = _normalise_host(rule.pattern)
+            candidate_host = _normalise_host(candidate)
+            return rule_host is not None and candidate_host is not None and rule_host == candidate_host
         if rule.asset_type == AssetType.WILDCARD:
             return _wildcard_matches(rule.pattern, candidate)
         if rule.asset_type == AssetType.IP:
@@ -150,7 +152,7 @@ def _normalise_host(value: str | None) -> str | None:
     if not isinstance(value, str):
         return None
     host = value.strip().rstrip(".").lower()
-    if not host or any(ch.isspace() for ch in host):
+    if not host or "%" in host or any(ch.isspace() for ch in host):
         return None
     if host.startswith("[") and host.endswith("]"):
         host = host[1:-1]
