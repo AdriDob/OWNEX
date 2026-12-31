@@ -5,8 +5,6 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from cores.platforms import get_platform
-from cores.settings.service import get_platform_config
 
 logger = logging.getLogger("ownex.tracking")
 
