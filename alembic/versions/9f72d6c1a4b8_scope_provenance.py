@@ -36,6 +36,7 @@ def upgrade() -> None:
         "programs": [
             ("scope_state", sa.String(length=32), sa.text("'unknown'")),
             ("scope_source", sa.String(length=32), None),
+            ("provider_exclusions_text", sa.Text(), None),
         ],
         "scope_documents": [
             ("source_type", sa.String(length=32), sa.text("'manual'")),
@@ -118,7 +119,7 @@ def downgrade() -> None:
             "source_version",
             "source_type",
         ],
-        "programs": ["scope_source", "scope_state"],
+        "programs": ["provider_exclusions_text", "scope_source", "scope_state"],
     }
     for table_name, columns in drop_order.items():
         if table_name not in tables:
