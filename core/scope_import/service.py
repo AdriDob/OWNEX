@@ -110,19 +110,18 @@ def _upsert_program(session: Any, data: ProgramScopeData) -> Program:
         )
         .first()
     )
-    if program is None:
-        # Reuse a legacy discovery row only when its exact provider URL matches.
-        # Never merge records by name: multiple programs can share a display name.
-        if data.program_url and program is None:
-            program = (
-                session.query(Program)
-                .filter(
-                    Program.platform == data.platform,
-                    Program.platform_program_id.is_(None),
-                    Program.program_url == data.program_url,
-                )
-                .first()
+    # Reuse a legacy discovery row only when its exact provider URL matches.
+    # Never merge records by name: multiple programs can share a display name.
+    if program is None and data.program_url:
+        program = (
+            session.query(Program)
+            .filter(
+                Program.platform == data.platform,
+                Program.platform_program_id.is_(None),
+                Program.program_url == data.program_url,
             )
+            .first()
+        )
     now = datetime.now(UTC)
     if program is None:
         program = Program(
