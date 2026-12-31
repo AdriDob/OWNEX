@@ -354,7 +354,7 @@ def test_provider_upsert_matches_existing_program_by_exact_url_when_names_duplic
     try:
         result = asyncio.run(sync_scope_provider(
             "hackerone",
-            credentials={},
+            credentials={"api_username": "researcher", "api_token": "test-token"},
             session_factory=factory,
         ))
         assert result["retrieved_programs"] == 1
