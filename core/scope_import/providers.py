@@ -7,6 +7,8 @@ public discovery feed.
 
 from __future__ import annotations
 
+import asyncio
+
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -148,10 +150,17 @@ class HackerOneScopeProvider:
     page_size = 100
     max_pages = 100
 
-    def __init__(self, username: str, token: str, client: Any | None = None):
+    def __init__(
+        self,
+        username: str,
+        token: str,
+        client: Any | None = None,
+        structured_scope_delay: float = 1.25,
+    ):
         self.username = username
         self.token = token
         self.client = client
+        self.structured_scope_delay = max(0.0, structured_scope_delay)
 
     async def _fetch(self, client: Any, limit: int) -> list[ProgramScopeData]:
         programs: list[ProgramScopeData] = []
@@ -181,10 +190,18 @@ class HackerOneScopeProvider:
             raise ScopeProviderError("HackerOne program pagination exceeded safety limit")
         return programs
 
-    async def _fetch_paginated(self, client: Any, path: str) -> list[dict[str, Any]]:
+    async def _fetch_paginated(
+        self,
+        client: Any,
+        path: str,
+        *,
+        delay_seconds: float = 0.0,
+    ) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
         page = 1
         while page <= self.max_pages:
+            if delay_seconds > 0:
+                await asyncio.sleep(delay_seconds)
             payload = await _get_json(
                 client,
                 f"{self.api_base}{path}",
@@ -209,10 +226,15 @@ class HackerOneScopeProvider:
         )
         detail_resource = _as_dict(detail.get("data")) or raw_program
         attrs = _resource_attributes(detail_resource)
-        scope_rows = await self._fetch_paginated(client, f"{path}/structured_scopes")
+        scope_rows = await self._fetch_paginated(
+            client,
+            f"{path}/structured_scopes",
+            delay_seconds=self.structured_scope_delay,
+        )
         exclusions = await self._fetch_paginated(client, f"{path}/scope_exclusions")
 
         assets: list[ScopeAssetData] = []
+        scope_complete = True
         latest_update = _parse_datetime(attrs.get("updated_at"))
         for row in scope_rows:
             item_attrs = _resource_attributes(row)
@@ -365,7 +387,25 @@ class BugcrowdScopeProvider:
                 group_in_scope = _bool_or_none(group_attrs.get("is_in_scope"))
             group_name = str(group_attrs.get("name") or "")
             group_relationships = _as_dict(group.get("relationships"))
-            target_refs = _as_list(_as_dict(group_relationships.get("targets")).get("data"))
+            target_relationship = _as_dict(group_relationships.get("targets"))
+            target_refs = _as_list(target_relationship.get("data"))
+            target_meta = _as_dict(target_relationship.get("meta"))
+            expected_target_count = target_meta.get("total_hits") or target_meta.get("count")
+            if expected_target_count is not None:
+                try:
+                    if int(expected_target_count) > len(target_refs):
+                        complete = False
+                except (TypeError, ValueError):
+                    complete = False
+            related_target_url = str(
+                _as_dict(_as_dict(target_relationship.get("links")).get("related")).get("href") or ""
+            )
+            if related_target_url and not _same_provider_url(related_target_url, "api.bugcrowd.com"):
+                complete = False
+            elif related_target_url and expected_target_count is None:
+                # The API advertises another page but has not given enough
+                # metadata to prove that all targets were included.
+                complete = False
             embedded_targets = _as_list(group_attrs.get("targets"))
             if not target_refs and embedded_targets:
                 target_rows = [(_as_dict(item), _as_dict(item)) for item in embedded_targets]
