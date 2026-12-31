@@ -151,8 +151,8 @@ class TestPlatformParsers:
             "id": 20,
             "name": "BC Program",
             "targets": [
-                {"category": "website", "name": "example.com", "in_scope": True},
-                {"category": "api", "name": "api.example.com", "in_scope": False},
+                {"category": "website", "uri": "https://example.com", "in_scope": True},
+                {"category": "api", "uri": "https://api.example.com/v1", "in_scope": False},
             ],
         }
         policy = ScopeEnforcer.parse_from_platform("bugcrowd", data)
@@ -322,3 +322,124 @@ def test_noncanonical_url_paths_fail_closed() -> None:
     assert policy.is_endpoint_in_scope("https://api.example.com/v1/%2e%2e/admin") == ScopeDecision.UNKNOWN
     assert policy.is_endpoint_in_scope("https://api.example.com/v1%2f..%2fadmin") == ScopeDecision.UNKNOWN
     assert policy.is_endpoint_in_scope("https://api.example.com/v1\\admin") == ScopeDecision.UNKNOWN
+
+
+
+class TestPersistedProviderSnapshotParsers:
+    def test_hackerone_snapshot_wrapper_uses_structured_scope_not_reward_eligibility(self) -> None:
+        snapshot = {
+            "provider": "hackerone",
+            "program": {
+                "id": "program-record",
+                "attributes": {"handle": "acme", "name": "Acme"},
+            },
+            "scope": {
+                "program_detail": {
+                    "data": {
+                        "id": "program-record",
+                        "attributes": {"handle": "acme", "name": "Acme", "policy": "Rules"},
+                    }
+                },
+                "structured_scopes": [{
+                    "id": "scope-1",
+                    "attributes": {
+                        "asset_type": "DOMAIN",
+                        "asset_identifier": "api.acme.example",
+                        "eligible_for_submission": False,
+                    },
+                }],
+                "scope_exclusions": [],
+            },
+        }
+        policy = ScopeEnforcer.parse_from_platform("hackerone", snapshot)
+        assert policy.program_id == "acme"
+        assert len(policy.rules) == 1
+        assert policy.rules[0].asset_type == AssetType.DOMAIN
+        assert policy.rules[0].is_in_scope is True
+        assert policy.raw_policy_text == "Rules"
+
+    def test_bugcrowd_published_brief_snapshot_uses_group_flags(self) -> None:
+        snapshot = {
+            "provider": "bugcrowd",
+            "program": {
+                "id": "program-uuid",
+                "attributes": {"code": "acme", "name": "Acme"},
+            },
+            "scope": {
+                "engagements": [{"id": "engagement-1"}],
+                "published_briefs": [{
+                    "id": "brief-1",
+                    "attributes": {
+                        "redacted": False,
+                        "description": "Use designated test accounts.",
+                        "scope": {
+                            "target_groups": [{
+                                "id": "group-1",
+                                "name": "Web",
+                                "in_scope": True,
+                                "targets": [{
+                                    "id": "target-1",
+                                    "category": "website",
+                                    "url_location": "https://api.acme.example",
+                                }],
+                            }]
+                        },
+                    },
+                }],
+            },
+        }
+        policy = ScopeEnforcer.parse_from_platform("bugcrowd", snapshot)
+        assert policy.program_id == "program-uuid"
+        assert len(policy.rules) == 1
+        assert policy.rules[0].asset_type == AssetType.URL
+        assert policy.rules[0].pattern == "https://api.acme.example"
+        assert policy.rules[0].is_in_scope is True
+        assert "designated test accounts" in policy.raw_policy_text
+
+    def test_bugcrowd_snapshot_missing_both_scope_flags_creates_no_allow_rule(self) -> None:
+        snapshot = {
+            "program": {"id": "p", "attributes": {"name": "Acme"}},
+            "scope": {
+                "published_briefs": [{
+                    "attributes": {
+                        "redacted": False,
+                        "scope": {"target_groups": [{
+                            "targets": [{
+                                "id": "t",
+                                "category": "website",
+                                "url_location": "https://api.acme.example",
+                            }]
+                        }]},
+                    }
+                }]
+            },
+        }
+        policy = ScopeEnforcer.parse_from_platform("bugcrowd", snapshot)
+        assert policy.rules == []
+
+    def test_intigriti_snapshot_wrapper_uses_versioned_domains(self) -> None:
+        snapshot = {
+            "provider": "intigriti",
+            "program": {"id": "program-uuid", "name": "Acme"},
+            "scope": {
+                "program_detail": {"id": "program-uuid", "name": "Acme"},
+                "domains_version": {
+                    "id": "domains-v2",
+                    "content": [{
+                        "id": "domain-1",
+                        "type": {"value": "Domain"},
+                        "endpoint": "api.acme.example",
+                    }],
+                },
+                "rules_of_engagement_version": {
+                    "id": "roe-v2",
+                    "content": {"description": "Use researcher accounts only."},
+                },
+            },
+        }
+        policy = ScopeEnforcer.parse_from_platform("intigriti", snapshot)
+        assert policy.program_id == "program-uuid"
+        assert len(policy.rules) == 1
+        assert policy.rules[0].asset_type == AssetType.DOMAIN
+        assert policy.rules[0].is_in_scope is True
+        assert policy.raw_policy_text == "Use researcher accounts only."
