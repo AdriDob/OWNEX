@@ -157,7 +157,7 @@ def test_hackerone_paginates_structured_scopes_until_last_page() -> None:
         raise AssertionError(path)
 
     client = FakeClient(handler)
-    result = asyncio.run(HackerOneScopeProvider("u", "t", client).fetch_programs(1))
+    result = asyncio.run(HackerOneScopeProvider("u", "t", client, structured_scope_delay=0.0).fetch_programs(1))
     scope_calls = [c for c in client.calls if c["path"].endswith("/structured_scopes")]
     assert len(scope_calls) == 2
     assert result[0].complete is True
@@ -279,7 +279,7 @@ def test_provider_http_errors_do_not_return_empty_success() -> None:
 def test_all_adapters_are_read_only_get_clients() -> None:
     client = FakeClient(lambda call: FakeResponse({"data": []}))
     providers = [
-        HackerOneScopeProvider("u", "t", client),
+        HackerOneScopeProvider("u", "t", client, structured_scope_delay=0.0),
         BugcrowdScopeProvider("u", "t", client),
     ]
     # Each public adapter uses only .get; the fake client deliberately has no
