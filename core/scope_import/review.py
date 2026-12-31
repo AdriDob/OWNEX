@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from database.models import User
 from database.models_assets import Asset
 from database.models_economic import Program, ScopeDocument, ScopePolicyVersion, ScopeReviewDecision
+from cores.scope_enforcement import AssetType, ProgramScopePolicy, ScopeRule
 
 
 class ScopeReviewError(Exception):
@@ -425,3 +426,103 @@ def finalize_scope_policy(
     session.commit()
     session.refresh(policy)
     return policy
+
+
+
+def materialize_reviewed_policy(session: Session, policy_version_id: int) -> ProgramScopePolicy:
+    """Deserialize a current approved policy without registering or activating it.
+
+    The record is rejected unless its own digest, source snapshot, program
+    pointer and latest provider document still agree.
+    """
+    policy = (
+        session.query(ScopePolicyVersion)
+        .filter(ScopePolicyVersion.id == policy_version_id)
+        .first()
+    )
+    if policy is None:
+        raise ScopeReviewError("Scope policy version not found.", 404)
+    if policy.status != "approved_not_enforced":
+        raise ScopeReviewError("Scope policy is not in an approved, review-complete state.", 409)
+
+    program = session.query(Program).filter(Program.id == policy.program_id).first()
+    document = (
+        session.query(ScopeDocument)
+        .filter(
+            ScopeDocument.id == policy.scope_document_id,
+            ScopeDocument.program_id == policy.program_id,
+        )
+        .first()
+    )
+    latest_document = (
+        session.query(ScopeDocument)
+        .filter(ScopeDocument.program_id == policy.program_id)
+        .order_by(ScopeDocument.fetched_at.desc(), ScopeDocument.id.desc())
+        .first()
+    )
+    if (
+        program is None
+        or document is None
+        or latest_document is None
+        or latest_document.id != document.id
+        or not document.is_complete
+        or document.scope_state != "imported_unverified"
+        or document.hash != policy.snapshot_hash
+        or program.last_scope_hash != policy.snapshot_hash
+    ):
+        raise ScopeReviewError("Scope policy is stale or no longer matches the current provider snapshot.", 409)
+
+    actual_hash = hashlib.sha256(policy.policy_json.encode("utf-8")).hexdigest()
+    if actual_hash != policy.policy_hash:
+        raise ScopeReviewError("Scope policy integrity check failed; compiled policy digest does not match.", 409)
+
+    try:
+        payload = json.loads(policy.policy_json)
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise ScopeReviewError("Stored scope policy is not valid JSON.", 409) from exc
+    if (
+        not isinstance(payload, dict)
+        or payload.get("schema_version") != 1
+        or payload.get("program_id") != program.id
+        or payload.get("scope_document_id") != document.id
+        or payload.get("snapshot_hash") != document.hash
+        or payload.get("version") != policy.version
+    ):
+        raise ScopeReviewError("Stored scope policy metadata does not match its database record.", 409)
+
+    raw_rules = payload.get("rules")
+    if not isinstance(raw_rules, list) or not raw_rules:
+        raise ScopeReviewError("Stored scope policy has no valid rules.", 409)
+
+    rules: list[ScopeRule] = []
+    for raw_rule in raw_rules:
+        if not isinstance(raw_rule, dict):
+            raise ScopeReviewError("Stored scope policy contains a malformed rule.", 409)
+        try:
+            asset_type = AssetType(str(raw_rule.get("asset_type", "")))
+        except ValueError as exc:
+            raise ScopeReviewError("Stored scope policy contains an unsupported asset type.", 409) from exc
+        pattern = raw_rule.get("pattern")
+        is_in_scope = raw_rule.get("is_in_scope")
+        if not isinstance(pattern, str) or not pattern.strip() or not isinstance(is_in_scope, bool):
+            raise ScopeReviewError("Stored scope policy contains an invalid pattern or decision.", 409)
+        if is_in_scope and raw_rule.get("provider_in_scope") is not True:
+            raise ScopeReviewError("Stored policy attempts to include an asset not explicitly in provider scope.", 409)
+        rules.append(
+            ScopeRule(
+                asset_type=asset_type,
+                pattern=pattern,
+                is_in_scope=is_in_scope,
+                description=str(raw_rule.get("description") or ""),
+            )
+        )
+
+    return ProgramScopePolicy(
+        program_id=str(program.id),
+        program_name=program.name,
+        platform=program.platform,
+        rules=rules,
+        raw_policy_text=document.raw_text or "",
+        last_updated=policy.created_at or datetime.now(UTC),
+        version=policy.version,
+    )
