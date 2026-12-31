@@ -489,3 +489,16 @@ def test_bugcrowd_parser_conflicting_target_and_group_flags_creates_no_rule() ->
     policy = ScopeEnforcer.parse_from_platform("bugcrowd", snapshot)
     assert policy.rules == []
     assert policy.is_endpoint_in_scope("https://api.acme.example/") == ScopeDecision.UNKNOWN
+
+
+
+def test_encoded_path_separators_and_dots_are_unknown() -> None:
+    policy = ProgramScopePolicy(
+        program_id="encoded-path",
+        program_name="Encoded path",
+        platform="hackerone",
+        rules=[ScopeRule(AssetType.URL, "https://api.example.com/v1", True)],
+    )
+    assert policy.is_endpoint_in_scope("https://api.example.com/v1/%2fadmin") == ScopeDecision.UNKNOWN
+    assert policy.is_endpoint_in_scope("https://api.example.com/v1/%5cadmin") == ScopeDecision.UNKNOWN
+    assert policy.is_endpoint_in_scope("https://api.example.com/v1/%2econfig") == ScopeDecision.UNKNOWN
