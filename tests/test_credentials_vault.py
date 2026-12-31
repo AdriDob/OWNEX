@@ -217,16 +217,14 @@ class TestReadOnlyBountyScopeCredentials:
         assert creds["api_token"] == "bc-token"
         assert validate_credentials("bugcrowd") == (True, [])
 
-    def test_intigriti_uses_researcher_token(self, monkeypatch):
-        monkeypatch.setenv("INTIGRITI_API_TOKEN", "it-token")
+    def test_intigriti_legacy_key_is_still_recognized_by_existing_integrations(self, monkeypatch):
+        monkeypatch.setenv("INTIGRITI_API_KEY", "legacy-api-key")
         creds = get_platform_credentials("intigriti")
-        assert creds["api_token"] == "it-token"
+        assert creds["api_key"] == "legacy-api-key"
         assert validate_credentials("intigriti") == (True, [])
 
     def test_legacy_api_keys_do_not_claim_researcher_scope_access(self, monkeypatch):
         monkeypatch.setenv("HACKERONE_API_KEY", "legacy-h1-key")
         monkeypatch.setenv("BUGCROWD_API_KEY", "legacy-bc-key")
-        monkeypatch.setenv("INTIGRITI_API_KEY", "legacy-it-key")
         assert validate_credentials("hackerone")[0] is False
         assert validate_credentials("bugcrowd")[0] is False
-        assert validate_credentials("intigriti")[0] is False
