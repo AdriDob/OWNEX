@@ -336,6 +336,55 @@ class TestAiSourceReview:
         assert coverage["chunks_selected"] == 1
         assert coverage["files_truncated"] == 0
 
+    def test_source_review_batches_advance_cursor_until_all_chunks_are_covered(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        repo = tmp_path / "repo"
+        source_root = repo / "contracts"
+        source_root.mkdir(parents=True)
+        source_files = []
+        for index in range(13):
+            path = source_root / f"Vault{index:02d}.sol"
+            path.write_text(
+                "contract Vault {\n"
+                "    function withdraw(uint256 amount) external { amount; }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            source_files.append(path)
+
+        first_batches, first_coverage = autopilot._build_source_review_batches(
+            repo,
+            {"scope_subpath": ""},
+            source_files,
+        )
+        first_ids = {
+            chunk["chunk_id"]
+            for batch in first_batches
+            for chunk in batch
+        }
+        second_batches, second_coverage = autopilot._build_source_review_batches(
+            repo,
+            {"scope_subpath": ""},
+            source_files,
+            start_offset=first_coverage["next_chunk_offset"],
+        )
+        second_ids = {
+            chunk["chunk_id"]
+            for batch in second_batches
+            for chunk in batch
+        }
+
+        assert len(first_ids) == autopilot.MAX_SOURCE_REVIEW_CHUNKS
+        assert first_coverage["coverage_complete"] is False
+        assert first_coverage["next_chunk_offset"] == autopilot.MAX_SOURCE_REVIEW_CHUNKS
+        assert len(second_ids) == 1
+        assert second_coverage["coverage_complete"] is True
+        assert second_coverage["next_chunk_offset"] == 0
+        assert first_ids.isdisjoint(second_ids)
+        assert len(first_ids | second_ids) == 13
+
     def test_source_review_parser_requires_known_chunk_and_valid_line_range(self) -> None:
         chunk = {
             "chunk_id": "known-chunk",
