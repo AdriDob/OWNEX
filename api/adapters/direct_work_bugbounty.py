@@ -400,6 +400,7 @@ class BugBountyDweAdapter(LegacyOpportunityDweAdapter):
                 EligibilityStatus.CONDITIONAL if kyc is True else EligibilityStatus.UNKNOWN
             ),
             metadata={
+                "source_kind": "bounty_program",
                 "provider": "immunefi_public_api",
                 "provider_updated_at": str(prog.get("updatedDate") or ""),
                 "launch_date": str(prog.get("launchDate") or ""),
@@ -755,7 +756,10 @@ class BugBountyDweAdapter(LegacyOpportunityDweAdapter):
             url=url,
             description=(f"Open bug bounty program. Scope: {scope_desc}{extra}".strip() or f"Open bug bounty program on {source}."),
             remote=True,
-            payment=max_payout,
+            # A program-level maximum is a ceiling, not an actionable
+            # per-issue reward. Keep it in metadata until a specific severity
+            # tier / asset reward schedule is available.
+            payment=0.0,
             currency="USD",
             payment_method=PaymentMethod.PLATFORM_CREDIT,
             international_payment=True,
@@ -779,6 +783,20 @@ class BugBountyDweAdapter(LegacyOpportunityDweAdapter):
             asynchronous=True,
             technology_tags=["bug_bounty", source] + ([str(t) for t in in_scope[:3] if isinstance(t, dict)]),
             employment_type=EmploymentType.BOUNTY,
+            metadata={
+                "source_kind": "bounty_program",
+                "provider": f"{source}_public_program_dataset",
+                "reward_basis": "program_maximum_only",
+                "maximum_reward_usd": max_payout if max_payout > 0 else None,
+                "max_bounty_is_ceiling": True,
+                "scope_status": "not_reviewed",
+                "scope_asset_count": len(in_scope),
+                "kyc_required": None,
+                "kyc_status": "unknown",
+                "argentina_eligibility": "not_verified",
+                "submission_state": submission,
+                "offers_bounties": offers_bounties,
+            },
         )
 
 
