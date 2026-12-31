@@ -93,6 +93,50 @@ class TestWorkBank:
         assert any("human_submission_required:" in entry for entry in item.deliverables)
         assert bank.best_ready() == []
 
+    def test_new_program_metadata_revokes_a_stale_ready_bounty_item(self, tmp_path) -> None:
+        bank = WorkBank(tmp_path / "workbank.json")
+        old_catalog_view = make_opp(
+            id="hackerone_acme",
+            platform=WorkPlatform.HACKERONE,
+            category=OpportunityCategory.BUG_BOUNTY,
+            payment=3000.0,
+        )
+        bank.daily_cycle([old_catalog_view], target=10)
+        previously_ready = bank.get_item("hackerone_acme")
+        assert previously_ready is not None
+        assert previously_ready.ready_to_deliver is True
+        original_created_at = previously_ready.created_at
+
+        newly_verified_as_catalog = make_opp(
+            id="hackerone_acme",
+            platform=WorkPlatform.HACKERONE,
+            category=OpportunityCategory.BUG_BOUNTY,
+            payment=0.0,
+            metadata={
+                "source_kind": "bounty_program",
+                "reward_basis": "program_maximum_only",
+                "maximum_reward_usd": 250000.0,
+                "scope_status": "not_reviewed",
+                "argentina_eligibility": "not_verified",
+                "kyc_status": "unknown",
+            },
+        )
+        bank.daily_cycle(
+            [newly_verified_as_catalog],
+            target=10,
+            profile=UserProfile(name="Reviewer"),
+            success_floor=0.4,
+        )
+
+        item = bank.get_item("hackerone_acme")
+        assert item is not None
+        assert item.created_at == original_created_at
+        assert item.reward == 0.0
+        assert item.status == "needs_access"
+        assert item.access_status == "needs_manual_setup"
+        assert item.ready_to_deliver is False
+        assert bank.best_ready() == []
+
     def test_needs_access_is_flagged_for_manual_platforms(self, tmp_path) -> None:
         bank = WorkBank(tmp_path / "workbank.json")
         bank.daily_cycle([make_opp(id="op-f", platform=WorkPlatform.FREELANCER)], target=10)
