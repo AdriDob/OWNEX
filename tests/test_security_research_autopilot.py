@@ -197,6 +197,32 @@ class TestFindingEvidenceAndReadiness:
         assert "not resumed" in state["jobs"]["old-job"]["note"]
 
 
+def test_slither_analysis_uses_the_scoped_repository_as_compiler_context(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from cores.tools.slither import SlitherTool
+
+    source = tmp_path / "contracts" / "Vault.sol"
+    source.parent.mkdir(parents=True)
+    source.write_text("contract Vault {}", encoding="utf-8")
+    calls: list[dict[str, Any]] = []
+
+    tool = SlitherTool()
+    monkeypatch.setattr(tool, "is_available", lambda: True)
+
+    def fake_run(args: list[str], timeout: int = 120, input_data: str | None = None, cwd: str | None = None):
+        calls.append({"args": args, "timeout": timeout, "cwd": cwd})
+        return SimpleNamespace(success=True, stdout='{"success":true,"results":{"detectors":[]}}')
+
+    monkeypatch.setattr(tool, "run", fake_run)
+    result = tool.scan_source(source, cwd=tmp_path)
+
+    assert result == []
+    assert calls[0]["cwd"] == str(tmp_path)
+    assert str(source) in calls[0]["args"]
+
+
 def test_research_job_persists_snapshot_analysis_and_handoff_without_promoting_hypotheses(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
