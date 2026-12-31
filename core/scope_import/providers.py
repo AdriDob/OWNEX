@@ -218,6 +218,7 @@ class HackerOneScopeProvider:
             item_attrs = _resource_attributes(row)
             value = str(item_attrs.get("asset_identifier") or "").strip()
             if not value:
+                scope_complete = False
                 continue
             updated = _parse_datetime(item_attrs.get("updated_at"))
             if updated and (latest_update is None or updated > latest_update):
@@ -261,7 +262,8 @@ class HackerOneScopeProvider:
             assets=assets,
             raw_program=raw_program,
             raw_scope=raw_scope,
-            complete=True,
+            complete=scope_complete,
+            completeness_notes=() if scope_complete else ("One or more structured-scope records did not expose asset_identifier.",),
         )
 
     async def fetch_programs(self, limit: int = 100) -> list[ProgramScopeData]:
@@ -439,131 +441,6 @@ class BugcrowdScopeProvider:
             return await self._fetch(client, limit)
 
 
-class IntigritiResearcherScopeProvider:
-    """Legacy researcher API adapter; imported snapshots remain unverified.
-
-    This adapter intentionally does not use the company-admin API or its
-    credentials. The researcher-v1 endpoint may be unavailable for some
-    accounts/programs; failures are surfaced rather than falling back to a
-    public scraper or inventing an authorization decision.
-    """
-
-    platform = "intigriti"
-    api_base = "https://api.intigriti.com/external/researcher/v1"
-    page_size = 100
-    max_pages = 100
-
-    def __init__(self, token: str, client: Any | None = None):
-        self.token = token
-        self.client = client
-
-    def _headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}
-
-    async def _fetch(self, client: Any, limit: int) -> list[ProgramScopeData]:
-        programs: list[ProgramScopeData] = []
-        offset = 0
-        for _page in range(self.max_pages):
-            payload = await _get_json(
-                client,
-                f"{self.api_base}/programs",
-                params={"offset": offset, "limit": self.page_size},
-                headers=self._headers(),
-            )
-            rows = _as_list(payload.get("data")) or _as_list(payload.get("programs"))
-            if not rows and isinstance(payload.get("data"), dict):
-                rows = _as_list(payload["data"].get("items"))
-            for row in rows:
-                if len(programs) >= limit:
-                    break
-                raw = _as_dict(row)
-                program_id = str(raw.get("id") or _resource_attributes(raw).get("id") or "").strip()
-                if not program_id:
-                    continue
-                detail = await _get_json(
-                    client,
-                    f"{self.api_base}/programs/{program_id}",
-                    headers=self._headers(),
-                )
-                programs.append(self._normalise_program(raw, detail))
-            if len(rows) < self.page_size or len(programs) >= limit:
-                break
-            offset += len(rows)
-        else:
-            raise ScopeProviderError("Intigriti program pagination exceeded safety limit")
-        return programs
-
-    def _normalise_program(self, raw: dict[str, Any], detail_payload: dict[str, Any]) -> ProgramScopeData:
-        detail = _as_dict(detail_payload.get("data")) or detail_payload
-        attrs = _resource_attributes(detail)
-        scope = _as_dict(attrs.get("scope") or detail.get("scope"))
-        in_scope_rows = _as_list(scope.get("in_scope") or scope.get("inScope"))
-        out_scope_rows = _as_list(scope.get("out_of_scope") or scope.get("outOfScope"))
-        complete = bool(in_scope_rows or out_scope_rows)
-        assets: list[ScopeAssetData] = []
-        for included, provider_in_scope in ((in_scope_rows, True), (out_scope_rows, False)):
-            for item in included:
-                item = _as_dict(item)
-                value = str(
-                    item.get("target")
-                    or item.get("endpoint")
-                    or item.get("value")
-                    or item.get("asset")
-                    or ""
-                ).strip()
-                if not value:
-                    complete = False
-                    continue
-                eligible = _bool_or_none(item.get("bounty_eligible"))
-                if eligible is None:
-                    eligible = _bool_or_none(item.get("eligible_for_bounty"))
-                assets.append(
-                    ScopeAssetData(
-                        source_id=str(item.get("id") or ""),
-                        asset_type=_asset_type(item.get("type") or item.get("asset_type")),
-                        value=value,
-                        provider_in_scope=provider_in_scope,
-                        eligible_for_bounty=eligible,
-                        eligible_for_submission=_bool_or_none(item.get("eligible_for_submission")),
-                        max_severity=str(item.get("max_severity") or "") or None,
-                        instruction=str(item.get("description") or ""),
-                        group_name=str(item.get("group") or ""),
-                        source_updated_at=_parse_datetime(item.get("updated_at")),
-                        raw=item,
-                    )
-                )
-        program_id = str(raw.get("id") or attrs.get("id") or "")
-        handle = str(attrs.get("handle") or raw.get("handle") or "")
-        name = str(attrs.get("name") or raw.get("name") or handle or program_id)
-        latest_update = _parse_datetime(attrs.get("updated_at"))
-        return ProgramScopeData(
-            platform=self.platform,
-            platform_program_id=program_id,
-            name=name,
-            handle=handle,
-            program_url=str(attrs.get("url") or raw.get("url") or ""),
-            description=str(attrs.get("description") or ""),
-            platform_status=str(attrs.get("status") or raw.get("status") or "unknown"),
-            private=bool(attrs.get("private", raw.get("private", False))),
-            source_version="intigriti-researcher-v1",
-            source_updated_at=latest_update,
-            policy_text=str(attrs.get("rules_of_engagement") or attrs.get("rulesOfEngagement") or ""),
-            assets=assets,
-            raw_program=raw,
-            raw_scope=detail_payload,
-            complete=complete,
-            completeness_notes=() if complete else ("Researcher API response did not expose a recognized in_scope/out_of_scope collection.",),
-        )
-
-    async def fetch_programs(self, limit: int = 100) -> list[ProgramScopeData]:
-        if not self.token:
-            raise ScopeProviderError("Intigriti researcher import requires INTIGRITI_API_TOKEN")
-        if self.client is not None:
-            return await self._fetch(self.client, limit)
-        async with httpx.AsyncClient(timeout=25.0) as client:
-            return await self._fetch(client, limit)
-
-
 def make_scope_provider(platform: str, credentials: dict[str, str], client: Any | None = None) -> Any:
     name = platform.strip().lower()
     if name == "hackerone":
@@ -579,5 +456,8 @@ def make_scope_provider(platform: str, credentials: dict[str, str], client: Any 
             client=client,
         )
     if name == "intigriti":
-        return IntigritiResearcherScopeProvider(token=credentials.get("api_token", ""), client=client)
+        raise ScopeProviderError(
+            "Intigriti scope import is disabled: the currently documented API "
+            "requires Company Admin credentials, and no official researcher-scope API contract is verified."
+        )
     raise ScopeProviderError(f"Unsupported scope provider: {name}")
