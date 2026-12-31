@@ -304,8 +304,6 @@ def test_missing_credentials_fail_before_opening_database() -> None:
 
 
 def test_provider_upsert_matches_existing_program_by_exact_url_when_names_duplicate(tmp_path, monkeypatch) -> None:
-    from datetime import UTC, datetime
-    from core.scope_import.providers import ProgramScopeData
 
     factory, engine = _session_factory(tmp_path)
     session = factory()
