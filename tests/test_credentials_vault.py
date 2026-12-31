@@ -219,15 +219,18 @@ class TestReadOnlyBountyScopeCredentials:
         assert validate_scope_import_credentials("bugcrowd") == (True, [])
         assert validate_credentials("bugcrowd") == (False, ["api_key"])
 
-    def test_intigriti_legacy_key_is_still_recognized_by_existing_integrations(self, monkeypatch):
+    def test_intigriti_researcher_token_is_separate_from_legacy_api_key(self, monkeypatch):
         monkeypatch.setenv("INTIGRITI_API_KEY", "legacy-api-key")
+        monkeypatch.setenv("INTIGRITI_RESEARCHER_TOKEN", "researcher-pat")
         creds = get_platform_credentials("intigriti")
         assert creds["api_key"] == "legacy-api-key"
+        assert creds["researcher_token"] == "researcher-pat"
         assert validate_credentials("intigriti") == (True, [])
-        assert validate_scope_import_credentials("intigriti") == (
-            False,
-            ["official_researcher_scope_api_not_supported"],
-        )
+        assert validate_scope_import_credentials("intigriti") == (True, [])
+
+    def test_intigriti_legacy_api_key_does_not_enable_researcher_import(self, monkeypatch):
+        monkeypatch.setenv("INTIGRITI_API_KEY", "legacy-api-key")
+        assert validate_scope_import_credentials("intigriti") == (False, ["researcher_token"])
 
     def test_legacy_api_keys_do_not_claim_researcher_scope_access(self, monkeypatch):
         monkeypatch.setenv("HACKERONE_API_KEY", "legacy-h1-key")
