@@ -442,6 +442,7 @@ def _build_ai_triage_prompt(
             "Static analysis and model reasoning never confirm a vulnerability.",
             "Do not invent deployed state, balances, privileges, exploit impact, or program configuration.",
             "Local PoC plans must be self-contained and require no external network or credentials.",
+            "Only generate poc_test_draft when foundry_project_context.foundry_available is true; otherwise return an empty string.",
             "If facts are missing, return needs_context. OWNEX will not ask the user.",
             "Return only JSON with a top-level triage array. No Markdown."
         ],
@@ -892,6 +893,8 @@ def _render_findings_markdown(
                 lines.append(f"- Local PoC draft: {triage_item['poc_draft_path']} (saved, not executed, unverified)")
             elif triage_item.get("poc_draft_status"):
                 lines.append(f"- Local PoC draft status: {triage_item['poc_draft_status']}")
+            if triage_item.get("poc_execution_status"):
+                lines.append(f"- Local sandbox execution: {triage_item['poc_execution_status']} (does not independently confirm impact)")
             for label, key in (
                 ("Attacker preconditions", "attacker_preconditions"),
                 ("False-positive checks", "false_positive_checks"),
@@ -1120,9 +1123,22 @@ def _save_job(
     scope_root = (repo_dir / repo_asset["scope_subpath"]).resolve() if repo_asset["scope_subpath"] else repo_dir
     foundry_available = (scope_root / "foundry.toml").is_file()
     poc_draft_paths = _persist_poc_drafts(artifacts_dir, ai_triage, foundry_available)
+    state["poc_execution_status"] = "running"
+    checkpoint()
+    try:
+        poc_execution = _run_foundry_poc_tests(repo_dir, repo_asset, artifacts_dir, ai_triage)
+    except Exception as exc:
+        poc_execution = {
+            "status": "runner_error",
+            "error": f"{type(exc).__name__}: {exc}",
+            "tests": [],
+        }
+    _save_json(artifacts_dir / "poc_execution.json", poc_execution)
     _save_json(artifacts_dir / "ai_triage.json", ai_triage)
     state["ai_triage_status"] = ai_triage.get("status", "unknown")
     state["ai_triage_candidate_count"] = len(ai_triage.get("triage", []))
+    state["poc_execution_status"] = poc_execution.get("status", "unknown")
+    state["poc_tests_passed_unverified"] = sum(1 for result in poc_execution.get("tests", []) if result.get("success"))
     checkpoint()
 
     _atomic_write_text(
@@ -1142,7 +1158,13 @@ def _save_job(
         artifacts_dir / "repository.json",
         artifacts_dir / "source_manifest.json",
         artifacts_dir / "ai_triage.json",
+        artifacts_dir / "poc_execution.json",
         *poc_draft_paths,
+        *[
+            repo_dir / item["poc_test_path"]
+            for item in ai_triage.get("triage", [])
+            if item.get("poc_test_path")
+        ],
         job_dir / "FINDINGS.md",
         job_dir / "SUBMISSION_NOTES.md",
     ]
@@ -1153,7 +1175,14 @@ def _save_job(
     ]
     _atomic_write_text(artifacts_dir / "SHA256SUMS", "\n".join(checksum_lines) + "\n")
     state["finding_count"] = len(findings)
-    state["status"] = "needs_local_poc" if findings else ("analyzed_no_candidates" if not tool_errors else "analyzer_incomplete")
+    if not findings:
+        state["status"] = "analyzed_no_candidates" if not tool_errors else "analyzer_incomplete"
+    elif poc_execution.get("status") == "poc_tests_passed_unverified":
+        state["status"] = "poc_passed_needs_independent_review"
+    elif poc_execution.get("status") == "sandbox_unavailable":
+        state["status"] = "poc_sandbox_unavailable"
+    else:
+        state["status"] = "needs_local_poc"
     state["completed_at"] = _now()
     checkpoint()
     return state
@@ -1242,6 +1271,7 @@ def tick(
                 "needs_local_poc",
                 "analyzed_no_candidates",
                 "analyzer_incomplete",
+                "poc_passed_needs_independent_review",
                 "ready_for_manual_submission",
                 "legacy_agent_job_quarantined",
             }:
