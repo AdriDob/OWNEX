@@ -55,6 +55,15 @@ def _canonical_json(value: Any) -> str:
     )
 
 
+def _require_verified_reviewer(session: Session, reviewer: User) -> User:
+    """Enforce human-account requirements at the service boundary as well as the API."""
+    if reviewer is None or reviewer.id is None:
+        raise ScopeReviewError("A verified user account is required for scope decisions.", 403)
+    persisted = session.query(User).filter(User.id == reviewer.id).first()
+    if persisted is None or not persisted.is_active or not persisted.email_verified:
+        raise ScopeReviewError("An active, email-verified user account is required for scope decisions.", 403)
+    return persisted
+
 def _latest_scope_document(
     session: Session,
     program_id: int,
@@ -219,6 +228,7 @@ def record_asset_review(
     reason: str,
     reviewer: User,
 ) -> ScopeReviewDecision:
+    reviewer = _require_verified_reviewer(session, reviewer)
     program, document = _latest_scope_document(session, program_id, scope_document_id)
     if snapshot_hash != document.hash:
         raise ScopeReviewError("Snapshot hash mismatch; refresh the review before deciding.", 409)
@@ -299,6 +309,7 @@ def finalize_scope_policy(
     snapshot_hash: str,
     reviewer: User,
 ) -> ScopePolicyVersion:
+    reviewer = _require_verified_reviewer(session, reviewer)
     program, document = _latest_scope_document(session, program_id, scope_document_id)
     if snapshot_hash != document.hash:
         raise ScopeReviewError("Snapshot hash mismatch; refresh before finalizing.", 409)
