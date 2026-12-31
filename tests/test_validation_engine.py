@@ -8,6 +8,7 @@ Cubre:
   - HTTP Adapter (fire, build_url, compare_responses)
   - Validation Engine (dry run + ciclo completo con mock)
 """
+# ruff: noqa: I001
 
 from __future__ import annotations
 
