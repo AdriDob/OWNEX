@@ -271,3 +271,39 @@ class TestStrictScopeMatching:
         )
         assert policy.is_asset_in_scope(AssetType.CIDR, "192.0.2.0/24") == ScopeDecision.IN_SCOPE
         assert policy.is_asset_in_scope(AssetType.CIDR, "192.0.3.0/24") == ScopeDecision.UNKNOWN
+
+
+
+def test_wildcard_asset_rule_matches_a_literal_wildcard_and_subdomain() -> None:
+    policy = ProgramScopePolicy(
+        program_id="wildcard-assets",
+        program_name="Wildcard assets",
+        platform="hackerone",
+        rules=[ScopeRule(AssetType.WILDCARD, "*.example.com", True)],
+    )
+    assert policy.is_asset_in_scope(AssetType.WILDCARD, "*.example.com") == ScopeDecision.IN_SCOPE
+    assert policy.is_asset_in_scope(AssetType.WILDCARD, "api.example.com") == ScopeDecision.IN_SCOPE
+    assert policy.is_asset_in_scope(AssetType.WILDCARD, "example.com") == ScopeDecision.UNKNOWN
+
+
+def test_cidr_asset_rule_accepts_only_networks_contained_by_the_scope() -> None:
+    policy = ProgramScopePolicy(
+        program_id="cidr-subnets",
+        program_name="CIDR subnets",
+        platform="hackerone",
+        rules=[ScopeRule(AssetType.CIDR, "10.0.0.0/8", True)],
+    )
+    assert policy.is_asset_in_scope(AssetType.CIDR, "10.10.0.0/16") == ScopeDecision.IN_SCOPE
+    assert policy.is_asset_in_scope(AssetType.CIDR, "10.0.0.1") == ScopeDecision.IN_SCOPE
+    assert policy.is_asset_in_scope(AssetType.CIDR, "10.0.0.0/7") == ScopeDecision.UNKNOWN
+
+
+def test_asset_type_is_not_ignored_when_checking_scope() -> None:
+    policy = ProgramScopePolicy(
+        program_id="typed-asset",
+        program_name="Typed asset",
+        platform="hackerone",
+        rules=[ScopeRule(AssetType.DOMAIN, "example.com", True)],
+    )
+    assert policy.is_asset_in_scope(AssetType.DOMAIN, "example.com") == ScopeDecision.IN_SCOPE
+    assert policy.is_asset_in_scope(AssetType.SUBDOMAIN, "example.com") == ScopeDecision.UNKNOWN
