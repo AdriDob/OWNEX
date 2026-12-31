@@ -889,7 +889,10 @@ def _repair_failed_poc(
         "status": response.get("status", "provider_error"),
         "attempt": attempt,
         "provider": response.get("provider", "opencode"),
-        "model": response.get("model", "deepseek-v4-flash-free"),
+        "model": response.get("model")
+        or os.getenv("OWNEX_SECURITY_RESEARCH_MODEL")
+        or os.getenv("OPENCODE_MODEL")
+        or "deepseek-v4-flash-free",
         "cost_usd": response.get("cost_usd", 0.0),
         "prompt_sha256": prompt_hash,
         "response_sha256": hashlib.sha256(raw.encode("utf-8")).hexdigest() if raw else "",
@@ -928,7 +931,12 @@ async def _request_opencode_triage(prompt: str) -> dict[str, Any]:
         health = await adapter.check_health()
         health_status = getattr(health.status, "value", health.status)
         if health_status != "healthy":
-            return {"status": "provider_unavailable", "error": str(health.last_error or health_status)}
+            return {
+                "status": "provider_unavailable",
+                "provider": "opencode",
+                "model": model,
+                "error": str(health.last_error or health_status),
+            }
         response = await adapter.chat(AIRequest(
             messages=[{"role": "user", "content": prompt}],
             task_type=TaskType.SECURITY_ANALYSIS,
@@ -937,11 +945,26 @@ async def _request_opencode_triage(prompt: str) -> dict[str, Any]:
             temperature=0.1,
         ))
         if response.provider_id != "opencode":
-            return {"status": "provider_mismatch", "error": "A non-OpenCode provider was returned."}
+            return {
+                "status": "provider_mismatch",
+                "provider": response.provider_id,
+                "model": response.model_id,
+                "error": "A non-OpenCode provider was returned.",
+            }
         if response.cost_usd > 0.000001:
-            return {"status": "cost_guard_rejected", "error": "Response exceeded the per-call zero-cost guard."}
+            return {
+                "status": "cost_guard_rejected",
+                "provider": response.provider_id,
+                "model": response.model_id,
+                "error": "Response exceeded the per-call zero-cost guard.",
+            }
         if not response.content:
-            return {"status": "empty_response", "error": str(response.metadata.get("error") or response.finish_reason or "Empty response.")}
+            return {
+                "status": "empty_response",
+                "provider": response.provider_id,
+                "model": response.model_id,
+                "error": str(response.metadata.get("error") or response.finish_reason or "Empty response."),
+            }
         return {
             "status": "response_received",
             "content": response.content,
