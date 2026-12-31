@@ -62,6 +62,9 @@ class BountyProgramProfile:
     local_fork_allowed: bool | None
     poc_required: bool | None
     kyc_required_for_payout: bool | None
+    researcher_country_eligibility: str
+    registration_required_for_submission: bool | None
+    argentina_payout_route_verified: bool | None
     payout_asset: str
     payout_network: str
     stablecoin_payout_for_all_tiers: bool
@@ -191,6 +194,9 @@ def _parse_profile(raw: dict[str, Any]) -> BountyProgramProfile:
         local_fork_allowed=raw.get("local_fork_allowed"),
         poc_required=raw.get("poc_required"),
         kyc_required_for_payout=raw.get("kyc_required_for_payout"),
+        researcher_country_eligibility=str(raw.get("researcher_country_eligibility", "unknown")),
+        registration_required_for_submission=raw.get("registration_required_for_submission"),
+        argentina_payout_route_verified=raw.get("argentina_payout_route_verified"),
         payout_asset=str(raw.get("payout_asset", "UNKNOWN")),
         payout_network=str(raw.get("payout_network", "UNKNOWN")),
         stablecoin_payout_for_all_tiers=bool(raw.get("stablecoin_payout_for_all_tiers", False)),
@@ -307,6 +313,30 @@ def program_report_preflight_blockers(program: BountyProgramProfile) -> tuple[st
     if program.poc_required is not True:
         blockers.append("runnable_poc_requirement_not_verified")
     return tuple(blockers)
+
+
+
+def post_report_manual_checks(program: BountyProgramProfile) -> tuple[str, ...]:
+    """Return only the human steps that may remain after autonomous research."""
+    checks: list[str] = []
+
+    if program.registration_required_for_submission is True:
+        checks.append("create_submission_account")
+    elif program.registration_required_for_submission is None:
+        checks.append("verify_submission_registration_requirement")
+
+    if program.researcher_country_eligibility != "eligible":
+        checks.append("verify_researcher_country_eligibility_for_argentina")
+
+    if program.argentina_payout_route_verified is not True:
+        checks.append("verify_payout_route_usable_from_argentina")
+
+    if program.kyc_required_for_payout is True:
+        checks.append("complete_payout_kyc_after_report_review")
+    elif program.kyc_required_for_payout is None:
+        checks.append("verify_payout_kyc_requirement")
+
+    return tuple(checks)
 
 
 def check_report_package(
