@@ -16,6 +16,7 @@ class ProgramCreate(BaseModel):
     scope_summary: str | None = None
     rewards_text: str | None = None
     exclusions_text: str | None = None
+    provider_exclusions_text: str | None = None
     policy_text: str | None = None
     technologies: str | None = None
     assets: str | None = None
