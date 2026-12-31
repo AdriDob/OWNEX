@@ -625,7 +625,7 @@ class TestPocDraftPersistence:
     def test_non_foundry_projects_never_get_solidity_test_drafts(self, tmp_path: Path) -> None:
         artifacts = tmp_path / "artifacts"
         artifacts.mkdir()
-        triage = {"triage": [{"finding_id": "a1b2c3d4", "poc_test_draft": "pragma solidity ^0.8.20;"}]}
+        triage = {"triage": [{"finding_id": "a1b2c3d4", "assessment": "likely_true", "poc_test_draft": "pragma solidity ^0.8.20;"}]}
 
         saved = autopilot._persist_poc_drafts(artifacts, triage, foundry_available=False)
 
@@ -1102,7 +1102,7 @@ def test_research_job_persists_snapshot_analysis_and_handoff_without_promoting_h
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def fake_clone(_url: str, destination: Path) -> str:
+    def fake_clone(_url: str, destination: Path, _source_ref: str = "") -> str:
         contracts = destination / "contracts"
         contracts.mkdir(parents=True)
         (contracts / "Vault.sol").write_text("contract Vault {}", encoding="utf-8")
