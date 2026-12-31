@@ -294,6 +294,7 @@ def test_missing_credentials_fail_before_opening_database() -> None:
         ))
     except Exception as exc:
         assert "HACKERONE_API_USERNAME" in str(exc)
+        assert "HACKERONE_API_TOKEN" in str(exc)
     else:
         raise AssertionError("expected missing credential error")
 
