@@ -207,6 +207,27 @@ class TestPocDraftPersistence:
         assert findings[0]["poc_draft_sha256"]
         assert findings[1]["poc_draft_status"] == "rejected_external_or_unsafe_operation"
 
+    def test_candidates_with_missing_context_do_not_get_exploit_drafts(self, tmp_path: Path) -> None:
+        artifacts = tmp_path / "artifacts"
+        artifacts.mkdir()
+        triage = {
+            "triage": [{
+                "finding_id": "d1b2c3d4e5f6a7b8",
+                "assessment": "likely_true",
+                "missing_context": ["The deployed implementation address is not known."],
+                "poc_test_draft": (
+                    "pragma solidity ^0.8.20; "
+                    "contract Vault { function withdraw() public {} } "
+                    "contract PoCTest { function testLocal() public { Vault target = new Vault(); target.withdraw(); assert(address(target) != address(0)); } }"
+                ),
+            }]
+        }
+
+        saved = autopilot._persist_poc_drafts(artifacts, triage, foundry_available=True)
+
+        assert saved == []
+        assert triage["triage"][0]["poc_draft_status"] == "skipped_requires_missing_context"
+
     def test_trivial_assertions_are_not_saved_as_security_pocs(self, tmp_path: Path) -> None:
         artifacts = tmp_path / "artifacts"
         artifacts.mkdir()
