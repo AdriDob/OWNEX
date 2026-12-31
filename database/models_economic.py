@@ -343,3 +343,53 @@ class AdapterPerformanceMetrics(Base):
             )
         # Recalculate priority score
         # (will be accessed via priority_score_calculated property)
+
+
+
+class ScopeRequestAudit(Base):
+    """Append-only provenance for each per-request scope preflight."""
+
+    __tablename__ = "scope_request_audits"
+    __table_args__ = (
+        CheckConstraint(
+            "decision IN ('preflight_allowed', 'denied')",
+            name="ck_scope_request_audit_decision",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    program_id = Column(Integer, ForeignKey("programs.id", ondelete="RESTRICT"), nullable=True, index=True)
+    scope_document_id = Column(
+        Integer,
+        ForeignKey("scope_documents.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+    policy_version_id = Column(
+        Integer,
+        ForeignKey("scope_policy_versions.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+    snapshot_hash = Column(String(64), nullable=True, index=True)
+    policy_hash = Column(String(64), nullable=True)
+    target_url = Column(String(2048), nullable=False)
+    method = Column(String(16), nullable=False)
+    decision = Column(String(32), nullable=False, index=True)
+    reason = Column(Text, nullable=False)
+    redirect_from_audit_id = Column(
+        Integer,
+        ForeignKey("scope_request_audits.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    request_fingerprint = Column(String(64), nullable=False, index=True)
+
+    # Reserved for a future transport integration. The current preflight gate
+    # never records a response because no network request is permitted here.
+    response_status_code = Column(Integer, nullable=True)
+    response_sha256 = Column(String(64), nullable=True)
+    response_recorded_at = Column(DateTime(timezone=True), nullable=True)
+    evidence_ref = Column(String(255), nullable=True)
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
