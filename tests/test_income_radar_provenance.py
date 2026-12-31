@@ -52,6 +52,7 @@ def test_immunefi_reward_table_uses_floor_not_program_ceiling_as_payment() -> No
     assert opportunity.metadata["kyc_required"] is False
     assert opportunity.metadata["argentina_eligibility"] == "not_verified"
     assert opportunity.metadata["scope_status"] == "not_reviewed"
+    assert opportunity.metadata["source_kind"] == "bounty_program"
     # The token rail is internationally usable in general; country eligibility
     # remains separately unverified and must not be inferred from the rail.
     assert opportunity.international_payment is True
