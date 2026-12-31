@@ -412,7 +412,7 @@ class TestAiSourceReview:
 
         async def fake_request(prompt: str) -> dict[str, Any]:
             parsed_prompt = json.loads(prompt)
-            assert parsed_prompt["task"].startswith("Perform an independent security audit")
+            assert parsed_prompt["task"].startswith("Perform an independent smart-contract security audit")
             assert parsed_prompt["source_chunks"]
             return {
                 "status": "response_received",
@@ -498,6 +498,26 @@ class TestPocDraftPersistence:
 
         assert saved == []
         assert triage["triage"][0]["poc_draft_status"] == "skipped_requires_missing_context"
+
+    def test_rust_findings_never_receive_foundry_test_drafts(self, tmp_path: Path) -> None:
+        artifacts = tmp_path / "artifacts"
+        artifacts.mkdir()
+        triage = {
+            "triage": [{
+                "finding_id": "e1b2c3d4e5f6a7b8",
+                "assessment": "likely_true",
+                "source_language": "rs",
+                "poc_test_draft": (
+                    "pragma solidity ^0.8.20; "
+                    "contract Example { function testLocal() public { assert(address(this) != address(0)); } }"
+                ),
+            }]
+        }
+
+        saved = autopilot._persist_poc_drafts(artifacts, triage, foundry_available=True)
+
+        assert saved == []
+        assert triage["triage"][0]["poc_draft_status"] == "skipped_no_compatible_poc_runner"
 
     def test_trivial_assertions_are_not_saved_as_security_pocs(self, tmp_path: Path) -> None:
         artifacts = tmp_path / "artifacts"
