@@ -164,12 +164,15 @@ def _normalise_host(value: str | None) -> str | None:
         if not ascii_host or len(ascii_host) > 253:
             return None
         labels = ascii_host.split(".")
-        if any(not label or len(label) > 63 for label in labels):
-            return None
-        if any(label.startswith("-") or label.endswith("-") for label in labels):
-            return None
-        if any(not all(ch.isalnum() or ch == "-" for ch in label) for ch in labels):
-            return None
+        for hostname_label in labels:
+            if (
+                not hostname_label
+                or len(hostname_label) > 63
+                or hostname_label.startswith("-")
+                or hostname_label.endswith("-")
+                or not all(character.isalnum() or character == "-" for character in hostname_label)
+            ):
+                return None
         return ascii_host
 
 
