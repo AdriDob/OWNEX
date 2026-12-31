@@ -25,6 +25,7 @@ class Program(Base):
     scope_summary = Column(Text, nullable=True)
     rewards_text = Column(Text, nullable=True)
     exclusions_text = Column(Text, nullable=True)
+    provider_exclusions_text = Column(Text, nullable=True)
     policy_text = Column(Text, nullable=True)
     technologies = Column(Text, nullable=True)  # JSON array
     assets = Column(Text, nullable=True)  # JSON array of in-scope asset descriptors
