@@ -745,8 +745,6 @@ class BugBountyDweAdapter(LegacyOpportunityDweAdapter):
         tta = prog.get("average_time_to_bounty_awarded")
         if tta:
             extra_bits.append(f"avg time to bounty {tta}")
-        extra = f" Signals: {'; '.join(extra_bits)}." if extra_bits else ""
-
         easy = max_payout < 200
         description_bits = [f"Open bug bounty program from {source}."]
         if max_payout > 0:
