@@ -22,6 +22,8 @@ def upgrade() -> None:
         op.create_table(
             "scope_request_audits",
             sa.Column("id", sa.Integer(), primary_key=True),
+            sa.Column("requested_program_id", sa.Integer(), nullable=False),
+            sa.Column("requested_policy_version_id", sa.Integer(), nullable=False),
             sa.Column("program_id", sa.Integer(), sa.ForeignKey("programs.id", ondelete="RESTRICT"), nullable=True),
             sa.Column("scope_document_id", sa.Integer(), sa.ForeignKey("scope_documents.id", ondelete="RESTRICT"), nullable=True),
             sa.Column("policy_version_id", sa.Integer(), sa.ForeignKey("scope_policy_versions.id", ondelete="RESTRICT"), nullable=True),
@@ -46,6 +48,8 @@ def upgrade() -> None:
 
     inspector = sa.inspect(op.get_bind())
     indexes = (
+        ("ix_scope_request_audits_requested_program_id", "requested_program_id"),
+        ("ix_scope_request_audits_requested_policy_version_id", "requested_policy_version_id"),
         ("ix_scope_request_audits_program_id", "program_id"),
         ("ix_scope_request_audits_scope_document_id", "scope_document_id"),
         ("ix_scope_request_audits_policy_version_id", "policy_version_id"),
