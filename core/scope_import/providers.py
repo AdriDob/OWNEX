@@ -540,7 +540,6 @@ class BugcrowdScopeProvider:
             target_refs = _as_list(target_relationship.get("data"))
             target_meta = _as_dict(target_relationship.get("meta"))
             expected_count = target_meta.get("total_hits")
-            returned_count = target_meta.get("count")
             if expected_count is not None:
                 try:
                     if int(expected_count) > len(target_refs):
