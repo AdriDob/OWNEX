@@ -296,3 +296,77 @@ def test_missing_credentials_fail_before_opening_database() -> None:
         assert "HACKERONE_API_USERNAME" in str(exc)
     else:
         raise AssertionError("expected missing credential error")
+
+
+
+def test_provider_upsert_matches_existing_program_by_exact_url_when_names_duplicate(tmp_path, monkeypatch) -> None:
+    from datetime import UTC, datetime
+    from core.scope_import.providers import ProgramScopeData
+
+    factory, engine = _session_factory(tmp_path)
+    session = factory()
+    try:
+        first = Program(
+            name="Same Name",
+            platform="hackerone",
+            program_url="https://hackerone.com/first",
+            status="unknown",
+        )
+        second = Program(
+            name="Same Name",
+            platform="hackerone",
+            program_url="https://hackerone.com/second",
+            status="unknown",
+        )
+        session.add_all([first, second])
+        session.commit()
+        first_id, second_id = first.id, second.id
+    finally:
+        session.close()
+
+    imported = ProgramScopeData(
+        platform="hackerone",
+        platform_program_id="second-handle",
+        name="Same Name",
+        handle="second-handle",
+        program_url="https://hackerone.com/second",
+        description="",
+        platform_status="open",
+        private=False,
+        source_version="test",
+        source_updated_at=datetime.now(UTC),
+        policy_text="",
+        assets=[],
+        raw_program={"id": "program-2"},
+        raw_scope={"structured_scopes": []},
+        complete=False,
+    )
+
+    class FakeProvider:
+        async def fetch_programs(self, limit: int):
+            return [imported]
+
+    monkeypatch.setattr(
+        "core.scope_import.service.make_scope_provider",
+        lambda platform, credentials, client=None: FakeProvider(),
+    )
+    try:
+        result = asyncio.run(sync_scope_provider(
+            "hackerone",
+            credentials={},
+            session_factory=factory,
+        ))
+        assert result["retrieved_programs"] == 1
+        session = factory()
+        try:
+            programs = session.query(Program).filter_by(platform="hackerone").all()
+            assert len(programs) == 2
+            first_after = session.query(Program).filter_by(id=first_id).one()
+            second_after = session.query(Program).filter_by(id=second_id).one()
+            assert first_after.platform_program_id is None
+            assert second_after.platform_program_id == "second-handle"
+            assert second_after.scope_state == "imported_incomplete"
+        finally:
+            session.close()
+    finally:
+        engine.dispose()
