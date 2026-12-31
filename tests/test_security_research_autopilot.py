@@ -548,6 +548,36 @@ class TestSourceBoundary:
 
         assert [path.relative_to(tmp_path).as_posix() for path in paths] == ["contracts/Vault.sol"]
 
+    def test_source_discovery_includes_solidity_and_rust_anchor_files(self, tmp_path: Path) -> None:
+        (tmp_path / "contracts").mkdir()
+        (tmp_path / "programs" / "vault" / "src").mkdir(parents=True)
+        (tmp_path / "contracts" / "Vault.sol").write_text(
+            "contract Vault {}",
+            encoding="utf-8",
+        )
+        rust_file = tmp_path / "programs" / "vault" / "src" / "lib.rs"
+        rust_file.write_text(
+            "use anchor_lang::prelude::*;\n"
+            "pub fn withdraw(ctx: Context<Withdraw>, amount: u64) -> Result<()> {\n"
+            "    Ok(())\n"
+            "}\n",
+            encoding="utf-8",
+        )
+
+        paths = autopilot._source_files(tmp_path)
+
+        assert {path.suffix for path in paths} == {".sol", ".rs"}
+        assert rust_file in paths
+
+    def test_slither_is_not_required_for_rust_only_programs(self, tmp_path: Path) -> None:
+        rust_file = tmp_path / "lib.rs"
+        rust_file.write_text("pub fn process() {}", encoding="utf-8")
+
+        findings, errors = autopilot._run_slither(tmp_path, [rust_file])
+
+        assert findings == []
+        assert errors == []
+
     def test_scope_subdirectory_cannot_escape_cloned_repository(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="escaped"):
             autopilot._source_files(tmp_path, "../outside")
