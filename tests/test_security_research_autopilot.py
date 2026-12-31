@@ -63,6 +63,27 @@ def _slither_result() -> SimpleNamespace:
     )
 
 
+class TestRadarProgramRanking:
+    def test_immunefi_information_url_resolves_bounty_slug(self) -> None:
+        slug = autopilot._slug_from_url(
+            "https://immunefi.com/bug-bounty/fluxfinance/information/"
+        )
+
+        assert slug == "fluxfinance"
+
+    def test_radar_score_is_used_before_reward_floor(self) -> None:
+        higher_floor = _program(slug="higher-floor", project="Higher floor")
+        stronger_radar = _program(slug="stronger-radar", project="Stronger radar")
+        radar = {
+            "higher-floor": {"score": 0.2},
+            "stronger-radar": {"score": 0.9},
+        }
+
+        ranked = autopilot.eligible_programs([higher_floor, stronger_radar], radar)
+
+        assert [item["slug"] for item in ranked] == ["stronger-radar", "higher-floor"]
+
+
 class TestResearchQueueFairness:
     def test_program_queue_rotates_after_last_processed_program(self) -> None:
         programs = [{"slug": "alpha"}, {"slug": "beta"}, {"slug": "gamma"}]
