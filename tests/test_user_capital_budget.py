@@ -57,7 +57,7 @@ def test_budget_rejects_investable_amount_above_available(tmp_path, monkeypatch)
         )
 
 
-def test_runway_uses_only_explicit_user_inputs(monkeypatch):
+def test_runway_uses_only_explicit_user_inputs():
     from cores.capital.runway import RunwayEngine
 
     engine = RunwayEngine()
